@@ -1837,6 +1837,55 @@ docker run --rm --network none --entrypoint sh fastdb-native:p48-schema -ec \
   'test -r /usr/local/share/fastdb/native.schema.json && fastdb-cli --version'
 ```
 
+## P5.1 initial Go bridge (V088)
+
+At `4c7f2f2`, `go test ./bindings/go` failed to build the new tests
+because the package had no bridge types or entry points. After adding
+the bridge, Go 1.27.4 on Docker Linux x86-64 passed five top-level tests
+including persistent-memory checkpoint and LSM SSTable reopen subtests.
+Both persistence tests replayed WAL records and checked revisions and
+delete masking after reopening. The lifecycle tests covered competing
+directory opens, an active handle pin and concurrent calls and closes.
+
+The checks below use a temporary install of the GCC Debug dual-codec
+library. `ldd` reported `/tmp/p51-install/lib/libfastdb.so.1`. Formatting
+and vet passed, followed by regular tests, five race runs and cgo pointer
+checking. Native CTest passed 35/35.
+
+```sh
+cmake -S /repo -B /tmp/p51-native -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_INSTALL_PREFIX=/tmp/p51-install -DCMAKE_INSTALL_LIBDIR=lib \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p51-native --parallel 6
+cmake --install /tmp/p51-native
+cd /repo
+export CGO_ENABLED=1 CGO_CFLAGS=-I/tmp/p51-install/include
+export CGO_LDFLAGS=-L/tmp/p51-install/lib LD_LIBRARY_PATH=/tmp/p51-install/lib
+test -z "$(gofmt -l bindings/go/*.go)"
+go test -c -o /tmp/p51-bridge.test ./bindings/go
+ldd /tmp/p51-bridge.test
+go vet ./bindings/go
+go test -count=1 -v ./bindings/go
+go test -race -count=5 ./bindings/go
+GOEXPERIMENT=cgocheck2 go test -count=1 ./bindings/go
+ctest --test-dir /tmp/p51-native --output-on-failure
+```
+
+The Go Docker target passed the same Go profiles against the dual-codec
+Release library. The Go race detector covers Go-side execution. V087
+records separate ThreadSanitizer coverage for the native library.
+The default image still runs the native CLI as UID 10001 and includes
+the configuration schema.
+
+```sh
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p51 .
+docker build --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-native:p51 .
+docker run --rm --network none --entrypoint sh fastdb-native:p51 -ec \
+  'test "$(id -u)" = 10001 && test -r /usr/local/share/fastdb/native.schema.json && fastdb-cli --version'
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

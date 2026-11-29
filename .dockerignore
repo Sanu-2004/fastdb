@@ -1,6 +1,10 @@
 *
 !Dockerfile
 !CMakeLists.txt
+!go.mod
+!bindings/
+!bindings/go/
+!bindings/go/*.go
 !cmake/
 !cmake/*.cmake.in
 !configs/

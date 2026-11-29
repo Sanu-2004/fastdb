@@ -92,6 +92,12 @@ The installed targets are `FastDB::static` and `FastDB::shared`. See
 [ownership and concurrency](docs/CONCURRENCY.md), and
 [configuration limits](docs/CONFIGURATION.md).
 
+## Go applications
+
+The [Go package](bindings/go/README.md) links to the native shared library
+and exposes binary CRUD, revisions and persistent reopen. The guide covers
+local builds, the Docker test target and handle ownership.
+
 ## Project status
 
 The [implementation ledger](PROGRESS.md) records verified milestones and

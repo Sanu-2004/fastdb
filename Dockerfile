@@ -1,4 +1,5 @@
 ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG GO_BASE=golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
 ARG FASTDB_ENABLE_LZ4=OFF
 ARG FASTDB_ENABLE_ZSTD=OFF
 FROM ${DEBIAN_BASE} AS build
@@ -26,6 +27,21 @@ RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /build --parallel \
     && ctest --test-dir /build --output-on-failure \
     && DESTDIR=/stage cmake --install /build
+
+FROM ${GO_BASE} AS go-toolchain
+
+FROM build AS go-test
+COPY --from=go-toolchain /usr/local/go/ /usr/local/go/
+ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=1 \
+    CGO_CFLAGS=-I/stage/usr/local/include CGO_LDFLAGS=-L/stage/usr/local/lib \
+    LD_LIBRARY_PATH=/stage/usr/local/lib
+COPY go.mod ./
+COPY bindings/go/ bindings/go/
+RUN --network=none test -z "$(gofmt -l bindings/go/*.go)" \
+    && go vet ./bindings/go \
+    && go test -count=1 -v ./bindings/go \
+    && go test -race -count=5 ./bindings/go \
+    && GOEXPERIMENT=cgocheck2 go test -count=1 ./bindings/go
 
 FROM ${DEBIAN_BASE} AS runtime
 ARG FASTDB_ENABLE_LZ4
