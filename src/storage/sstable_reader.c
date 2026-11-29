@@ -573,11 +573,15 @@ static FastDBStatus read_filter(FDBSSTIterator *iter, size_t index, FDBBloom *ou
     IndexEntry *entry = &cursor_index(iter)[index];
     if (reader->streamed_filter_bytes == 0) {
         *out = entry->filter.bloom;
+        if (out->bits == NULL && (reader->features & SST_FEATURE_BLOOM) != 0)
+            ++iter->bloom_stats.corrupt_partitions;
         return FASTDB_OK;
     }
     *out = (FDBBloom){0};
-    if (atomic_load_explicit(&entry->filter.streamed.corrupt, memory_order_relaxed))
+    if (atomic_load_explicit(&entry->filter.streamed.corrupt, memory_order_relaxed)) {
+        ++iter->bloom_stats.corrupt_partitions;
         return FASTDB_OK;
+    }
 
     unsigned char *image = iter->scratch + iter->block_capacity;
     if (entry->filter_bytes >= FDB_BLOOM_MIN_IMAGE_BYTES) {
@@ -590,6 +594,7 @@ static FastDBStatus read_filter(FDBSSTIterator *iter, size_t index, FDBBloom *ou
     }
     *out = (FDBBloom){0};
     atomic_store_explicit(&entry->filter.streamed.corrupt, true, memory_order_relaxed);
+    ++iter->bloom_stats.corrupt_partitions;
     return FASTDB_OK;
 }
 
@@ -891,6 +896,11 @@ void fdb_sst_iter_bloom_stats(const FDBSSTIterator *iter, FDBSSTBloomStats *out)
     } else {
         out->corrupt_partitions = fdb_sst_reader_corrupt_partitions(iter->reader);
     }
+}
+
+void fdb_sst_iter_probe_bloom_stats(const FDBSSTIterator *iter, FDBSSTBloomStats *out)
+{
+    *out = iter->bloom_stats;
 }
 
 void fdb_sst_iter_close(FDBSSTIterator *iter)

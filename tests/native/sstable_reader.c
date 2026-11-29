@@ -249,6 +249,8 @@ static void check_damaged_bloom(const FDBDirectory *dir, const FDBSSTLimits *opt
     FDBSSTBloomStats stats;
     fdb_sst_iter_bloom_stats(it, &stats);
     CHECK(stats.corrupt_partitions == 1 && stats.checks == 0);
+    fdb_sst_iter_probe_bloom_stats(it, &stats);
+    CHECK(stats.corrupt_partitions == 1 && stats.checks == 0);
     fdb_sst_iter_close(it);
     OK(fdb_sst_reader_close(reader));
 }

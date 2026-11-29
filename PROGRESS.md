@@ -4,10 +4,10 @@
 **Repository:** https://github.com/Sanu-2004/fastdb  
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
-**Last updated:** 2026-11-28\
-**Last verified base commit / branch:** `e553cb3` / `main`. V084 verifies the storage metrics in P4.7.
+**Last updated:** 2026-11-29\
+**Last verified base commit / branch:** `6a6d143` / `main`. V085 completes P4.7.
 **Current milestone:** P4 — performance and configuration hardening.\
-**Next task:** P4.7 — native benchmark harness and remaining metrics.
+**Next task:** P4.8 — runtime configuration and resource limits.
 
 ## 1. How to use this file
 
@@ -118,7 +118,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P4.4 | Partitioned/hierarchical indexes and filters; bounded construction and lookup across large SSTables. | DONE | V078 verifies bounded v1 Bloom reads. V079 verifies v2 writer limits, root and leaf checks, a table above 2 MiB under 64 KiB reader workspace, revisions crossing leaves, and mixed v1/v2 compaction and reopen. [ADR 0011](docs/adr/0011-partitioned-sstable-indexes.md). |
 | P4.5 | Optional LZ4/Zstd codecs, encoded per file; mixed-format/corruption tests. | DONE | V080 and V081 verify both optional codecs, raw fallback, mixed compaction, checked decoding, cache and recovery memory accounting, expansion headroom, installed clients and Docker builds. |
 | P4.6 | Size-tiered compaction and validated storage profiles; consistent search semantics across overlapping runs. | DONE | V082 verifies all six native profiles. V083 verifies bounded size-tiered selection and split progress, revision-based reads, expiration and DELETE masks, snapshots, compatibility with leveled reopen, concurrent flush and crash recovery. [ADR 0012](docs/adr/0012-size-tiered-compaction.md). |
-| P4.7 | Native stats/metrics and benchmark harness; repeatable baseline measurements before optimization. | IN_PROGRESS | V084 verifies the native storage inventory, memory gauges and WAL/flush/checkpoint/compaction activity. The benchmark driver, workload baselines, and remaining operation, sync and Bloom metrics are open. |
+| P4.7 | Native stats/metrics and benchmark harness; repeatable baseline measurements before optimization. | DONE | V084 verifies storage inventory and activity. V085 verifies request latency, WAL sync and Bloom diagnostics and the installed benchmark. Twelve Release baselines across four configurations are recorded in [BENCHMARKS.md](docs/BENCHMARKS.md). Server and document benchmarks remain in G18. |
 | P4.8 | Runtime config introspection, live/reopen/migrate classification, low-memory and resource-limit tests. | TODO | — |
 
 **P4 exit gate:** Configurations are real, bounded and tested; performance improvements backed by measurements, not claims.
@@ -205,7 +205,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G07 | Fault injection and process-kill recovery; acknowledged durable state retained | PASS | V041 covers 28 process-kill scenarios across flush, checkpoint and compaction. V083 adds nine tiered compaction boundaries. |
 | G08 | 1M-operation differential run with seed and reference model | NOT RUN | — |
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 covers a deterministic multilevel merge larger than the engine budget. P8.3 tracks release-scale concurrent stress, RSS and FD measurements. |
-| G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V084 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
+| G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V085 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | NOT RUN | — |
 | G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | — |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | — |
@@ -213,7 +213,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
-| G18 | Actual reproducible benchmarks and documented resource/latency results | NOT RUN | — |
+| G18 | Actual reproducible benchmarks and documented resource/latency results | NOT RUN | V085 records native runs with resource and latency results. The full gate awaits server/document benchmarks and release-scale workloads. |
 | G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | — |
 | G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | — |
 
@@ -307,6 +307,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V082 | 2026-11-28 / P4.6 profiles based on `ef96580` | Test-first build, GCC Debug default/dual, Clang Release dual, ASan/UBSan with leak detection dual, repeated TSan and Docker dual Release. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p46-validated-native-storage-profiles-v082). | PASS | The test-first build found the missing preset API. All four full native profiles and Docker passed 31/31. TSan passed five profile executions and 35 concurrency executions. The Docker CLI reported `0.1.0`. |
 | V083 | 2026-11-28 / P4.6 tiered compaction based on `1028522` | Baseline, test-first planner build, focused native and fault suites, GCC Debug default/dual, Clang Release, ASan/UBSan with leak detection, repeated TSan and Docker Release. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p46-size-tiered-compaction-v083). | PASS | Baseline and all final full suites passed 31/31. TSan passed 38 executions. Verified fan-in, split progress, held reader during concurrent L0 publication, snapshot visibility, latest revisions and masks, leveled compatibility and nine new process-kill cases. |
 | V084 | 2026-11-28 / P4.7 storage metrics based on `e553cb3` | Test-first API build, storage statistics and worker suites, GCC Debug default/dual, Clang Release, ASan/UBSan with leak detection, repeated TSan, shared export and Docker Release. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p47-native-storage-metrics-v084). | PASS | Full suites passed 32/32. TSan passed 38 executions. Exact WAL and SSTable bytes, checkpoints, publication versus cleanup errors, poisoned handles and fresh counters at reopen passed. |
+| V085 | 2026-11-29 / P4.7 metrics and harness based on `6a6d143` | Native baseline, test-first metrics and benchmark, GCC Debug plain/dual, Clang Release, ASan/UBSan with leak detection, repeated TSan, Docker Release, and 12 uninstrumented Release benchmarks. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p47-request-metrics-and-native-benchmarks-v085) and [measurements](docs/BENCHMARKS.md). | PASS | Baseline 32/32. All full final suites passed 33/33. TSan passed 43 executions. The installed benchmark ran. Each baseline configuration completed three repetitions with the expected operation counts. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -659,14 +660,20 @@ These are deliberate boundaries, not completed features:
 - Added WAL append and maintenance counters that advance on the actual successful append or durable publication. Verified they count a post-publication cleanup error separately from publication. Verified WAL, checkpoint and SSTable bytes against file lengths in disposable databases.
 - V084 passed 32/32 in GCC Debug with both codecs disabled and enabled, Clang Release, ASan/UBSan with leak detection and Docker Release. TSan passed 38 executions. P4.7 remains IN_PROGRESS.
 
+### Session 038 — 2026-11-29 — Complete P4.7 metrics and benchmark
+
+- Started from pushed `6a6d143` and passed 32/32. Added metric and benchmark checks first. The red build identified the missing stats API and the smoke script identified the missing binary.
+- Added per-handle GET/PUT/DELETE timing and result metrics, WAL sync diagnostics, and bounded point-probe and Bloom observation counters. The operation metric lock is separate so a rejected group write can return during sync. The benchmark uses temporary data, verifies results and reports per-phase timing, latency, memory, disk, and amplification in text, JSON and CSV.
+- V085 passed all native compiler, sanitizer and Docker suites at 33/33 and 43 TSan executions. The Release tool ran three iterations each for memory mixed, LSM negative, LSM mixed and persistent-memory group writes. The measured results and definitions are in `docs/BENCHMARKS.md`. P4.7 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P4 — performance and configuration hardening.
-- **Next task ID:** P4.7.
-- **Next action:** Implement the benchmark harness and record repeatable native baselines using the verified storage metrics.
-- **Next commands:** Add `tests/benchmark.sh` argument-rejection, workload-count, seeded-reproducibility and output-format cases before creating `benchmarks/main.c`. Run writes and reads against disposable engine directories. Use monotonic timing and bounded latency sampling, and separate load, warmup, measured operations, maintenance and reopen. Report configuration, throughput, percentiles, RSS, charged memory and stored-byte deltas using `fastdb_storage_stats`. Wire the binary into CMake, Docker and the Makefile and record measured runs in `docs/BENCHMARKS.md`. Add operation, sync and Bloom metrics with dedicated regression tests before closing P4.7.
-- **Last verified good checkpoint:** V084 storage metrics on top of `e553cb3`. [Native verification](docs/verification/NATIVE_CHECKPOINT.md) records the test-first and final runs.
-- **Working-tree state:** V084 includes the native storage snapshot, activity counters, tests and documentation. Confirm with `git status --short --branch`.
+- **Next task ID:** P4.8.
+- **Next action:** Expose effective native configuration and verify resource limits.
+- **Next commands:** Add test-first cases for default options, all three modes, preset overrides and independent live-handle settings. Capture runtime settings from the engine and worker settings, then document which options require reopen or explicit migration. Add a machine-readable configuration schema and stress low-memory budget combinations before closing P4.8.
+- **Last verified good checkpoint:** V085 completes P4.7 on top of `6a6d143`. [Native verification](docs/verification/NATIVE_CHECKPOINT.md) and [baseline metrics](docs/BENCHMARKS.md) record the executed commands and results.
+- **Working-tree state:** V085 includes native request metrics, benchmark code and test wiring, and measured baselines. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

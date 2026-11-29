@@ -131,6 +131,7 @@ static void group_acknowledgements(FastDBMode mode, bool fail)
     char path[] = "/tmp/fastdb-group-ack.XXXXXXXX";
     CHECK(mkdtemp(path) != NULL);
     FastDBOptions *options = prime_wal(path, mode, 3, 4096, 4000);
+    OK(fastdb_options_set_operation_metrics(options, true));
     SyncGate gate = {.mutex = PTHREAD_MUTEX_INITIALIZER, .condition = PTHREAD_COND_INITIALIZER,
                      .fail = fail};
     const FDBFs fs = {gate_sync, &gate};
@@ -166,6 +167,11 @@ static void group_acknowledgements(FastDBMode mode, bool fail)
         STATUS(requests[i].status, fail ? FASTDB_COMMIT_UNCERTAIN : FASTDB_OK);
     }
     fastdb_batch_destroy(batch);
+    FastDBRequestStats requests_seen;
+    OK(fastdb_request_stats(db, &requests_seen));
+    CHECK(requests_seen.wal_sync.calls == 1 && requests_seen.wal_sync.timed_calls == 1);
+    CHECK(requests_seen.wal_sync.errors == (fail ? 1u : 0u));
+    CHECK(requests_seen.put.calls == 2 && requests_seen.put.errors == (fail ? 2u : 1u));
     STATUS(fastdb_close(db), fail ? FASTDB_COMMIT_UNCERTAIN : FASTDB_OK);
     CHECK(gate.syncs == 1);
     destroy_gate(&gate);

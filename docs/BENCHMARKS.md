@@ -1,0 +1,119 @@
+# Native benchmarks
+
+Build a Release binary with `make benchmark BUILD_TYPE=Release` or
+run the installed `fastdb-bench`. The tool creates a private directory
+under `TMPDIR` (default `/tmp`) for each persistent run and removes it
+on normal exit. It uses the public C API and verifies read results and
+the recovered revision. It does not open an existing database.
+
+## Workload and measurement
+
+- `--mode` selects `memory`, `memory_persistent` or `lsm`.
+  Persistent modes accept `--durability sync|async|interval|group_commit`.
+  LSM also accepts the block size, Bloom bits, cache size, optional
+  background flush threshold, level-zero trigger and compaction strategy.
+- Choose `--workload sequential|random|hot-key|negative|mixed`.
+  `mixed` reads random keys and writes sequential keys. `hot-key` chooses
+  from the first one percent of keys on approximately 90% of operations.
+  `negative` reads absent keys interleaved with stored keys. The default
+  read share is 80% or 100% for `negative`. Reads validate the expected
+  payload or absence. Writes use a seeded payload of the requested size.
+- `--records`, `--operations` and `--warmup` bound the preload, measurement
+  and warmup counts. Each accepts at most 1,000,000. `--threads` caps
+  workers at 64. `--duration-ms` stops threads from starting new operations
+  after the deadline. In-flight operations can finish after it. Use the
+  same seed, operation cap and thread count to reproduce each worker's
+  workload sequence. The completion checksum describes the generated
+  workload, independent of interleaving for operation-limited runs.
+- Preload and persistence are timed separately from warmup and measurement.
+  The measured phase times the workers from release through join. It
+  records one latency sample per completed operation, including workload
+  selection and result validation. Percentiles use nearest rank. Busy
+  writes retry at most 100 times and report the measured retry count.
+  A final maintenance phase flushes or checkpoints and, when enabled,
+  runs a manual LSM compaction. Reopen time is measured after clean close
+  and can benefit from the OS page cache.
+- `--format text|json|csv` emits the selected configuration, phase times,
+  measured operations, exact latency samples summarized as percentiles,
+  peak Linux RSS, bytes, and maintenance and lookup counters. Engine bytes
+  reflect charged memory at the end of the measured phase. Peak RSS is
+  for the benchmark process, including its sampling buffers. Disk bytes
+  count catalog-referenced WAL, checkpoint and table bytes after maintenance.
+
+Read amplification is table probes per measured GET. Write amplification
+is WAL frame bytes plus published flush, checkpoint and compaction output
+bytes since warmup, divided by the logical key and value bytes in measured
+writes. It includes final maintenance and excludes segment, manifest,
+filesystem and device-level write overhead. Space amplification is
+referenced bytes divided by the preload dataset's logical key/value bytes.
+These are engine-level measures. Ratios with a zero denominator are
+unavailable. The manual compaction rate divides its published bytes by the
+duration of that call. The request latency histogram is disabled for these
+runs because the driver directly measures individual operations.
+
+## Release baseline
+
+The following commands used a read-only checkout in
+`fastdb-local-toolchain:codecs` on Docker Desktop with a CPU quota
+equivalent to two CPUs. The build used GCC 12.2.0, CMake 3.25.1, Release defaults
+(`-O3 -DNDEBUG`), both optional codecs disabled and no sanitizers. The
+container ran Debian Bookworm userspace on Linux
+`6.18.58.1-microsoft-standard-WSL2` (x86-64, Intel Core i5-12450H).
+`/tmp` used OverlayFS and the container memory limit was unset.
+
+```sh
+make -C /repo benchmark BUILD_DIR=/tmp/p47-release BUILD_TYPE=Release BENCH_ARGS=--help
+cd /tmp/p47-release
+for rep in 1 2 3; do
+  ./fastdb-bench --mode memory --workload mixed --records 10000 --operations 100000 \
+    --threads 2 --warmup 5000 --seed 73021 --format json
+  ./fastdb-bench --mode lsm --workload negative --records 1024 --operations 4000 \
+    --threads 2 --warmup 200 --seed 73021 --durability sync --block-bytes 4096 \
+    --bloom-bits 10 --cache-bytes 4194304 --format json
+  ./fastdb-bench --mode lsm --workload mixed --records 1024 --operations 4000 \
+    --threads 2 --warmup 200 --seed 73021 --durability sync --block-bytes 4096 \
+    --bloom-bits 10 --cache-bytes 4194304 --compaction size_tiered --format json
+  ./fastdb-bench --mode memory_persistent --workload sequential --records 256 --operations 1000 \
+    --threads 2 --warmup 100 --seed 73021 --read-percent 0 --value-bytes 64 \
+    --durability group_commit --format json
+done
+```
+
+### Results on 2026-11-29
+
+| Workload | Run | Ops/s | P50 ns | P95 ns | P99 ns | Max ns | Peak RSS KiB | Engine bytes | Disk bytes | Reopen ns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Memory mixed | 1 | 907339.0 | 447 | 11404 | 35737 | 424766 | 6512 | 3520200 | 0 | 0 |
+| LSM negative | 1 | 31864.5 | 33730 | 40699 | 71858 | 14121325 | 2108 | 11058732 | 317871 | 3392141 |
+| LSM mixed | 1 | 2203.4 | 36110 | 2143529 | 2644632 | 223606798 | 2304 | 11280492 | 317871 | 3092225 |
+| RAM persistent writes | 1 | 603.4 | 3220929 | 3584136 | 4385074 | 18142102 | 1796 | 6917892 | 29301 | 2302860 |
+| Memory mixed | 2 | 853718.0 | 474 | 12100 | 39088 | 668069 | 6756 | 3520200 | 0 | 0 |
+| LSM negative | 2 | 31604.0 | 33808 | 41715 | 85496 | 14469123 | 1956 | 11058732 | 317871 | 3432961 |
+| LSM mixed | 2 | 2206.1 | 36358 | 2112519 | 3045227 | 239357924 | 2256 | 11280492 | 317871 | 3233666 |
+| RAM persistent writes | 2 | 618.9 | 3182414 | 3480919 | 3949425 | 14006264 | 1876 | 6917892 | 29301 | 2405761 |
+| Memory mixed | 3 | 855470.8 | 465 | 11696 | 39469 | 227566 | 6632 | 3520200 | 0 | 0 |
+| LSM negative | 3 | 28883.4 | 33875 | 50093 | 182832 | 20705976 | 2228 | 11058732 | 317871 | 3615916 |
+| LSM mixed | 3 | 2199.1 | 36046 | 2146660 | 2543931 | 171915928 | 2484 | 11280492 | 317871 | 3240178 |
+| RAM persistent writes | 3 | 610.3 | 3221626 | 3511624 | 4097270 | 14577362 | 1700 | 6917892 | 29301 | 2327960 |
+
+Each memory run completed 79,928 GETs and 20,072 PUTs. Each LSM
+negative run found all 4,000 requests absent. Key-range pruning ruled
+out four requests, and Bloom filters ruled out 3,948 of the 3,996
+table probes. Manual leveled compaction emitted 1,907,226 bytes in six
+promotions and averaged 16.80–16.95 MB/s per run. The space amplification
+ratio was 1.1413.
+
+Each mixed LSM run completed 3,179 GETs and 821 PUTs with 821 measured
+WAL syncs. Measured read amplification was 0.7493–0.7575 table probes
+per GET. The runs each published one tiered compaction and wrote
+317,871 bytes of compaction output at 15.63–16.93 MB/s. Write and space
+amplification were 3.5202 and 1.1413, respectively.
+
+The persistent-memory runs each completed 1,000 PUTs with 500 measured
+group syncs. Write and space amplification were 2.1163 and 1.4307.
+
+These runs are local native baselines using clean reopen and a warm
+filesystem cache. They are separate workloads with different guarantees,
+so use each as a baseline for its own configuration. Server and document
+patch benchmarks depend on those interfaces. Release-scale concurrent
+stress and physical I/O measurements remain open.

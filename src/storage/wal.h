@@ -20,6 +20,7 @@ typedef struct FDBWal {
     FDBWalLimits limits;
     uint64_t offset;
     uint64_t sequence;
+    FastDBWalSyncStats *sync_stats;
     bool poisoned;
     bool dirty;
 } FDBWal;

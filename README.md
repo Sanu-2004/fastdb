@@ -56,7 +56,7 @@ printf 'get 6b\n' | docker run --rm -i -v fastdb-data:/data fastdb-native
 ```
 
 The image runs the native suite during the build. It includes the CLI,
-legacy exporter, C headers, and static and shared libraries. The default
+benchmark, legacy exporter, C headers, and static and shared libraries. The default
 command opens LSM storage under `/data` as UID and GID 10001. A named volume
 persists data between runs. For another storage mode, override the arguments
 with `--memory-persistent /data`, or use `--help` to list commands. Use a
@@ -65,6 +65,17 @@ write its directory. Run the offline exporter with
 `--entrypoint /usr/local/bin/fastdb-legacy-export` and separate source and
 destination mounts. The Go server and Studio remain separate pending
 milestones.
+
+## Benchmarks
+
+```sh
+make benchmark BUILD_TYPE=Release BENCH_ARGS='--workload mixed --threads 2 --format json'
+docker run --rm --network none --entrypoint /usr/local/bin/fastdb-bench \
+  fastdb-native --mode lsm --workload negative --format json
+```
+
+The native benchmark creates its own temporary database. See
+[benchmark commands, metrics and baselines](docs/BENCHMARKS.md).
 
 ## C applications
 

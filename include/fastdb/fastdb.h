@@ -195,6 +195,44 @@ typedef struct FastDBStorageStats {
     FastDBStorageActivity activity;
 } FastDBStorageStats;
 
+enum { FASTDB_LATENCY_BUCKETS = 16 };
+
+typedef struct FastDBOperationStats {
+    uint64_t calls;
+    uint64_t not_found;
+    uint64_t errors;
+    uint64_t value_bytes;
+    uint64_t latency_ns;
+    /* First bucket <=1000 ns, subsequent bounds double, last bucket unbounded. */
+    uint64_t latency_buckets[FASTDB_LATENCY_BUCKETS];
+} FastDBOperationStats;
+
+typedef struct FastDBWalSyncStats {
+    uint64_t calls;
+    uint64_t errors;
+    uint64_t timed_calls;
+    uint64_t latency_ns;
+} FastDBWalSyncStats;
+
+typedef struct FastDBBloomStats {
+    uint64_t checks;
+    uint64_t positives;
+    uint64_t negatives;
+    uint64_t false_positives;
+    uint64_t corrupt_partition_observations;
+    size_t corrupt_partitions_at_open;
+} FastDBBloomStats;
+
+typedef struct FastDBRequestStats {
+    bool operations_enabled;
+    FastDBOperationStats get;
+    FastDBOperationStats put;
+    FastDBOperationStats delete_key;
+    FastDBWalSyncStats wal_sync;
+    FastDBBloomStats bloom;
+    uint64_t table_probes;
+} FastDBRequestStats;
+
 FASTDB_API const char *fastdb_version(void);
 FASTDB_API const char *fastdb_status_string(FastDBStatus status);
 FASTDB_API void fastdb_free(void *allocation);
@@ -241,12 +279,16 @@ FASTDB_API FastDBStatus fastdb_options_set_lsm_flush_threshold(FastDBOptions *op
 FASTDB_API FastDBStatus fastdb_options_set_lsm_arena(FastDBOptions *options, size_t chunk_bytes);
 /* LSM only. Reserve max_bytes for verified data blocks. Zero disables the cache. */
 FASTDB_API FastDBStatus fastdb_options_set_lsm_block_cache(FastDBOptions *options, size_t max_bytes);
+/* Enable per-handle GET, PUT and DELETE counters and timing on the next open. */
+FASTDB_API FastDBStatus fastdb_options_set_operation_metrics(FastDBOptions *options, bool enabled);
 FASTDB_API FastDBStatus fastdb_open(const FastDBOptions *options, FastDB **out);
 /* Quiesce operations before close. BUSY leaves the handle open. Other results consume it. */
 FASTDB_API FastDBStatus fastdb_close(FastDB *db);
 FASTDB_API FastDBStatus fastdb_stats(FastDB *db, FastDBStats *out);
 /* Capture charged storage memory, catalog inventory and maintenance activity under one lock. */
 FASTDB_API FastDBStatus fastdb_storage_stats(FastDB *db, FastDBStorageStats *out);
+/* Diagnostic counters remain readable when the persistent handle is poisoned. */
+FASTDB_API FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out);
 /* Reports zero fields when the cache is disabled. Counters reset on open. */
 FASTDB_API FastDBStatus fastdb_block_cache_stats(FastDB *db, FastDBBlockCacheStats *out);
 FASTDB_API FastDBStatus fastdb_flush(FastDB *db);

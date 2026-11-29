@@ -177,9 +177,95 @@ static void checkpoint_and_uncertainty(void)
     remove_disk_fixture(path);
 }
 
+static uint64_t histogram_count(const FastDBOperationStats *operation)
+{
+    uint64_t samples = 0;
+    for (size_t i = 0; i < FASTDB_LATENCY_BUCKETS; ++i)
+        samples += operation->latency_buckets[i];
+    return samples;
+}
+
+static void operation_metrics(void)
+{
+    FastDBOptions *options;
+    OK(fastdb_options_create(&options));
+    FastDB *db;
+    OK(fastdb_open(options, &db));
+    FastDBRequestStats stats;
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(!stats.operations_enabled);
+    OK(fastdb_put(db, "k", 1, "v", 1));
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(stats.put.calls == 0);
+    OK(fastdb_close(db));
+
+    OK(fastdb_options_set_operation_metrics(options, true));
+    OK(fastdb_open(options, &db));
+    OK(fastdb_put(db, "k", 1, "abc", 3));
+    OK(fastdb_put_with_ttl(db, "l", 1, "de", 2, 0));
+    STATUS(fastdb_put(db, NULL, 0, "", 0), FASTDB_INVALID_ARGUMENT);
+    expect_value(db, (FastDBSlice){"k", 1}, (FastDBSlice){"abc", 3}, 1);
+    void *value;
+    size_t bytes;
+    STATUS(fastdb_get(db, "z", 1, &value, &bytes), FASTDB_NOT_FOUND);
+    STATUS(fastdb_get(db, NULL, 0, &value, &bytes), FASTDB_INVALID_ARGUMENT);
+    OK(fastdb_delete(db, "k", 1));
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(stats.operations_enabled && stats.put.calls == 3 && stats.put.errors == 1);
+    CHECK(stats.put.value_bytes == 5 && histogram_count(&stats.put) == 3);
+    CHECK(stats.get.calls == 3 && stats.get.not_found == 1 && stats.get.errors == 1);
+    CHECK(stats.get.value_bytes == 3 && histogram_count(&stats.get) == 3);
+    CHECK(stats.delete_key.calls == 1 && histogram_count(&stats.delete_key) == 1);
+    CHECK(stats.wal_sync.calls == 0 && stats.table_probes == 0);
+    OK(fastdb_close(db));
+    fastdb_options_destroy(options);
+}
+
+static void wal_sync_and_bloom_metrics(void)
+{
+    char path[] = "/tmp/fastdb-request-stats.XXXXXXXX";
+    CHECK(mkdtemp(path) != NULL);
+    FastDBOptions *options = disk_options(path, FASTDB_DURABILITY_SYNC);
+    Failure failure = {0};
+    const FDBFs fs = {inject, &failure};
+    FastDB *db;
+    OK(fdb_open_with_fs(options, &fs, &db));
+    OK(fastdb_put(db, "a", 1, "a", 1));
+    OK(fastdb_put(db, "z", 1, "z", 1));
+    FastDBRequestStats stats;
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(stats.wal_sync.calls == 2 && stats.wal_sync.errors == 0);
+    OK(fastdb_flush(db));
+    uint64_t syncs;
+    OK(fastdb_request_stats(db, &stats));
+    syncs = stats.wal_sync.calls;
+    expect_value(db, (FastDBSlice){"a", 1}, (FastDBSlice){"a", 1}, 1);
+    for (char key = 'b'; key < 'z'; ++key)
+        expect_missing(db, (FastDBSlice){&key, 1});
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(stats.table_probes == 49 && stats.bloom.checks > 0 && stats.bloom.negatives > 0);
+    CHECK(stats.bloom.checks == stats.bloom.positives + stats.bloom.negatives);
+    CHECK(stats.bloom.false_positives + 1 == stats.bloom.positives);
+    CHECK(stats.bloom.corrupt_partition_observations == 0 && stats.wal_sync.calls == syncs);
+    OK(fastdb_put(db, "b", 1, "", 0));
+    failure = (Failure){FDB_FS_SYNC, 1};
+    STATUS(fastdb_put(db, "c", 1, "", 0), FASTDB_COMMIT_UNCERTAIN);
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(stats.wal_sync.calls == syncs + 2 && stats.wal_sync.errors == 1);
+    STATUS(fastdb_close(db), FASTDB_COMMIT_UNCERTAIN);
+    OK(fastdb_open(options, &db));
+    OK(fastdb_request_stats(db, &stats));
+    CHECK(stats.wal_sync.calls == 0 && stats.table_probes == 0 && stats.bloom.checks == 0);
+    OK(fastdb_close(db));
+    fastdb_options_destroy(options);
+    remove_disk_fixture(path);
+}
+
 int main(void)
 {
     memory_gauges();
     persistent_inventory();
     checkpoint_and_uncertainty();
+    operation_metrics();
+    wal_sync_and_bloom_metrics();
 }

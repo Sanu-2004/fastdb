@@ -10,6 +10,7 @@ typedef struct FDBWalSet {
     FDBManifestLoad catalog;
     FDBWal wal;
     FastDBStorageActivity activity;
+    FastDBWalSyncStats sync_stats;
     size_t active_index;
     size_t corrupt_filter_partitions;
     size_t pinned_read_bytes;

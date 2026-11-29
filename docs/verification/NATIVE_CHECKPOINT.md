@@ -1713,6 +1713,61 @@ V062. The shared library exported the new symbol. The container version
 command printed `0.1.0`. These commands ran tests and verification
 measurements for the metrics. Benchmark workloads remain open.
 
+## P4.7 request metrics and native benchmarks (V085)
+
+The GCC Debug baseline at `6a6d143` passed 32/32 with both optional
+codecs. The first new stats build found the missing public API. The new
+benchmark smoke test found the missing executable. The final cases
+verify GET, PUT and DELETE histograms and result counters, per-handle
+WAL sync successes and failures, a rejected group write while the sync
+worker holds the engine lock, interval sync stats, and Bloom probes
+and corruption observations. The benchmark checks seeded workload
+counts, concurrent and time-limited runs, persistent reopen, option
+rejection, JSON/CSV/text, and fixture cleanup.
+
+```sh
+cmake -S /repo -B /tmp/p47-red -DCMAKE_BUILD_TYPE=Debug
+cmake --build /tmp/p47-red --target fastdb_storage_stats --parallel 6
+sh /repo/tests/benchmark.sh /tmp/p47-red/fastdb-bench
+for variant in plain dual clang asan tsan; do
+  cc=gcc; build=Debug; codec=ON; sanitizer=none; linker=
+  case "$variant" in
+    plain) codec=OFF ;;
+    clang) cc=clang; build=Release ;;
+    asan) sanitizer=address; linker=-no-pie ;;
+    tsan) sanitizer=thread; linker=-no-pie ;;
+  esac
+  dir="/tmp/p47-final-$variant"
+  CC="$cc" cmake -S /repo -B "$dir" -DCMAKE_BUILD_TYPE="$build" \
+    -DFASTDB_ENABLE_LZ4="$codec" -DFASTDB_ENABLE_ZSTD="$codec" \
+    -DFASTDB_SANITIZER="$sanitizer" -DCMAKE_EXE_LINKER_FLAGS="$linker"
+  cmake --build "$dir" --parallel 4
+  case "$variant" in
+    tsan)
+      setarch x86_64 -R ctest --test-dir "$dir" -L concurrency \
+        --repeat until-fail:5 --output-on-failure
+      setarch x86_64 -R ctest --test-dir "$dir" -R fastdb_storage_stats \
+        --repeat until-fail:3 --output-on-failure
+      ;;
+    *) ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "$dir" --output-on-failure ;;
+  esac
+done
+docker build --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON \
+  -t fastdb-native:p47-bench .
+docker run --rm --network none fastdb-native:p47-bench --version
+docker run --rm --network none --entrypoint /usr/local/bin/fastdb-bench \
+  fastdb-native:p47-bench --operations 20 --records 10 --format json
+```
+
+The plain and dual-codec GCC Debug, Clang Release, ASan/UBSan with leak
+detection and Docker Release suites each passed 33/33. TSan passed five
+repetitions of eight concurrency targets plus three storage-stats runs
+using V062. The installed CLI reported `0.1.0` and the installed
+benchmark returned 20 operations, 16 reads and four writes. The
+[measured native baselines](../BENCHMARKS.md#release-baseline) record
+the actual configuration, environment and 12 results collected in
+a separate Release container.
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

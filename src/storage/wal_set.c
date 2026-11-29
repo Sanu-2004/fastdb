@@ -73,6 +73,8 @@ FastDBStatus fdb_wal_set_open(const FDBDirectory *dir, const FDBManifestLimits *
              FASTDB_CORRUPTION : replay_segments(out, replay);
     if (status != FASTDB_OK)
         (void)fdb_wal_set_close(out);
+    else
+        out->wal.sync_stats = &out->sync_stats;
     return status;
 }
 
@@ -125,6 +127,7 @@ static FastDBStatus publish_rotation(FDBWalSet *set, FDBManifestEntry *entries)
 
     FastDBStatus close_status = set->wal.fd < 0 ? FASTDB_OK : fdb_wal_close(&set->wal);
     set->wal = new_wal;
+    set->wal.sync_stats = &set->sync_stats;
     set->active_index = current->count;
     free(set->catalog.entries);
     set->catalog.entries = entries;

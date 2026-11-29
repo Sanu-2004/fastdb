@@ -2,8 +2,9 @@ BUILD_DIR ?= build
 BUILD_TYPE ?= Debug
 CMAKE ?= cmake
 CTEST ?= ctest
+BENCH_ARGS ?=
 
-.PHONY: all build test test-integration test-concurrency test-recovery test-sanitizers test-baseline clean
+.PHONY: all build test test-integration test-concurrency test-recovery test-sanitizers test-baseline benchmark clean
 
 all: build
 
@@ -33,6 +34,9 @@ test-sanitizers:
 
 test-baseline:
 	bash scripts/audit-baseline.sh
+
+benchmark: build
+	"$(BUILD_DIR)/fastdb-bench" $(BENCH_ARGS)
 
 clean:
 	$(CMAKE) --build "$(BUILD_DIR)" --target clean

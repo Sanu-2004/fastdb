@@ -1,5 +1,6 @@
 #include "disk.h"
 #include "block_codec.h"
+#include "monotonic.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -58,7 +59,8 @@ _Static_assert(_Alignof(FastDB) >= _Alignof(Eviction), "cache state alignment");
 
 static bool eviction_enabled(const FastDB *db)
 {
-    return db->disk == NULL && db->reserved_bytes == sizeof(Eviction);
+    size_t metrics = db->operations == NULL ? 0 : sizeof(*db->operations);
+    return db->disk == NULL && db->reserved_bytes == sizeof(Eviction) + metrics;
 }
 
 static Eviction *eviction_state(FastDB *db)
@@ -74,9 +76,12 @@ static size_t live_tree_bytes(const FastDB *db)
 
 static bool valid_eviction(const FastDBOptions *options)
 {
+    size_t base = sizeof(FastDB) + (options->operation_metrics ? sizeof(FDBOperationMetrics) : 0);
+    if (options->limits.max_memory_bytes < base)
+        return false;
     if (options->eviction_policy == FASTDB_EVICTION_NONE)
         return options->max_live_bytes == 0;
-    const size_t base = sizeof(FastDB) + sizeof(Eviction);
+    base += sizeof(Eviction);
     return options->eviction_policy >= FASTDB_EVICTION_FIFO &&
            options->eviction_policy <= FASTDB_EVICTION_LFU &&
            options->mode == FASTDB_MODE_MEMORY && options->path == NULL &&
@@ -193,6 +198,18 @@ FastDBStatus fastdb_options_set_eviction(FastDBOptions *options, FastDBEvictionP
         return FASTDB_INVALID_ARGUMENT;
     options->eviction_policy = policy;
     options->max_live_bytes = max_live_bytes;
+    return FASTDB_OK;
+}
+
+FastDBStatus fastdb_options_set_operation_metrics(FastDBOptions *options, bool enabled)
+{
+    if (options == NULL)
+        return FASTDB_INVALID_ARGUMENT;
+    FastDBOptions next = *options;
+    next.operation_metrics = enabled;
+    if (!valid_eviction(&next) || (next.path != NULL && fdb_disk_validate(&next) != FASTDB_OK))
+        return FASTDB_INVALID_ARGUMENT;
+    options->operation_metrics = enabled;
     return FASTDB_OK;
 }
 
@@ -543,6 +560,22 @@ FastDBStatus fdb_open_with_fs(const FastDBOptions *options, const FDBFs *fs, Fas
         free(db);
         return error == ENOMEM ? FASTDB_OUT_OF_MEMORY : FASTDB_IO_ERROR;
     }
+    if (options != NULL && options->operation_metrics) {
+        db->operations = calloc(1, sizeof(*db->operations));
+        if (db->operations == NULL) {
+            pthread_mutex_destroy(&db->mutex);
+            free(db);
+            return FASTDB_OUT_OF_MEMORY;
+        }
+        error = pthread_mutex_init(&db->operations->mutex, NULL);
+        if (error != 0) {
+            free(db->operations);
+            pthread_mutex_destroy(&db->mutex);
+            free(db);
+            return error == ENOMEM ? FASTDB_OUT_OF_MEMORY : FASTDB_IO_ERROR;
+        }
+        db->reserved_bytes += sizeof(*db->operations);
+    }
     if (options != NULL && options->path != NULL) {
         const FDBWalReplay replay = {replay_frame, db, replay_headroom};
         FastDBStatus status = fdb_disk_open(db, options, fs, &replay, restore_checkpoint);
@@ -553,6 +586,9 @@ FastDBStatus fdb_open_with_fs(const FastDBOptions *options, const FDBFs *fs, Fas
             (void)fdb_disk_close(db->disk);
             fdb_tree_destroy(&db->tree);
             pthread_mutex_destroy(&db->mutex);
+            if (db->operations != NULL)
+                pthread_mutex_destroy(&db->operations->mutex);
+            free(db->operations);
             free(db);
             return status;
         }
@@ -601,6 +637,9 @@ FastDBStatus fastdb_close(FastDB *db)
         return FASTDB_BUSY;
     FastDBStatus status = fdb_disk_close(db->disk);
     fdb_tree_destroy(&db->tree);
+    if (db->operations != NULL)
+        pthread_mutex_destroy(&db->operations->mutex);
+    free(db->operations);
     free(db);
     return status == FASTDB_OK ? maintenance : status;
 }
@@ -658,6 +697,25 @@ FastDBStatus fastdb_storage_stats(FastDB *db, FastDBStorageStats *out)
     }
     pthread_mutex_unlock(&db->mutex);
     return status;
+}
+
+FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out)
+{
+    if (db == NULL || out == NULL)
+        return FASTDB_INVALID_ARGUMENT;
+    pthread_mutex_lock(&db->mutex);
+    *out = (FastDBRequestStats){0};
+    if (db->operations != NULL) {
+        pthread_mutex_lock(&db->operations->mutex);
+        out->operations_enabled = true;
+        out->get = db->operations->get;
+        out->put = db->operations->put;
+        out->delete_key = db->operations->delete_key;
+        pthread_mutex_unlock(&db->operations->mutex);
+    }
+    fdb_disk_request_stats(db->disk, out);
+    pthread_mutex_unlock(&db->mutex);
+    return FASTDB_OK;
 }
 
 FastDBStatus fastdb_flush(FastDB *db)
@@ -1253,6 +1311,44 @@ static FastDBStatus commit(FastDB *db, const Operation *op)
     return status;
 }
 
+static uint64_t operation_start(const FastDBOperationStats *metric)
+{
+    uint64_t started = UINT64_MAX;
+    if (metric != NULL)
+        (void)fdb_monotonic_ns(&started);
+    return started;
+}
+
+static FastDBStatus operation_finish(FastDB *db, FastDBOperationStats *metric,
+                                     uint64_t start, FastDBStatus status, size_t value_size)
+{
+    if (metric == NULL)
+        return status;
+    uint64_t end;
+    bool timed = start != UINT64_MAX && fdb_monotonic_ns(&end) && end >= start;
+    pthread_mutex_lock(&db->operations->mutex);
+    metric->calls = fdb_saturating_add_u64(metric->calls, 1);
+    if (status == FASTDB_OK)
+        metric->value_bytes = fdb_saturating_add_u64(metric->value_bytes, value_size);
+    else if (status == FASTDB_NOT_FOUND)
+        metric->not_found = fdb_saturating_add_u64(metric->not_found, 1);
+    else
+        metric->errors = fdb_saturating_add_u64(metric->errors, 1);
+    if (timed) {
+        uint64_t elapsed = end - start;
+        metric->latency_ns = fdb_saturating_add_u64(metric->latency_ns, elapsed);
+        size_t bucket = 0;
+        uint64_t bound = 1000;
+        while (elapsed > bound && bucket < FASTDB_LATENCY_BUCKETS - 1) {
+            ++bucket;
+            bound *= 2;
+        }
+        metric->latency_buckets[bucket] = fdb_saturating_add_u64(metric->latency_buckets[bucket], 1);
+    }
+    pthread_mutex_unlock(&db->operations->mutex);
+    return status;
+}
+
 FastDBStatus fastdb_put(FastDB *db, const void *key, size_t key_size,
                          const void *value, size_t value_size)
 {
@@ -1264,9 +1360,12 @@ FastDBStatus fastdb_put_with_ttl(FastDB *db, const void *key, size_t key_size,
 {
     if (db == NULL)
         return FASTDB_INVALID_ARGUMENT;
+    FastDBOperationStats *metric = db->operations == NULL ? NULL : &db->operations->put;
+    uint64_t started = operation_start(metric);
     const Operation op = {.kind = PUT, .key = {key, key_size},
                           .value = {value, value_size}, .ttl_ms = ttl_ms};
-    return commit(db, &op);
+    FastDBStatus status = commit(db, &op);
+    return operation_finish(db, metric, started, status, value_size);
 }
 
 FastDBStatus fastdb_purge_expired(FastDB *db, size_t limit, size_t *removed)
@@ -1310,8 +1409,11 @@ FastDBStatus fastdb_delete(FastDB *db, const void *key, size_t key_size)
 {
     if (db == NULL)
         return FASTDB_INVALID_ARGUMENT;
+    FastDBOperationStats *metric = db->operations == NULL ? NULL : &db->operations->delete_key;
+    uint64_t started = operation_start(metric);
     const Operation op = {.kind = DELETE, .key = {key, key_size}};
-    return commit(db, &op);
+    FastDBStatus status = commit(db, &op);
+    return operation_finish(db, metric, started, status, 0);
 }
 
 FastDBStatus fastdb_compare_and_swap(FastDB *db, const void *key, size_t key_size,
@@ -1333,12 +1435,16 @@ FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_si
         *value_size = 0;
     if (revision != NULL)
         *revision = 0;
-    if (db == NULL || value == NULL || value_size == NULL || revision == NULL)
+    if (db == NULL)
         return FASTDB_INVALID_ARGUMENT;
+    FastDBOperationStats *metric = db->operations == NULL ? NULL : &db->operations->get;
+    uint64_t started = operation_start(metric);
+    if (value == NULL || value_size == NULL || revision == NULL)
+        return operation_finish(db, metric, started, FASTDB_INVALID_ARGUMENT, 0);
     FastDBSlice slice = {key, key_size};
     FastDBStatus status = fdb_validate_key(&db->limits, slice);
     if (status != FASTDB_OK)
-        return status;
+        return operation_finish(db, metric, started, status, 0);
 
     pthread_mutex_lock(&db->mutex);
     FDBLookup found;
@@ -1354,7 +1460,7 @@ FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_si
             status = FASTDB_NOT_FOUND;
     }
     pthread_mutex_unlock(&db->mutex);
-    return status;
+    return operation_finish(db, metric, started, status, *value_size);
 }
 
 FastDBStatus fastdb_get(FastDB *db, const void *key, size_t key_size, void **value,

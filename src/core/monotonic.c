@@ -1,5 +1,16 @@
 #include "monotonic.h"
 
+bool fdb_monotonic_ns(uint64_t *out)
+{
+    struct timespec now;
+    const uint64_t billion = UINT64_C(1000000000);
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0 || now.tv_sec < 0 ||
+        (uint64_t)now.tv_sec > (UINT64_MAX - (uint64_t)now.tv_nsec) / billion)
+        return false;
+    *out = (uint64_t)now.tv_sec * billion + (uint64_t)now.tv_nsec;
+    return true;
+}
+
 bool fdb_monotonic_deadline(uint32_t milliseconds, struct timespec *deadline)
 {
     if (clock_gettime(CLOCK_MONOTONIC, deadline) != 0 || deadline->tv_sec < 0)

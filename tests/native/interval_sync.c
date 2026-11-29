@@ -77,6 +77,10 @@ static void sync_after_ack(FastDBMode mode, bool fail)
     } else {
         expect_value(db, (FastDBSlice){"a", 1}, (FastDBSlice){"acknowledged", 12}, 1);
     }
+    FastDBRequestStats requests;
+    OK(fastdb_request_stats(db, &requests));
+    CHECK(requests.wal_sync.calls == 1 && requests.wal_sync.timed_calls == 1);
+    CHECK(requests.wal_sync.errors == (fail ? 1u : 0u));
     STATUS(fastdb_close(db), fail ? FASTDB_COMMIT_UNCERTAIN : FASTDB_OK);
     CHECK(probe.worker_syncs == 1 && probe.foreground_syncs == foreground_syncs);
     CHECK(pthread_cond_destroy(&probe.condition) == 0);

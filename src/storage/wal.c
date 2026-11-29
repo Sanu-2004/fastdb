@@ -1,5 +1,6 @@
 #include "wal.h"
 #include "crc32c.h"
+#include "monotonic.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -229,7 +230,20 @@ FastDBStatus fdb_wal_sync(FDBWal *wal)
 {
     if (wal->poisoned)
         return FASTDB_COMMIT_UNCERTAIN;
-    if (fdb_fs_sync(&wal->fs, wal->fd) == FASTDB_OK) {
+    FastDBWalSyncStats *stats = wal->sync_stats;
+    uint64_t start, end;
+    bool timed = stats != NULL && fdb_monotonic_ns(&start);
+    FastDBStatus status = fdb_fs_sync(&wal->fs, wal->fd);
+    if (stats != NULL) {
+        stats->calls = fdb_saturating_add_u64(stats->calls, 1);
+        if (status != FASTDB_OK)
+            stats->errors = fdb_saturating_add_u64(stats->errors, 1);
+        if (timed && fdb_monotonic_ns(&end) && end >= start) {
+            stats->timed_calls = fdb_saturating_add_u64(stats->timed_calls, 1);
+            stats->latency_ns = fdb_saturating_add_u64(stats->latency_ns, end - start);
+        }
+    }
+    if (status == FASTDB_OK) {
         wal->dirty = false;
         return FASTDB_OK;
     }

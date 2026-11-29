@@ -6,9 +6,15 @@
 #include "sstable_format.h"
 
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 
 struct FDBDisk {
+    _Atomic uint64_t table_probes;
+    _Atomic uint64_t bloom_positives;
+    _Atomic uint64_t bloom_negatives;
+    _Atomic uint64_t bloom_false_positives;
+    _Atomic uint64_t bloom_corrupt_observations;
     size_t compaction_bytes;
     FDBBlockCache *block_cache;
     FDBIntervalSync *interval_sync;
@@ -152,6 +158,8 @@ static FastDBStatus settings(const FastDBOptions *options, FDBDisk *disk, size_t
         !catalog_budget(&disk->manifest, &catalog) ||
         !fdb_add_size(sizeof(*disk), catalog, workspace))
         return FASTDB_INVALID_ARGUMENT;
+    if (options->operation_metrics && !fdb_add_size(*workspace, sizeof(FDBOperationMetrics), workspace))
+        return FASTDB_INVALID_ARGUMENT;
     disk->reader_bytes = reader;
     disk->writer_bytes = writer;
     disk->table_workspace = writer > reader ? writer : reader;
@@ -294,6 +302,11 @@ FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs
     FDBDisk *disk = calloc(1, sizeof(*disk));
     if (disk == NULL)
         return FASTDB_OUT_OF_MEMORY;
+    atomic_init(&disk->table_probes, 0);
+    atomic_init(&disk->bloom_positives, 0);
+    atomic_init(&disk->bloom_negatives, 0);
+    atomic_init(&disk->bloom_false_positives, 0);
+    atomic_init(&disk->bloom_corrupt_observations, 0);
     FastDBStatus status = settings(options, disk, &db->reserved_bytes);
     if (status == FASTDB_OK)
         status = fdb_block_cache_create(options->block_cache_bytes, &disk->block_cache);
@@ -430,6 +443,22 @@ void fdb_disk_storage_stats(const FDBDisk *disk, FastDBStorageStats *out)
     }
 }
 
+void fdb_disk_request_stats(const FDBDisk *disk, FastDBRequestStats *out)
+{
+    if (disk == NULL)
+        return;
+    out->wal_sync = disk->log.sync_stats;
+    out->table_probes = atomic_load_explicit(&disk->table_probes, memory_order_relaxed);
+    out->bloom.positives = atomic_load_explicit(&disk->bloom_positives, memory_order_relaxed);
+    out->bloom.negatives = atomic_load_explicit(&disk->bloom_negatives, memory_order_relaxed);
+    out->bloom.checks = fdb_saturating_add_u64(out->bloom.positives, out->bloom.negatives);
+    out->bloom.false_positives =
+        atomic_load_explicit(&disk->bloom_false_positives, memory_order_relaxed);
+    out->bloom.corrupt_partition_observations =
+        atomic_load_explicit(&disk->bloom_corrupt_observations, memory_order_relaxed);
+    out->bloom.corrupt_partitions_at_open = disk->log.corrupt_filter_partitions;
+}
+
 size_t fdb_disk_arena_chunk_bytes(const FDBDisk *disk)
 {
     return disk == NULL ? 0 : disk->arena_chunk_bytes;
@@ -556,9 +585,20 @@ static FastDBStatus open_read_table(const FDBDisk *disk, const FDBManifestEntry 
     return status;
 }
 
-static FastDBStatus find_in_table(const FDBDisk *disk, const FDBManifestEntry *entry,
+static void add_counter(_Atomic uint64_t *counter, uint64_t amount)
+{
+    if (amount == 0)
+        return;
+    uint64_t value = atomic_load_explicit(counter, memory_order_relaxed);
+    while (!atomic_compare_exchange_weak_explicit(counter, &value,
+                                                   fdb_saturating_add_u64(value, amount),
+                                                   memory_order_relaxed, memory_order_relaxed)) {}
+}
+
+static FastDBStatus find_in_table(FDBDisk *disk, const FDBManifestEntry *entry,
                                   FastDBSlice key, uint64_t sequence, bool copy, FDBLookup *out)
 {
+    add_counter(&disk->table_probes, 1);
     FDBSSTReader *reader;
     FastDBStatus status = open_read_table(disk, entry, &reader);
     if (status != FASTDB_OK)
@@ -568,6 +608,12 @@ static FastDBStatus find_in_table(const FDBDisk *disk, const FDBManifestEntry *e
     if (status == FASTDB_OK) {
         fdb_sst_iter_seek_version(iter, key, sequence);
         status = fdb_sst_iter_status(iter);
+        FDBSSTBloomStats bloom;
+        fdb_sst_iter_probe_bloom_stats(iter, &bloom);
+        add_counter(&disk->bloom_positives, bloom.positives);
+        add_counter(&disk->bloom_negatives, bloom.negatives);
+        add_counter(&disk->bloom_false_positives, bloom.false_positives);
+        add_counter(&disk->bloom_corrupt_observations, bloom.corrupt_partitions);
         const FDBRecord *record = fdb_sst_iter_current(iter);
         if (status == FASTDB_OK && record != NULL && record->sequence > out->revision)
             status = fdb_lookup_record(record, copy, out);
@@ -585,7 +631,7 @@ static bool lookup_candidate(const FDBManifestEntry *entry, FastDBSlice key,
            fdb_compare(entry->max_key, key) >= 0;
 }
 
-static FastDBStatus find_entries(const FDBDisk *disk, const FDBManifestEntry *entries, size_t count,
+static FastDBStatus find_entries(FDBDisk *disk, const FDBManifestEntry *entries, size_t count,
                                   FastDBSlice key, uint64_t sequence, bool copy, FDBLookup *out)
 {
     for (size_t i = count; i != 0; --i) {
@@ -599,7 +645,7 @@ static FastDBStatus find_entries(const FDBDisk *disk, const FDBManifestEntry *en
     return FASTDB_OK;
 }
 
-FastDBStatus fdb_disk_find(const FDBDisk *disk, FastDBSlice key, uint64_t sequence,
+FastDBStatus fdb_disk_find(FDBDisk *disk, FastDBSlice key, uint64_t sequence,
                            bool copy, FDBLookup *out)
 {
     return fdb_disk_find_view(disk, &disk->log.catalog.view, key, sequence, copy, out);
@@ -653,7 +699,7 @@ void fdb_disk_snapshot_catalog(FDBDisk *disk, const FDBManifest *catalog)
     }
 }
 
-FastDBStatus fdb_disk_find_view(const FDBDisk *disk, const FDBManifest *catalog,
+FastDBStatus fdb_disk_find_view(FDBDisk *disk, const FDBManifest *catalog,
                                 FastDBSlice key, uint64_t sequence, bool copy, FDBLookup *out)
 {
     return find_entries(disk, catalog->entries, catalog->count, key, sequence, copy, out);
@@ -813,7 +859,7 @@ FastDBStatus fdb_disk_pin_read(FDBDisk *disk, FastDBSlice key, uint64_t sequence
     return FASTDB_OK;
 }
 
-FastDBStatus fdb_disk_find_pinned(const FDBDisk *disk, const FDBDiskRead *view, FastDBSlice key,
+FastDBStatus fdb_disk_find_pinned(FDBDisk *disk, const FDBDiskRead *view, FastDBSlice key,
                                   bool copy, FDBLookup *out)
 {
     return find_entries(disk, view->entries, view->count, key, view->sequence, copy, out);

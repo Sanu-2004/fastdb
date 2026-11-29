@@ -413,3 +413,31 @@ serve their narrower views.
 Activity counters reset on open and saturate on overflow. Disk inventory
 excludes manifest, lock and filesystem overhead. Use operating-system
 measurements for process RSS, allocated disk blocks, and physical I/O.
+
+`fastdb_request_stats` adds per-handle point-probe, Bloom and WAL sync
+diagnostics. It remains readable after a commit becomes uncertain. This
+does not determine the outcome of an uncertain write. Reopen still
+selects the authoritative state. The counters reset on open and saturate
+on overflow.
+
+- `fastdb_options_set_operation_metrics(options, true)` enables counters
+  and monotonic timing for direct GET, PUT and DELETE calls. GET with a
+  revision and PUT with a TTL use the same counters. EXISTS, snapshots,
+  CAS and batches are outside this operation count. Missing GETs count
+  separately from errors, and value bytes count successful calls.
+- The latency histogram starts at 1 microsecond, doubles through bucket
+  14, and uses bucket 15 for higher latencies. Counts are noncumulative.
+  If the clock is unavailable, the operation still runs and increments
+  its call counter. Enabled operation metrics reserve charged memory and
+  use a small dedicated mutex so a rejected group write can still return
+  while the worker is syncing.
+- WAL sync counters include attempts through the native WAL sync path,
+  including group and interval syncs. Segment creation and recovery-tail
+  repair syncs are excluded. `timed_calls` counts attempts with both
+  monotonic timestamps available.
+- Table probes count attempted point searches after catalog pruning,
+  including internal checks and snapshot points. Bloom checks count
+  valid partition tests. Corrupt partition observations count bypass
+  events and may include repeat encounters. The recovery count reports
+  corrupt partitions seen during startup. In-flight pinned reads can
+  advance individual point counters during a snapshot of these metrics.

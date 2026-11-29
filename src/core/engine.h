@@ -18,12 +18,19 @@ struct FastDBOptions {
     size_t block_cache_bytes;
     uint32_t sync_interval_ms;
     bool partitioned_sstables;
+    bool operation_metrics;
     uint8_t sstable_codec;
     FastDBEvictionPolicy eviction_policy;
     size_t max_live_bytes;
 };
 
 typedef struct FDBDisk FDBDisk;
+typedef struct FDBOperationMetrics {
+    pthread_mutex_t mutex;
+    FastDBOperationStats get;
+    FastDBOperationStats put;
+    FastDBOperationStats delete_key;
+} FDBOperationMetrics;
 /* Internal budget helper shared with native resource tests. */
 size_t fdb_disk_compaction_fan_in(size_t max_open_files, size_t configured_max);
 
@@ -52,6 +59,7 @@ struct FastDB {
     FDBDisk *disk;
     size_t reserved_bytes; /* Persistent workspace or the optional memory cache state. */
     FDBBackgroundFlush *flush;
+    FDBOperationMetrics *operations;
 };
 
 typedef struct FDBScanRow {

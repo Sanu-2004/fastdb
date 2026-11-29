@@ -79,6 +79,7 @@ const FDBRecord *fdb_sst_iter_current(const FDBSSTIterator *iter);
 void fdb_sst_iter_next(FDBSSTIterator *iter);
 FastDBStatus fdb_sst_iter_status(const FDBSSTIterator *iter);
 void fdb_sst_iter_bloom_stats(const FDBSSTIterator *iter, FDBSSTBloomStats *out);
+void fdb_sst_iter_probe_bloom_stats(const FDBSSTIterator *iter, FDBSSTBloomStats *out);
 void fdb_sst_iter_close(FDBSSTIterator *iter);
 
 #endif

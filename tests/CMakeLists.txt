@@ -97,3 +97,5 @@ set_tests_properties(fastdb_cli PROPERTIES TIMEOUT 15 LABELS integration)
 add_test(NAME fastdb_legacy_export COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/legacy_export.sh"
     $<TARGET_FILE:fastdb-legacy-export> $<TARGET_FILE:fastdb-cli>)
 set_tests_properties(fastdb_legacy_export PROPERTIES TIMEOUT 20 LABELS integration)
+add_test(NAME fastdb_benchmark COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/benchmark.sh" $<TARGET_FILE:fastdb-bench>)
+set_tests_properties(fastdb_benchmark PROPERTIES TIMEOUT 30 LABELS "integration;concurrency;benchmark")

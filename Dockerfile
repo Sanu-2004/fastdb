@@ -13,6 +13,7 @@ WORKDIR /src
 COPY CMakeLists.txt ./
 COPY cmake/ cmake/
 COPY cli/ cli/
+COPY benchmarks/ benchmarks/
 COPY include/ include/
 COPY src/core/ src/core/
 COPY src/storage/ src/storage/

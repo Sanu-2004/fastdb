@@ -5,6 +5,9 @@
 !cmake/*.cmake.in
 !cli/
 !cli/*.c
+!benchmarks/
+!benchmarks/*.c
+!benchmarks/*.h
 !include/
 !include/fastdb/
 !include/fastdb/*.h
