@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FastDB native configuration",
+  "description": "Option overrides for a new native handle. Apply the native setters to validate resource budgets and supply the data directory separately.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode"],
+  "properties": {
+    "mode": {
+      "enum": ["memory", "memory_persistent", "lsm"],
+      "default": "memory",
+      "x-fastdb-change": "migration",
+      "description": "Changing the mode of existing persistent data requires explicit migration."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-fastdb-change": "reopen",
+      "properties": {
+        "max_key_bytes": {"type": "integer", "minimum": 1, "maximum": 4294967295, "default": 65536},
+        "max_value_bytes": {"type": "integer", "minimum": 0, "maximum": 4294967295, "default": 16777216},
+        "max_memory_bytes": {"type": "integer", "minimum": 1, "default": 67108864},
+        "max_batch_operations": {"type": "integer", "minimum": 1, "default": 10000},
+        "max_batch_bytes": {"type": "integer", "minimum": 1, "default": 33554432},
+        "max_scan_records": {"type": "integer", "minimum": 1, "default": 10000},
+        "max_scan_bytes": {"type": "integer", "minimum": 1, "default": 33554432},
+        "max_open_iterators": {"type": "integer", "minimum": 1, "default": 16}
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-fastdb-change": "reopen",
+      "properties": {
+        "durability": {"enum": ["sync", "async", "interval", "group_commit"], "default": "sync"},
+        "max_wal_segment_bytes": {"type": "integer", "minimum": 40, "maximum": 9223372036854775807, "default": 67108864},
+        "max_wal_frame_bytes": {"type": "integer", "minimum": 61, "maximum": 4294967327, "default": 33554432},
+        "target_block_bytes": {"type": "integer", "minimum": 49, "maximum": 4294967295, "default": 16384},
+        "max_index_bytes": {"type": "integer", "minimum": 25, "maximum": 4294967295, "default": 1048576},
+        "max_filter_bytes": {"type": "integer", "minimum": 0, "maximum": 4294967295, "default": 262144},
+        "max_catalog_files": {"type": "integer", "minimum": 2, "maximum": 4294967295, "default": 128},
+        "max_catalog_bytes": {"type": "integer", "minimum": 72, "maximum": 4294967367, "default": 524288},
+        "bloom_bits_per_key": {"type": "integer", "minimum": 0, "maximum": 30, "default": 10},
+        "checkpoint_wal_segments": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "In persistent memory, zero resolves to min(8, max_catalog_files - 1)."
+        },
+        "min_free_bytes": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "default": 0},
+        "max_open_files": {"type": "integer", "minimum": 5, "default": 256},
+        "partitioned_sstables": {"type": "boolean", "default": false},
+        "compression": {
+          "enum": ["none", "lz4", "zstd"],
+          "default": "none",
+          "description": "LZ4 and Zstd require a codec-enabled build and imply partitioned output when the partitioned setting is omitted."
+        }
+      },
+      "if": {"required": ["compression"], "properties": {"compression": {"enum": ["lz4", "zstd"]}}},
+      "then": {"properties": {"partitioned_sstables": {"const": true}}}
+    },
+    "wal_interval_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "default": 100,
+      "x-fastdb-change": "reopen"
+    },
+    "group_commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-fastdb-change": "reopen",
+      "properties": {
+        "max_pending_requests": {"type": "integer", "minimum": 1, "default": 16},
+        "max_pending_bytes": {"type": "integer", "minimum": 1, "default": 67108864},
+        "collection_delay_ms": {"type": "integer", "minimum": 0, "maximum": 4294967295, "default": 1}
+      }
+    },
+    "lsm": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-fastdb-change": "reopen",
+      "properties": {
+        "compaction_strategy": {"enum": ["leveled", "size_tiered"], "default": "leveled"},
+        "flush_threshold_bytes": {"type": "integer", "minimum": 0, "default": 0},
+        "arena_chunk_bytes": {"type": "integer", "minimum": 0, "default": 0},
+        "block_cache_bytes": {"type": "integer", "minimum": 0, "default": 0},
+        "compaction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean", "default": true},
+            "max_levels": {"type": "integer", "minimum": 2, "maximum": 32, "default": 7},
+            "level0_file_trigger": {"type": "integer", "minimum": 1, "default": 4},
+            "level1_bytes": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615, "default": 268435456},
+            "level_multiplier": {"type": "integer", "minimum": 2, "maximum": 4294967295, "default": 10},
+            "max_merge_inputs": {"type": "integer", "minimum": 2, "default": 8},
+            "max_working_bytes": {"type": "integer", "minimum": 0, "default": 0},
+            "target_file_bytes": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615, "default": 67108864}
+          }
+        }
+      }
+    },
+    "eviction": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-fastdb-change": "reopen",
+      "properties": {
+        "policy": {"enum": ["none", "fifo", "lru", "lfu"], "default": "none"},
+        "max_live_bytes": {"type": "integer", "minimum": 0, "default": 0}
+      },
+      "if": {"required": ["policy"], "properties": {"policy": {"enum": ["fifo", "lru", "lfu"]}}},
+      "then": {"required": ["max_live_bytes"], "properties": {"max_live_bytes": {"minimum": 1}}},
+      "else": {"properties": {"max_live_bytes": {"const": 0}}}
+    },
+    "operation_metrics": {"type": "boolean", "default": false, "x-fastdb-change": "reopen"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"mode": {"const": "memory"}}},
+      "then": {"properties": {"storage": false, "lsm": false, "wal_interval_ms": false, "group_commit": false}},
+      "else": {"properties": {"eviction": false, "limits": {"properties": {"max_batch_operations": {"maximum": 4294967295}}}}}
+    },
+    {
+      "if": {"properties": {"mode": {"const": "lsm"}}},
+      "then": {
+        "properties": {"storage": {"properties": {"checkpoint_wal_segments": {"const": 0}, "max_open_files": {"minimum": 10}}}}
+      },
+      "else": {"properties": {"lsm": false}}
+    },
+    {
+      "if": {"required": ["wal_interval_ms"]},
+      "then": {
+        "required": ["storage"],
+        "properties": {"storage": {"required": ["durability"], "properties": {"durability": {"const": "interval"}}}}
+      }
+    },
+    {
+      "if": {"required": ["group_commit"]},
+      "then": {
+        "required": ["storage"],
+        "properties": {"storage": {"required": ["durability"], "properties": {"durability": {"const": "group_commit"}}}}
+      }
+    }
+  ]
+}

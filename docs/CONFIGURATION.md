@@ -30,7 +30,30 @@ object can be changed or freed after opening a handle.
 
 The current native API keeps an open handle's settings fixed. Reopening
 with a lower cap requires enough workspace to read the committed files
-and replay the WAL. An incompatible configuration is rejected.
+and replay the WAL. Catalog, table, and WAL data exceeding a configured
+cap returns `FASTDB_LIMIT_EXCEEDED` when that cap is reached. Structural
+or checksum errors still return `FASTDB_CORRUPTION` when detected.
+
+### Machine-readable schema
+
+The [native option schema](../configs/native.schema.json) describes
+option override documents using JSON Schema Draft 2020-12. Specify the
+storage mode explicitly. The schema validates mode and durability
+applicability and annotates changes requiring reopen or migration with
+`x-fastdb-change`. Values ending in `_bytes` use bytes and `_ms` uses
+milliseconds. Supply the database directory separately to the native API.
+
+Schema defaults describe the default options in the applicable mode.
+A validator does not apply these defaults. Use the native options
+setters to apply overrides and validate cross-option budgets, platform
+sizes, and codec availability. Final compatibility with existing files
+is checked at open. The schema is installed under the CMake data
+directory as `fastdb/native.schema.json`.
+
+CTest registers `fastdb_config_schema` when Python 3 and the
+`jsonschema` Draft 2020-12 validator are available. The Docker build
+stage includes both. The native library and Docker runtime have no
+Python dependency.
 
 ### Limits
 

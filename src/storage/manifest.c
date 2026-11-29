@@ -271,8 +271,17 @@ static FastDBStatus decode(FDBManifestLoad *load, size_t size, const FDBManifest
         payload -= used;
     }
     size_t checked_size;
-    if (payload != 0 || image_size(view, limits, &checked_size) != FASTDB_OK || checked_size != size)
+    FDBManifestLimits format = *limits;
+    format.max_key_bytes = UINT32_MAX;
+    format.max_levels = FASTDB_STORAGE_MAX_LEVELS;
+    if (payload != 0 || image_size(view, &format, &checked_size) != FASTDB_OK || checked_size != size)
         return FASTDB_CORRUPTION;
+    for (size_t i = 0; i < view->count; ++i) {
+        const FDBManifestEntry *entry = &view->entries[i];
+        if (entry->min_key.size > limits->max_key_bytes || entry->max_key.size > limits->max_key_bytes ||
+            (entry->kind == FDB_FILE_SSTABLE && entry->level >= limits->max_levels))
+            return FASTDB_LIMIT_EXCEEDED;
+    }
     return FASTDB_OK;
 }
 

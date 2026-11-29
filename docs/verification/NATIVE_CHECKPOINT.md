@@ -1814,6 +1814,29 @@ ASan/UBSan with leak detection and the Docker Release build each passed
 34/34. TSan passed eight concurrency targets repeated five times and
 three configuration runs. The Docker CLI reported `0.1.0`.
 
+## P4.8 schema and resource-limit reopen (V087)
+
+At `78ba241`, the GCC Debug dual-codec baseline passed 34/34. Before
+changing recovery, `ctest --test-dir /tmp/p48-caps-red -R '^fastdb_config$'`
+and the same command with `/tmp/p48-level-red` reproduced `corruption`
+where lower configured key and level limits should return `limit exceeded`.
+The separate `/tmp/p48-schema-red` run failed on the missing schema file.
+
+The final runs used the V086 matrix above with `dir="/tmp/p48-final-$variant"`
+and Debian Bookworm's Python 3 `jsonschema` 4.10.3 package installed for
+the schema test. GCC Debug plain and dual-codec, Clang Release dual-codec
+and ASan/UBSan with leak detection passed 35/35 each. TSan passed eight
+concurrency tests five times and the two configuration tests three times.
+The Docker build ran its Release tests and the runtime smoke verified that
+the schema was readable and the CLI reported `0.1.0`.
+
+```sh
+docker build --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON \
+  -t fastdb-native:p48-schema .
+docker run --rm --network none --entrypoint sh fastdb-native:p48-schema -ec \
+  'test -r /usr/local/share/fastdb/native.schema.json && fastdb-cli --version'
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

@@ -27,7 +27,7 @@ static void record_codec(void)
     CHECK(fdb_compare(decoded.key, record.key) == 0 && fdb_compare(decoded.value, record.value) == 0);
     for (size_t n = 0; n < length; ++n)
         STATUS(fdb_record_decode(bytes, n, 2, 2, &decoded, &consumed), FASTDB_CORRUPTION);
-    STATUS(fdb_record_decode(bytes, length, 2, 1, &decoded, &consumed), FASTDB_CORRUPTION);
+    STATUS(fdb_record_decode(bytes, length, 2, 1, &decoded, &consumed), FASTDB_LIMIT_EXCEEDED);
     bytes[27] = 1;
     STATUS(fdb_record_decode(bytes, length, 2, 2, &decoded, &consumed), FASTDB_CORRUPTION);
     bytes[27] = 0;

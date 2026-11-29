@@ -5,13 +5,14 @@ FROM ${DEBIAN_BASE} AS build
 ARG FASTDB_ENABLE_LZ4
 ARG FASTDB_ENABLE_ZSTD
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake gcc libc6-dev make \
+    && apt-get install -y --no-install-recommends cmake gcc libc6-dev make python3-jsonschema \
     && if [ "${FASTDB_ENABLE_LZ4}" = "ON" ]; then apt-get install -y --no-install-recommends liblz4-dev pkg-config; fi \
     && if [ "${FASTDB_ENABLE_ZSTD}" = "ON" ]; then apt-get install -y --no-install-recommends libzstd-dev; fi \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt ./
 COPY cmake/ cmake/
+COPY configs/ configs/
 COPY cli/ cli/
 COPY benchmarks/ benchmarks/
 COPY include/ include/

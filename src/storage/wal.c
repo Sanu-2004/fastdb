@@ -93,7 +93,9 @@ static FastDBStatus validate_payload(FDBWal *wal, const unsigned char *payload, 
         size_t consumed;
         FastDBStatus status = fdb_record_decode(payload, length, wal->limits.max_key_bytes,
                                                  wal->limits.max_value_bytes, &record, &consumed);
-        if (status != FASTDB_OK || record.sequence != ++previous_sequence)
+        if (status != FASTDB_OK)
+            return status;
+        if (record.sequence != ++previous_sequence)
             return FASTDB_CORRUPTION;
         payload += consumed;
         length -= consumed;
@@ -153,10 +155,11 @@ static FastDBStatus scan_wal(FDBWal *wal, uint64_t file_size, FDBWalTail tail,
         size_t count = fdb_decode_u32(header + 8);
         if (fdb_decode_u32(header + 28) != fdb_crc32c(header, 28) ||
             fdb_decode_u32(header + 24) != 0 || count == 0 || count > length / MIN_RECORD_BYTES ||
-            count > wal->limits.max_batch_operations ||
-            length > wal->limits.max_frame_bytes - FDB_WAL_FRAME_BYTES ||
             count > UINT64_MAX - wal->sequence || fdb_decode_u64(header + 16) != wal->sequence + 1)
             return FASTDB_CORRUPTION;
+        if (count > wal->limits.max_batch_operations ||
+            length > wal->limits.max_frame_bytes - FDB_WAL_FRAME_BYTES)
+            return FASTDB_LIMIT_EXCEEDED;
         if (length > left - sizeof(header)) {
             if (length > wal->limits.max_segment_bytes - wal->offset - sizeof(header))
                 return FASTDB_CORRUPTION;

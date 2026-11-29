@@ -50,6 +50,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_include_directories(fastdb_profiles PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
         "${PROJECT_SOURCE_DIR}/src/storage")
     fastdb_test(fastdb_config native/config.c fastdb_shared "integration;recovery")
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -c "from jsonschema import Draft202012Validator"
+            RESULT_VARIABLE fastdb_schema_validator OUTPUT_QUIET ERROR_QUIET)
+        if(fastdb_schema_validator STREQUAL "0")
+            add_test(NAME fastdb_config_schema COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/config_schema.py"
+                "${PROJECT_SOURCE_DIR}/configs/native.schema.json" $<TARGET_FILE:fastdb_config>)
+            set_tests_properties(fastdb_config_schema PROPERTIES TIMEOUT 15 LABELS integration)
+        endif()
+    endif()
     fastdb_test(fastdb_storage_stats native/storage_stats.c fastdb_static "integration;fault;recovery")
     target_include_directories(fastdb_storage_stats PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
         "${PROJECT_SOURCE_DIR}/src/storage")

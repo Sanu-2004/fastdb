@@ -131,10 +131,12 @@ FastDBStatus fdb_record_decode(const unsigned char *bytes, size_t available,
     uint64_t expiry = fdb_decode_u64(bytes + 16);
     FDBRecordKind kind = (FDBRecordKind)bytes[24];
     size_t room = available - FDB_RECORD_HEADER_BYTES;
-    if (key_size > max_key || value_size > max_value || key_size > room ||
+    if (key_size > room ||
         value_size > room - key_size || bytes[25] != 0 || bytes[26] != 0 ||
         bytes[27] != 0 || !valid_fields(kind, sequence, expiry, key_size, value_size))
         return FASTDB_CORRUPTION;
+    if (key_size > max_key || value_size > max_value)
+        return FASTDB_LIMIT_EXCEEDED;
     const unsigned char *key = bytes + FDB_RECORD_HEADER_BYTES;
     *out = (FDBRecord){{key, key_size}, {key + key_size, value_size}, sequence, expiry, kind};
     *consumed = FDB_RECORD_HEADER_BYTES + key_size + value_size;

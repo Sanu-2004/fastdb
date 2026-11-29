@@ -3,6 +3,8 @@
 !CMakeLists.txt
 !cmake/
 !cmake/*.cmake.in
+!configs/
+!configs/native.schema.json
 !cli/
 !cli/*.c
 !benchmarks/
@@ -21,6 +23,7 @@
 !tests/
 !tests/CMakeLists.txt
 !tests/*.sh
+!tests/config_schema.py
 !tests/native/
 !tests/native/*.c
 !tests/native/*.h

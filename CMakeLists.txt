@@ -101,6 +101,7 @@ target_link_libraries(fastdb-bench PRIVATE fastdb_static fastdb_build_flags)
 
 install(TARGETS fastdb_static fastdb_shared fastdb-cli fastdb-legacy-export fastdb-bench EXPORT FastDBTargets)
 install(DIRECTORY include/fastdb DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(FILES configs/native.schema.json DESTINATION "${CMAKE_INSTALL_DATADIR}/fastdb")
 set(fastdb_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/FastDB")
 install(EXPORT FastDBTargets NAMESPACE FastDB:: DESTINATION "${fastdb_package_dir}")
 configure_package_config_file(cmake/FastDBConfig.cmake.in

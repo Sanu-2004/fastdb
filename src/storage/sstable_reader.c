@@ -185,10 +185,10 @@ static FastDBStatus load_properties(FDBSSTReader *reader, const Regions *regions
     size_t min_size = fdb_decode_u32(bytes);
     size_t max_size = fdb_decode_u32(bytes + 4);
     size_t key_bytes = size - SST_PROPERTIES_HEADER_BYTES - SST_CRC_BYTES;
-    if (min_size > reader->limits.max_key_bytes ||
-        max_size > reader->limits.max_key_bytes ||
-        min_size > key_bytes || max_size != key_bytes - min_size)
+    if (min_size > key_bytes || max_size != key_bytes - min_size)
         return FASTDB_CORRUPTION;
+    if (min_size > reader->limits.max_key_bytes || max_size > reader->limits.max_key_bytes)
+        return FASTDB_LIMIT_EXCEEDED;
 
     FDBSSTProperties *properties = &reader->properties;
     properties->records = fdb_decode_u64(bytes + 8);
@@ -296,9 +296,9 @@ static FastDBStatus parse_blocks(const FDBSSTReader *reader, const unsigned char
         size_t key_size = fdb_decode_u32(bytes + 12);
         if (offset != next_offset || block_bytes < minimum_block ||
             block_bytes > index_offset - offset || key_size == 0 ||
-            key_size > left - overhead || key_size > reader->limits.max_key_bytes)
+            key_size > left - overhead)
             return FASTDB_CORRUPTION;
-        if (block_bytes > reader->limits.max_block_bytes)
+        if (block_bytes > reader->limits.max_block_bytes || key_size > reader->limits.max_key_bytes)
             return FASTDB_LIMIT_EXCEEDED;
         FastDBSlice last_key = {bytes + SST_INDEX_ENTRY_BYTES, key_size};
         if (fdb_compare(previous_key, last_key) > 0)
@@ -347,10 +347,9 @@ static FastDBStatus parse_directory(FDBSSTReader *reader, size_t size, uint64_t 
         size_t key_bytes = fdb_decode_u32(entry + 12);
         if (offset <= data_start || offset > root_offset || length > root_offset - offset ||
             length < SST_INDEX_HEADER_BYTES + SST_MIN_INDEX_ENTRY_BYTES + SST_CRC_BYTES ||
-            key_bytes == 0 || key_bytes > left - SST_INDEX_ENTRY_BYTES ||
-            key_bytes > reader->limits.max_key_bytes)
+            key_bytes == 0 || key_bytes > left - SST_INDEX_ENTRY_BYTES)
             return FASTDB_CORRUPTION;
-        if (length > reader->limits.max_index_bytes - size)
+        if (length > reader->limits.max_index_bytes - size || key_bytes > reader->limits.max_key_bytes)
             return FASTDB_LIMIT_EXCEEDED;
         FastDBSlice key = {entry + SST_INDEX_ENTRY_BYTES, key_bytes};
         if (fdb_compare(previous, key) > 0)
@@ -610,7 +609,9 @@ static FastDBStatus decode_row(const FDBSSTIterator *iter, size_t row, FDBRecord
     const unsigned char *bytes = iter->block + SST_BLOCK_HEADER_BYTES;
     FastDBStatus status = fdb_record_decode(bytes + begin, end - begin, limits->max_key_bytes,
                                              limits->max_value_bytes, record, &used);
-    if (status != FASTDB_OK || used != end - begin ||
+    if (status != FASTDB_OK)
+        return status;
+    if (used != end - begin ||
         record->sequence < iter->reader->properties.min_sequence ||
         record->sequence > iter->reader->properties.max_sequence)
         return FASTDB_CORRUPTION;
