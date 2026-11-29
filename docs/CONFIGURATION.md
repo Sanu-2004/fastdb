@@ -5,6 +5,35 @@ Create a `FastDBOptions` handle with `fastdb_options_create`, initialize a
 `fastdb_options_set_limits`. Open copies the options. Options apply at open
 and can be freed afterward. Pass `NULL` to open or batch creation to use defaults.
 
+### Inspecting configuration
+
+`fastdb_options_config(options, &config)` reads the effective settings an
+options object would apply at open. Passing a null options pointer reports
+the default memory configuration. `fastdb_config(db, &config)` reads the
+settings captured by an open handle, including the actual configured
+worker and cache settings. Both return a value owned by the caller. They
+omit the data directory path and return zero fields for settings that
+do not apply to the selected mode or durability policy.
+
+The accessors report the resolved interval duration and checkpoint WAL
+segment count. Resource limits are the configured caps. Use
+`fastdb_storage_stats` for current charges, `fastdb_block_cache_stats`
+for cache use, and `fastdb_stats` for total charged memory. An options
+object can be changed or freed after opening a handle.
+
+| Change | When it applies |
+|---|---|
+| Limits, cache, flush, arena, eviction, WAL durability and timing, or operation metrics | On the next open |
+| Compaction strategy, file target and fan-in | On the next LSM open |
+| Block format, Bloom settings and compression | On the next persistent open for new outputs. Existing files use recorded format information |
+| Storage mode for existing persisted data | Explicit migration |
+
+The current native API keeps an open handle's settings fixed. Reopening
+with a lower cap requires enough workspace to read the committed files
+and replay the WAL. An incompatible configuration is rejected.
+
+### Limits
+
 | Limit | Default | Scope |
 |---|---:|---|
 | `max_key_bytes` | 65,536 | One nonempty key |

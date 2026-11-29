@@ -57,6 +57,18 @@ static const FastDBPersistentOptions defaults = {
 
 enum { DEFAULT_SYNC_INTERVAL_MS = 100 };
 
+static uint32_t configured_interval(const FastDBOptions *options)
+{
+    return options->sync_interval_ms == 0 ? DEFAULT_SYNC_INTERVAL_MS : options->sync_interval_ms;
+}
+
+static size_t configured_checkpoint_segments(const FastDBPersistentOptions *storage)
+{
+    if (storage->checkpoint_wal_segments != 0)
+        return storage->checkpoint_wal_segments;
+    return storage->max_catalog_files <= 8 ? storage->max_catalog_files - 1 : 8;
+}
+
 void fastdb_persistent_options_default(FastDBPersistentOptions *options)
 {
     if (options != NULL)
@@ -142,9 +154,8 @@ static FastDBStatus settings(const FastDBOptions *options, FDBDisk *disk, size_t
     disk->durability = storage->durability;
     disk->min_free_bytes = storage->min_free_bytes;
     disk->max_open_files = storage->max_open_files;
-    size_t default_segments = storage->max_catalog_files <= 8 ? storage->max_catalog_files - 1 : 8;
-    disk->checkpoint_wal_segments = storage->checkpoint_wal_segments == 0 ?
-                                    default_segments : storage->checkpoint_wal_segments;
+    disk->checkpoint_wal_segments = options->mode == FASTDB_MODE_MEMORY_PERSISTENT ?
+                                    configured_checkpoint_segments(storage) : 0;
     size_t bound_keys;
     if (!fdb_wal_valid_limits(&disk->wal) || !fdb_sst_valid_limits(&disk->table) ||
         !fdb_manifest_valid_limits(&disk->manifest) ||
@@ -207,6 +218,57 @@ FastDBStatus fdb_disk_validate(const FastDBOptions *options)
     FDBDisk disk;
     size_t workspace;
     return settings(options, &disk, &workspace);
+}
+
+void fdb_disk_options_config(const FastDBOptions *options, FastDBConfig *out)
+{
+    out->storage = options->storage;
+    out->compression = (FastDBCompression)options->sstable_codec;
+    out->partitioned_sstables = options->partitioned_sstables;
+    if (out->storage.durability == FASTDB_DURABILITY_INTERVAL)
+        out->wal_interval_ms = configured_interval(options);
+    if (out->storage.durability == FASTDB_DURABILITY_GROUP_COMMIT)
+        out->group_commit = options->group_commit;
+    if (options->mode == FASTDB_MODE_MEMORY_PERSISTENT)
+        out->storage.checkpoint_wal_segments = configured_checkpoint_segments(&options->storage);
+    if (options->mode == FASTDB_MODE_LSM) {
+        out->compaction = options->compaction;
+        out->compaction_strategy = options->compaction_strategy;
+        out->flush_threshold_bytes = options->flush_threshold;
+        out->arena_chunk_bytes = options->arena_chunk_bytes;
+        out->block_cache_bytes = options->block_cache_bytes;
+    }
+}
+
+void fdb_disk_config(const FDBDisk *disk, FastDBConfig *out)
+{
+    out->mode = disk->mode;
+    out->storage = (FastDBPersistentOptions){
+        .durability = disk->durability,
+        .max_wal_segment_bytes = disk->wal.max_segment_bytes,
+        .max_wal_frame_bytes = disk->wal.max_frame_bytes,
+        .target_block_bytes = disk->table.target_block_bytes,
+        .max_index_bytes = disk->table.max_index_bytes,
+        .max_filter_bytes = disk->table.max_filter_bytes,
+        .max_catalog_files = disk->manifest.max_files,
+        .max_catalog_bytes = disk->manifest.max_bytes,
+        .bloom_bits_per_key = disk->table.bloom_bits_per_key,
+        .checkpoint_wal_segments = disk->checkpoint_wal_segments,
+        .min_free_bytes = disk->min_free_bytes,
+        .max_open_files = disk->max_open_files,
+    };
+    out->compression = (FastDBCompression)disk->table.codec;
+    out->partitioned_sstables = disk->table.partitioned;
+    out->wal_interval_ms = fdb_interval_sync_milliseconds(disk->interval_sync);
+    out->group_commit = fdb_group_commit_settings(disk->group_commit);
+    if (disk->mode == FASTDB_MODE_LSM) {
+        FastDBBlockCacheStats cache;
+        fdb_block_cache_stats(disk->block_cache, &cache);
+        out->block_cache_bytes = cache.max_bytes;
+        out->compaction = disk->compaction;
+        out->compaction_strategy = disk->policy.strategy;
+        out->arena_chunk_bytes = disk->arena_chunk_bytes;
+    }
 }
 
 size_t fdb_disk_compaction_fan_in(size_t max_open_files, size_t configured_max)
@@ -329,8 +391,7 @@ FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs
                                          &budget, replay, restore, &disk->log);
     }
     if (status == FASTDB_OK && disk->durability == FASTDB_DURABILITY_INTERVAL) {
-        uint32_t interval = options->sync_interval_ms == 0 ? DEFAULT_SYNC_INTERVAL_MS :
-                            options->sync_interval_ms;
+        uint32_t interval = configured_interval(options);
         status = fdb_interval_sync_start(&disk->log, &db->mutex, interval, &disk->interval_sync);
         if (status != FASTDB_OK)
             (void)fdb_wal_set_close(&disk->log);

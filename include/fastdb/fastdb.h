@@ -124,6 +124,25 @@ typedef struct FastDBCompactionOptions {
     uint64_t target_file_bytes;
 } FastDBCompactionOptions;
 
+/* Effective configuration by value. Mode-specific inactive settings are zero. */
+typedef struct FastDBConfig {
+    FastDBMode mode;
+    FastDBLimits limits;
+    FastDBPersistentOptions storage;
+    FastDBGroupCommitOptions group_commit;
+    FastDBCompactionOptions compaction;
+    FastDBCompactionStrategy compaction_strategy;
+    FastDBCompression compression;
+    FastDBEvictionPolicy eviction_policy;
+    size_t max_live_bytes;
+    size_t flush_threshold_bytes;
+    size_t arena_chunk_bytes;
+    size_t block_cache_bytes;
+    uint32_t wal_interval_ms;
+    bool partitioned_sstables;
+    bool operation_metrics;
+} FastDBConfig;
+
 typedef struct FastDBSlice {
     const void *data;
     size_t size;
@@ -243,6 +262,8 @@ FASTDB_API void fastdb_group_commit_options_default(FastDBGroupCommitOptions *op
 FASTDB_API void fastdb_compaction_options_default(FastDBCompactionOptions *options);
 FASTDB_API FastDBStatus fastdb_options_create(FastDBOptions **out);
 FASTDB_API void fastdb_options_destroy(FastDBOptions *options);
+/* A NULL options handle reports the defaults used by fastdb_open(NULL, ...). */
+FASTDB_API FastDBStatus fastdb_options_config(const FastDBOptions *options, FastDBConfig *out);
 FASTDB_API FastDBStatus fastdb_options_set_limits(FastDBOptions *options,
                                                   const FastDBLimits *limits);
 /* Memory-only live tree capacity in charged bytes. NONE requires zero. */
@@ -282,6 +303,8 @@ FASTDB_API FastDBStatus fastdb_options_set_lsm_block_cache(FastDBOptions *option
 /* Enable per-handle GET, PUT and DELETE counters and timing on the next open. */
 FASTDB_API FastDBStatus fastdb_options_set_operation_metrics(FastDBOptions *options, bool enabled);
 FASTDB_API FastDBStatus fastdb_open(const FastDBOptions *options, FastDB **out);
+/* Reports configured settings of an open handle, including normalized defaults. */
+FASTDB_API FastDBStatus fastdb_config(FastDB *db, FastDBConfig *out);
 /* Quiesce operations before close. BUSY leaves the handle open. Other results consume it. */
 FASTDB_API FastDBStatus fastdb_close(FastDB *db);
 FASTDB_API FastDBStatus fastdb_stats(FastDB *db, FastDBStats *out);

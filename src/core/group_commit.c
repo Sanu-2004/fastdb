@@ -29,6 +29,11 @@ size_t fdb_group_commit_workspace(void)
     return sizeof(FDBGroupCommit);
 }
 
+FastDBGroupCommitOptions fdb_group_commit_settings(const FDBGroupCommit *group)
+{
+    return group == NULL ? (FastDBGroupCommitOptions){0} : group->options;
+}
+
 static void collect_writes(FDBGroupCommit *group)
 {
     struct timespec deadline;

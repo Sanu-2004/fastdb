@@ -37,6 +37,8 @@ typedef struct FDBScanCandidate {
 
 FastDBStatus fdb_lookup_record(const FDBRecord *record, bool copy, FDBLookup *out);
 FastDBStatus fdb_disk_validate(const FastDBOptions *options);
+void fdb_disk_options_config(const FastDBOptions *options, FastDBConfig *out);
+void fdb_disk_config(const FDBDisk *disk, FastDBConfig *out);
 FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs *fs,
                            const FDBWalReplay *replay, FDBSSTVisit restore);
 FastDBStatus fdb_disk_stop_sync_worker(FDBDisk *disk);

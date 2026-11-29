@@ -1768,6 +1768,52 @@ benchmark returned 20 operations, 16 reads and four writes. The
 the actual configuration, environment and 12 results collected in
 a separate Release container.
 
+## P4.8 effective native configuration (V086)
+
+At `aa50a6b`, the test-first shared-library target failed on the missing
+`FastDBConfig` type and accessors. The resulting suite checks memory
+defaults and low-memory admission with eviction and timing enabled.
+It checks LSM worker, arena, cache and compaction options, and verifies
+that later edits to options do not affect an open handle. A small
+persistent-memory catalog resolves its checkpoint trigger to four
+segments and activates the configured group commit budget.
+
+```sh
+cmake -S /repo -B /tmp/p48-red -DCMAKE_BUILD_TYPE=Debug
+cmake --build /tmp/p48-red --target fastdb_config --parallel 6
+for variant in plain dual clang asan tsan; do
+  cc=gcc; build=Debug; codec=ON; sanitizer=none; linker=
+  case "$variant" in
+    plain) codec=OFF ;;
+    clang) cc=clang; build=Release ;;
+    asan) sanitizer=address; linker=-no-pie ;;
+    tsan) sanitizer=thread; linker=-no-pie ;;
+  esac
+  dir="/tmp/p48-config-$variant"
+  CC="$cc" cmake -S /repo -B "$dir" -DCMAKE_BUILD_TYPE="$build" \
+    -DFASTDB_ENABLE_LZ4="$codec" -DFASTDB_ENABLE_ZSTD="$codec" \
+    -DFASTDB_SANITIZER="$sanitizer" -DCMAKE_EXE_LINKER_FLAGS="$linker"
+  cmake --build "$dir" --parallel 4
+  case "$variant" in
+    tsan)
+      setarch x86_64 -R ctest --test-dir "$dir" -L concurrency \
+        --repeat until-fail:5 --output-on-failure
+      setarch x86_64 -R ctest --test-dir "$dir" -R fastdb_config \
+        --repeat until-fail:3 --output-on-failure
+      ;;
+    *) ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "$dir" --output-on-failure ;;
+  esac
+done
+docker build --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON \
+  -t fastdb-native:p48-config .
+docker run --rm --network none fastdb-native:p48-config --version
+```
+
+GCC Debug with both codecs disabled and enabled, Clang Release,
+ASan/UBSan with leak detection and the Docker Release build each passed
+34/34. TSan passed eight concurrency targets repeated five times and
+three configuration runs. The Docker CLI reported `0.1.0`.
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

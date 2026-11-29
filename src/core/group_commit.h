@@ -15,6 +15,7 @@ typedef struct FDBGroupedWrite {
 
 bool fdb_group_commit_valid(const FastDBGroupCommitOptions *options);
 size_t fdb_group_commit_workspace(void);
+FastDBGroupCommitOptions fdb_group_commit_settings(const FDBGroupCommit *group);
 FastDBStatus fdb_group_commit_start(FastDB *db, const FastDBGroupCommitOptions *options,
                                      FDBGroupCommit **out);
 FastDBStatus fdb_group_commit_stop(FDBGroupCommit **group);

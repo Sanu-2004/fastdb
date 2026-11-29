@@ -168,6 +168,23 @@ void fastdb_options_destroy(FastDBOptions *options)
     free(options);
 }
 
+FastDBStatus fastdb_options_config(const FastDBOptions *options, FastDBConfig *out)
+{
+    if (out == NULL)
+        return FASTDB_INVALID_ARGUMENT;
+    if (options == NULL) {
+        *out = (FastDBConfig){.limits = defaults};
+        return FASTDB_OK;
+    }
+    *out = (FastDBConfig){
+        .mode = options->mode, .limits = options->limits, .operation_metrics = options->operation_metrics,
+        .eviction_policy = options->eviction_policy, .max_live_bytes = options->max_live_bytes,
+    };
+    if (options->path != NULL)
+        fdb_disk_options_config(options, out);
+    return FASTDB_OK;
+}
+
 FastDBStatus fastdb_options_set_limits(FastDBOptions *options, const FastDBLimits *limits)
 {
     if (options == NULL || limits == NULL ||
@@ -600,6 +617,25 @@ FastDBStatus fdb_open_with_fs(const FastDBOptions *options, const FDBFs *fs, Fas
 FastDBStatus fastdb_open(const FastDBOptions *options, FastDB **out)
 {
     return fdb_open_with_fs(options, NULL, out);
+}
+
+FastDBStatus fastdb_config(FastDB *db, FastDBConfig *out)
+{
+    if (db == NULL || out == NULL)
+        return FASTDB_INVALID_ARGUMENT;
+    pthread_mutex_lock(&db->mutex);
+    const Eviction *eviction = eviction_state(db);
+    *out = (FastDBConfig){.limits = db->limits, .operation_metrics = db->operations != NULL};
+    if (eviction != NULL) {
+        out->eviction_policy = eviction->policy;
+        out->max_live_bytes = eviction->limit;
+    }
+    if (db->disk != NULL)
+        fdb_disk_config(db->disk, out);
+    if (db->flush != NULL)
+        out->flush_threshold_bytes = db->flush->threshold;
+    pthread_mutex_unlock(&db->mutex);
+    return FASTDB_OK;
 }
 
 FastDBStatus fastdb_close(FastDB *db)

@@ -18,6 +18,11 @@ size_t fdb_interval_sync_workspace(void)
     return sizeof(FDBIntervalSync);
 }
 
+uint32_t fdb_interval_sync_milliseconds(const FDBIntervalSync *worker)
+{
+    return worker == NULL ? 0 : worker->milliseconds;
+}
+
 static bool wait_for_deadline(FDBIntervalSync *worker)
 {
     struct timespec deadline;

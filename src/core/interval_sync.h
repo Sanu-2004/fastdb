@@ -8,6 +8,7 @@
 typedef struct FDBIntervalSync FDBIntervalSync;
 
 size_t fdb_interval_sync_workspace(void);
+uint32_t fdb_interval_sync_milliseconds(const FDBIntervalSync *worker);
 FastDBStatus fdb_interval_sync_start(FDBWalSet *wal, pthread_mutex_t *mutex, uint32_t milliseconds,
                                      FDBIntervalSync **out);
 /* Notify under the engine mutex after publishing an appended frame. */

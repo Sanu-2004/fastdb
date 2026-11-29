@@ -49,6 +49,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     fastdb_test(fastdb_profiles native/profiles.c fastdb_shared "integration;recovery")
     target_include_directories(fastdb_profiles PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
         "${PROJECT_SOURCE_DIR}/src/storage")
+    fastdb_test(fastdb_config native/config.c fastdb_shared "integration;recovery")
     fastdb_test(fastdb_storage_stats native/storage_stats.c fastdb_static "integration;fault;recovery")
     target_include_directories(fastdb_storage_stats PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
         "${PROJECT_SOURCE_DIR}/src/storage")
