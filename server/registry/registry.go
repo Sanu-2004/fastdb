@@ -1,0 +1,196 @@
+//go:build linux
+
+// Package registry stores database names, stable IDs and native configurations.
+package registry
+
+import (
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sync"
+	"syscall"
+
+	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+)
+
+const maxEntries = 128
+
+var (
+	databaseName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	databaseID   = regexp.MustCompile(`^[a-f0-9]{32}$`)
+)
+
+// Entry is a durable registration. Config contains settings without a path.
+type Entry struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Config fastdb.Config `json:"config"`
+}
+
+// Registry exclusively owns an existing private data root. It is safe for
+// concurrent use and must not be copied after first use.
+type Registry struct {
+	mu       sync.Mutex
+	root     *os.File
+	entries  map[string]Entry
+	poisoned bool
+}
+
+// Open takes an exclusive lock on a private directory owned by this user,
+// then loads its authoritative registration catalog.
+func Open(path string) (*Registry, error) {
+	if path == "" {
+		return nil, fastdb.InvalidArgument
+	}
+	fd, err := syscall.Open(filepath.Clean(path), syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open registry root: %w", err)
+	}
+	root := os.NewFile(uintptr(fd), "registry root")
+	entries, err := openCatalog(root, fd)
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return &Registry{root: root, entries: entries}, nil
+}
+
+func openCatalog(root *os.File, fd int) (map[string]Entry, error) {
+	info, err := root.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat registry root: %w", err)
+	}
+	if info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, fmt.Errorf("registry root must be private and owned by the process user: %w", os.ErrPermission)
+	}
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fastdb.Busy
+		}
+		return nil, fmt.Errorf("lock registry root: %w", err)
+	}
+	entries, err := readCatalog(fd)
+	if err != nil {
+		return nil, err
+	}
+	// Only discard unpublished staging after reading the authoritative file.
+	if err := syscall.Unlinkat(fd, tempName); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("discard staged catalog: %w", err)
+		}
+	} else if err := root.Sync(); err != nil {
+		return nil, fmt.Errorf("sync registry root after staging cleanup: %w", err)
+	}
+	return entries, nil
+}
+
+// Register validates and durably reserves a name and native configuration.
+// Database directories and native handle ownership are managed separately.
+func (r *Registry) Register(name string, options fastdb.Options) (Entry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.usable(); err != nil {
+		return Entry{}, err
+	}
+	if !databaseName.MatchString(name) || options.Path != "" {
+		return Entry{}, fastdb.InvalidArgument
+	}
+	if _, exists := r.entries[name]; exists {
+		return Entry{}, fastdb.Conflict
+	}
+	if len(r.entries) >= maxEntries {
+		return Entry{}, fastdb.LimitExceeded
+	}
+	config, err := resolveConfig(options)
+	if err != nil {
+		return Entry{}, err
+	}
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return Entry{}, fmt.Errorf("generate database ID: %w", err)
+	}
+	entry := Entry{ID: hex.EncodeToString(random[:]), Name: name, Config: config}
+	for _, existing := range r.entries {
+		if existing.ID == entry.ID {
+			return Entry{}, fastdb.Conflict
+		}
+	}
+
+	next := maps.Clone(r.entries)
+	next[name] = entry
+	if err := writeCatalog(r.root, orderedEntries(next)); err != nil {
+		if errors.Is(err, fastdb.CommitUncertain) {
+			r.poisoned = true
+		}
+		return Entry{}, err
+	}
+	r.entries = next
+	return entry, nil
+}
+
+func resolveConfig(options fastdb.Options) (fastdb.Config, error) {
+	if options.Mode != fastdb.Memory {
+		// ResolveOptions validates setting combinations without filesystem access.
+		options.Path = "."
+	}
+	return fastdb.ResolveOptions(options)
+}
+
+func (r *Registry) usable() error {
+	if r.root == nil {
+		return fastdb.Closed
+	}
+	if r.poisoned {
+		return fastdb.CommitUncertain
+	}
+	return nil
+}
+
+// Lookup returns a copy of the registration for name.
+func (r *Registry) Lookup(name string) (Entry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.usable(); err != nil {
+		return Entry{}, err
+	}
+	entry, ok := r.entries[name]
+	if !ok {
+		return Entry{}, fastdb.NotFound
+	}
+	return entry, nil
+}
+
+// List returns a copy of the registrations sorted by name.
+func (r *Registry) List() ([]Entry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.usable(); err != nil {
+		return nil, err
+	}
+	return orderedEntries(r.entries), nil
+}
+
+func orderedEntries(entries map[string]Entry) []Entry {
+	result := slices.Collect(maps.Values(entries))
+	slices.SortFunc(result, func(a, b Entry) int { return cmp.Compare(a.Name, b.Name) })
+	return result
+}
+
+// Close releases the root lock. Repeated calls succeed.
+func (r *Registry) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.root == nil {
+		return nil
+	}
+	root := r.root
+	r.root = nil
+	r.entries = nil
+	return root.Close()
+}

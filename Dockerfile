@@ -37,11 +37,12 @@ ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=1 \
     LD_LIBRARY_PATH=/stage/usr/local/lib
 COPY go.mod ./
 COPY bindings/go/ bindings/go/
-RUN --network=none test -z "$(gofmt -l bindings/go/*.go)" \
-    && go vet ./bindings/go \
-    && go test -count=1 -v ./bindings/go \
-    && go test -race -count=5 ./bindings/go \
-    && GOEXPERIMENT=cgocheck2 go test -count=1 ./bindings/go
+COPY server/registry/ server/registry/
+RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/registry/*.go)" \
+    && go vet ./... \
+    && go test -count=1 -v ./... \
+    && go test -race -count=5 ./... \
+    && GOEXPERIMENT=cgocheck2 go test -count=1 ./...
 
 FROM ${DEBIAN_BASE} AS runtime
 ARG FASTDB_ENABLE_LZ4

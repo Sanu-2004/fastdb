@@ -99,6 +99,9 @@ and exposes binary CRUD, revisions, compare-and-swap, atomic conditional
 batches and persistent reopen. The guide covers local builds, the Docker
 test target and handle ownership.
 
+The initial [database registration catalog](docs/adr/0013-registry-catalog.md)
+persists names, stable IDs and validated settings for the server.
+
 ## Project status
 
 The [implementation ledger](PROGRESS.md) records verified milestones and

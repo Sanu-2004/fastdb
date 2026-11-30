@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-01\
-**Last verified base commit / branch:** `97d3073` / `main`. V090 verifies completion of the Go bridge.
+**Last verified base commit / branch:** `96bb420` / `main`. V091 verifies durable database registrations.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.2 — multi-database registry and lifecycle.
+**Next task:** P5.2 — crash-recoverable native database creation and handle leases.
 
 ## 1. How to use this file
 
@@ -128,7 +128,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
 | P5.1 | Reusable cgo bridge, memory ownership, errors, handle lifecycle, real native tests. | DONE | V088–V089 verify CRUD, CAS, batches, native status mapping, and WAL replay. V090 verifies TTL and reopen, full native configuration, stats, snapshot and scan ownership, and concurrent close against the installed shared library. |
-| P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | TODO | — |
+| P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | IN_PROGRESS | V091 verifies durable names, stable IDs, independent configuration, bounded catalog recovery and descriptor-rooted catalog I/O. Native directory materialization, handle leases, lifecycle recovery and confirmed deletion remain. |
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | TODO | — |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | TODO | — |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | TODO | — |
@@ -209,7 +209,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | NOT RUN | — |
 | G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | — |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge against the native shared library. REST and HTTP client verification remains open. |
-| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | — |
+| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091 verifies registration limits and catalog path confinement. Authentication, authorization and native database directory handling remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
@@ -313,6 +313,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V088 | 2026-11-29 / P5.1 initial bridge based on `4c7f2f2` | Go 1.27.4, Docker Linux x86-64, installed GCC Debug and Release dual-codec libraries. Test-first build, `ldd`, `gofmt`, `go vet`, regular tests, five race runs, cgo pointer checking, native CTest and Docker runtime smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-initial-go-bridge-v088). | PASS | Five Go tests including both persistence subtests passed against Debug and Release in each test profile. Native Debug passed 35/35. The native Docker runtime smoke reported `0.1.0` as UID 10001. |
 | V089 | 2026-12-01 / P5.1 conditional writes based on `ed52b2d` | Docker Linux x86-64, Go 1.27.4. Baseline and test-first build, GCC Debug and Docker Release with both codecs, native CTest, Go vet, race and cgo pointer checks, and Go ASan with an ASan/UBSan native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-go-cas-and-conditional-batches-v089). | PASS | Baseline 5 Go tests and 35/35 native tests. Final 13 Go tests passed across Debug and Release profiles, including five race suite runs each. Three focused tests passed 25 race repetitions each. Go ASan with leak detection passed. Fresh native Debug CTest passed 35/35. |
 | V090 | 2026-12-01 / P5.1 bridge completion on `97d3073` | Docker Linux x86-64, Go 1.27.4, test-first Go build, GCC Debug/Release, Clang Release, ASan/UBSan with leak detection, Go vet, race and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-go-ttl-configuration-stats-and-read-views-v090). | PASS | Baseline 13 Go and 35/35 native. All four native profiles passed 35/35. Final 21 Go tests passed in the Docker Release and sanitizer builds. Release also passed five race repetitions and cgo pointer checks. |
+| V091 | 2026-12-01 / P5.2 registration catalog on `96bb420` | Docker Linux x86-64 and Go 1.27.4, test-first Go build, pinned Docker Go target, five full race runs, cgo pointer checks, 25 focused registry race runs and native Release CTest. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p52-durable-registration-catalog-v091). | PASS | 21 bridge, eight registry and 35 native tests passed. All 25 registry race repetitions passed. Tests verify durable metadata, interrupted-stage recovery, strict bounds, root lock and descriptor-relative publication. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -349,6 +350,7 @@ For stress/fuzz/benchmarks, log seed, operation counts, workload, duration, data
 | D012 | Immutable tree copies for the initial memory snapshot API | Accepted in [ADR 0007](docs/adr/0007-memory-snapshot-copies.md). One slot uses the existing memory budget. Capture shares the commit mutex and can survive overwrite, delete and checkpoint. V067. |
 | D013 | Capture and pin only the snapshot's SSTables and use one table reader per scan step | Accepted in [ADR 0008](docs/adr/0008-lsm-snapshots-and-bounded-pages.md). Supports bounded live and snapshot range/prefix pages. V068. |
 | D014 | Memory cache live capacity is separate from transient commit headroom | Accepted in [ADR 0009](docs/adr/0009-memory-eviction-admission.md). Optional metadata is charged only for enabled caches. Victims are removed after staging succeeds under the commit mutex. V070. |
+| D015 | Versioned registration catalog under an exclusively held private root | Accepted in [ADR 0013](docs/adr/0013-registry-catalog.md). Stable IDs and native settings publish through a file sync, rename and directory sync. V091. |
 
 Add new ADR links (`docs/adr/NNNN-title.md`) for consequential changes. An agent may refine implementation details but may not silently reduce required guarantees.
 
@@ -704,14 +706,20 @@ These are deliberate boundaries, not completed features:
 - Bound timed writes and purge, native existence/version and maintenance calls, all configuration and stats, and native range, prefix and snapshot reads. Native pages and snapshots block database close until released. Go-owned copies survive native release. Added a native complete-config setter to validate coupled changes on one candidate and preserve prior options on failure.
 - V090 passed the installed-library, Docker Release, sanitizer, race, cgo pointer and native compiler checks. P5.1 is DONE. No on-disk format changed.
 
+### Session 044 — 2026-12-01 — Start the database registry
+
+- Started from pushed `96bb420`. Added registration tests before the implementation. The first Go build failed on missing registry APIs. The first implementation run caught fixtures whose roots were accessible to other users. The corrected fixtures create mode-0700 roots and verify public-root rejection separately.
+- Added a bounded, versioned catalog under `server/registry`. Registrations persist stable random IDs and independent, native-validated configurations. Catalog I/O uses a held private directory descriptor and an exclusive lock. Catalog publication syncs the staging file and directory. Restart removes interrupted staging after reading the authoritative catalog. See ADR 0013.
+- V091 passed eight registry tests and 25 repetitions under the Go race detector. The Docker test target verifies both Go packages with vet, race and cgo pointer checks. P5.2 is IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.2.
-- **Next action:** Add tests for durable name-to-ID and configuration registration, root confinement and startup recovery. Use `fastdb.ResolveOptions` to validate each database's configuration before any native database is opened.
-- **Next commands:** Create the registry under `server/registry` and run its Go tests against the installed native shared library using the [Go guide](bindings/go/README.md).
-- **Last verified good checkpoint:** V090 Go bridge completion on base `97d3073`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p51-go-ttl-configuration-stats-and-read-views-v090) records commands and outcomes.
-- **Working-tree state:** V090 includes the remaining bridge API, native config replacement, integration tests and documentation. Confirm with `git status --short --branch`.
+- **Next action:** Write tests for restart at each creation boundary, then add a durable creation state and materialize native directories from the stored IDs under the held root. Add independent live handles and leases before implementing close and confirmed deletion. Verify memory registrations reopen empty. Inject a directory-sync failure after catalog rename to verify the uncertain outcome path.
+- **Next commands:** Start in `server/registry/registry_test.go`. Use `go test -race -count=25 ./server/registry` with the installed shared library from the [Go guide](bindings/go/README.md), then build `docker build --target go-test -t fastdb-go-test:p52-registry .`.
+- **Last verified good checkpoint:** V091 durable registrations on base `96bb420`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p52-durable-registration-catalog-v091) records commands and outcomes.
+- **Working-tree state:** V091 includes the registry and tests, ADR 0013 and the updated Go test container. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

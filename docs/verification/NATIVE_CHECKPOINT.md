@@ -1998,6 +1998,33 @@ and concurrent iterator and snapshot close. Configuration tests check
 effective settings, independent batch and scan limits, documented mode
 restrictions and failure atomicity of complete config replacement.
 
+## P5.2 durable registration catalog (V091)
+
+The test-first build from `96bb420` failed on the missing `Registry` and
+`Open` API. The first implementation run reported the expected private-root
+permission check against fixtures created with group and other access.
+The fixtures now create mode-0700 roots and also verify that an explicitly
+public root is rejected.
+
+All eight registry tests passed with Go 1.27.4 on Docker Linux x86-64.
+They checked stable IDs and isolated configurations across reopen,
+descriptor-relative I/O after a root rename, exclusive locking, bounds,
+symlink and caller-path refusal, and recovery from a staged catalog file.
+The registry passed 25 race-detector repetitions. The Docker test target
+passed 21 bridge and eight registry tests, five full race repetitions,
+formatting, vet and cgo pointer checks. The Docker build reused the
+unchanged native Release layer from V090. A separate CTest run in the
+final registry image passed all 35 native tests.
+
+```sh
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p51-complete \
+  sh -ec 'cd /repo; go test -count=1 -v ./server/registry; go test -race -count=25 ./server/registry'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p52-registry .
+docker run --rm --network none fastdb-go-test:p52-registry \
+  ctest --test-dir /build --output-on-failure
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new
