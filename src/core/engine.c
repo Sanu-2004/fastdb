@@ -203,6 +203,81 @@ FastDBStatus fastdb_options_set_limits(FastDBOptions *options, const FastDBLimit
     return FASTDB_OK;
 }
 
+FastDBStatus fastdb_options_set_config(FastDBOptions *options, const char *path,
+                                         const FastDBConfig *config)
+{
+    if (options == NULL || config == NULL)
+        return FASTDB_INVALID_ARGUMENT;
+    const FastDBMode mode = config->mode;
+    const FastDBPersistentOptions storage = config->storage;
+    const FastDBCompactionOptions compaction = config->compaction;
+    if (mode == FASTDB_MODE_MEMORY) {
+        if (path != NULL || storage.durability != FASTDB_DURABILITY_SYNC ||
+            storage.max_wal_segment_bytes != 0 || storage.max_wal_frame_bytes != 0 ||
+            storage.target_block_bytes != 0 || storage.max_index_bytes != 0 ||
+            storage.max_filter_bytes != 0 || storage.max_catalog_files != 0 ||
+            storage.max_catalog_bytes != 0 || storage.bloom_bits_per_key != 0 ||
+            storage.checkpoint_wal_segments != 0 || storage.min_free_bytes != 0 ||
+            storage.max_open_files != 0 || config->partitioned_sstables ||
+            config->compression != FASTDB_COMPRESSION_NONE)
+            return FASTDB_INVALID_ARGUMENT;
+    } else if ((mode != FASTDB_MODE_MEMORY_PERSISTENT && mode != FASTDB_MODE_LSM) ||
+               path == NULL || *path == '\0') {
+        return FASTDB_INVALID_ARGUMENT;
+    }
+    if (mode != FASTDB_MODE_LSM &&
+        (compaction.enabled || compaction.max_levels != 0 || compaction.level0_file_trigger != 0 ||
+         compaction.level1_bytes != 0 || compaction.level_multiplier != 0 ||
+         compaction.max_merge_inputs != 0 || compaction.max_working_bytes != 0 ||
+         compaction.target_file_bytes != 0 || config->compaction_strategy != FASTDB_COMPACTION_LEVELED ||
+         config->arena_chunk_bytes != 0 || config->flush_threshold_bytes != 0 ||
+         config->block_cache_bytes != 0))
+        return FASTDB_INVALID_ARGUMENT;
+    if ((storage.durability != FASTDB_DURABILITY_INTERVAL && config->wal_interval_ms != 0) ||
+        (storage.durability != FASTDB_DURABILITY_GROUP_COMMIT &&
+         (config->group_commit.max_pending_requests != 0 || config->group_commit.max_pending_bytes != 0 ||
+          config->group_commit.collection_delay_ms != 0)))
+        return FASTDB_INVALID_ARGUMENT;
+    if (config->compression != FASTDB_COMPRESSION_NONE &&
+        ((config->compression != FASTDB_COMPRESSION_LZ4 &&
+          config->compression != FASTDB_COMPRESSION_ZSTD) || !config->partitioned_sstables))
+        return FASTDB_INVALID_ARGUMENT;
+    if (!fdb_block_codec_supported((uint32_t)config->compression))
+        return FASTDB_UNSUPPORTED;
+
+    FastDBOptions next = default_options();
+    FastDBStatus status = fastdb_options_set_limits(&next, &config->limits);
+    if (status != FASTDB_OK)
+        return status;
+    next.mode = mode;
+    next.storage = storage;
+    next.compaction = compaction;
+    next.compaction_strategy = config->compaction_strategy;
+    next.group_commit = config->group_commit;
+    next.sync_interval_ms = config->wal_interval_ms;
+    next.sstable_codec = (uint8_t)config->compression;
+    next.partitioned_sstables = config->partitioned_sstables;
+    next.flush_threshold = config->flush_threshold_bytes;
+    next.arena_chunk_bytes = config->arena_chunk_bytes;
+    next.block_cache_bytes = config->block_cache_bytes;
+    next.operation_metrics = config->operation_metrics;
+    next.eviction_policy = config->eviction_policy;
+    next.max_live_bytes = config->max_live_bytes;
+    if (!valid_eviction(&next))
+        return FASTDB_INVALID_ARGUMENT;
+    if (path != NULL) {
+        status = fdb_disk_validate(&next);
+        if (status != FASTDB_OK)
+            return status;
+        next.path = strdup(path);
+        if (next.path == NULL)
+            return FASTDB_OUT_OF_MEMORY;
+    }
+    free(options->path);
+    *options = next;
+    return FASTDB_OK;
+}
+
 FastDBStatus fastdb_options_set_eviction(FastDBOptions *options, FastDBEvictionPolicy policy,
                                           size_t max_live_bytes)
 {

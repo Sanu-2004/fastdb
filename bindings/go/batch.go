@@ -94,14 +94,20 @@ func (b *Batch) Close() {
 // Put stages a write, copying the key and value. A failed call leaves the
 // batch unchanged.
 func (b *Batch) Put(key, value []byte) error {
+	return b.PutWithTTL(key, value, 0)
+}
+
+// PutWithTTL stages a write with a lifetime in milliseconds. The expiry is
+// measured at commit staging. Zero stages a permanent value.
+func (b *Batch) PutWithTTL(key, value []byte, ttlMS uint64) error {
 	state, err := b.lockOpen()
 	if err != nil {
 		return err
 	}
 	defer state.mu.Unlock()
-	return statusError(C.fastdb_batch_put(state.batch,
+	return statusError(C.fastdb_batch_put_with_ttl(state.batch,
 		unsafe.Pointer(unsafe.SliceData(key)), C.size_t(len(key)),
-		unsafe.Pointer(unsafe.SliceData(value)), C.size_t(len(value))))
+		unsafe.Pointer(unsafe.SliceData(value)), C.size_t(len(value)), C.uint64_t(ttlMS)))
 }
 
 // Delete stages a deletion, copying the key. A failed call leaves the batch

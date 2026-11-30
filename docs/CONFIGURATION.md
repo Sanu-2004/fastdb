@@ -21,6 +21,12 @@ segment count. Resource limits are the configured caps. Use
 for cache use, and `fastdb_stats` for total charged memory. An options
 object can be changed or freed after opening a handle.
 
+To apply dependent changes together, edit a configuration returned by
+`fastdb_options_config` and pass it, with the data path, to
+`fastdb_options_set_config`. It validates the final settings and replaces
+the options only on success. Leave inactive fields zero. Selecting a
+codec in this complete configuration requires enabling partitioned output.
+
 | Change | When it applies |
 |---|---|
 | Limits, cache, flush, arena, eviction, WAL durability and timing, or operation metrics | On the next open |

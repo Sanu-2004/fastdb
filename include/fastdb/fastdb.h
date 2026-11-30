@@ -264,6 +264,10 @@ FASTDB_API FastDBStatus fastdb_options_create(FastDBOptions **out);
 FASTDB_API void fastdb_options_destroy(FastDBOptions *options);
 /* A NULL options handle reports the defaults used by fastdb_open(NULL, ...). */
 FASTDB_API FastDBStatus fastdb_options_config(const FastDBOptions *options, FastDBConfig *out);
+/* Replace all options together. Start from an effective config and edit its fields.
+ * Inactive settings must be zero. Persistent paths are copied. Failure preserves options. */
+FASTDB_API FastDBStatus fastdb_options_set_config(FastDBOptions *options, const char *path,
+                                                 const FastDBConfig *config);
 FASTDB_API FastDBStatus fastdb_options_set_limits(FastDBOptions *options,
                                                   const FastDBLimits *limits);
 /* Memory-only live tree capacity in charged bytes. NONE requires zero. */

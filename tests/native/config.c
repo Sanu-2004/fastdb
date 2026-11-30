@@ -1,6 +1,26 @@
 #include "disk_fixture.h"
 #include <inttypes.h>
 
+static void replace_config(void)
+{
+    FastDBOptions *options;
+    FastDBConfig config, current;
+    OK(fastdb_options_create(&options));
+    OK(fastdb_options_set_profile(options, FASTDB_PROFILE_READ_OPTIMIZED, FASTDB_MODE_LSM, "."));
+    OK(fastdb_options_config(options, &config));
+    CHECK(config.block_cache_bytes == 16 * 1024 * 1024);
+    config.limits.max_memory_bytes = 8 * 1024 * 1024;
+    config.limits.max_value_bytes = 64 * 1024;
+    config.block_cache_bytes = 0;
+    OK(fastdb_options_set_config(options, ".", &config));
+    config.group_commit.max_pending_requests = 1;
+    STATUS(fastdb_options_set_config(options, ".", &config), FASTDB_INVALID_ARGUMENT);
+    OK(fastdb_options_config(options, &current));
+    CHECK(current.mode == FASTDB_MODE_LSM && current.group_commit.max_pending_requests == 0 &&
+          current.limits.max_memory_bytes == 8 * 1024 * 1024 && current.block_cache_bytes == 0);
+    fastdb_options_destroy(options);
+}
+
 static void memory_config(void)
 {
     FastDBConfig configured, effective;
@@ -356,6 +376,7 @@ int main(int argc, char **argv)
         return 0;
     }
     CHECK(argc == 1);
+    replace_config();
     memory_config();
     lsm_config();
     checkpoint_config();

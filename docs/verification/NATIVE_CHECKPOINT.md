@@ -1956,6 +1956,48 @@ docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON 
   --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p51-batches .
 ```
 
+## P5.1 Go TTL, configuration, stats and read views (V090)
+
+The pinned Docker image for `97d3073` passed 13 Go tests and 35/35
+native tests before changes. The test-first build failed on the
+missing Go scan, snapshot and configuration types and entry points.
+
+```sh
+docker run --rm --network none fastdb-go-test:p51-batches sh -ec \
+  'go version; go test -count=1 ./bindings/go; ctest --test-dir /build --output-on-failure'
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p51-batches \
+  sh -ec 'cd /repo; go test -count=1 ./bindings/go'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p51-complete .
+```
+
+The final Docker build passed 35/35 native tests and 21 Go tests,
+with formatting, vet, five full Go race repetitions and a cgo pointer
+check. Native GCC Debug dual-codec, Clang Release dual-codec and
+GCC Debug AddressSanitizer/UndefinedBehaviorSanitizer with leak detection
+also passed 35/35 each. For GCC Debug and sanitizer bridge checks,
+use the V089 commands with build directories `/tmp/p51-close` and
+`/tmp/p51-complete-asan` and install directories `/tmp/p51-install`
+and `/tmp/p51-asan-install`. The initial Debug bridge run passed 20
+tests before the final concurrent read-view test. The sanitizer and
+Release bridge runs included all 21 tests.
+
+```sh
+CC=clang cmake -S /repo -B /tmp/p51-clang -DCMAKE_BUILD_TYPE=Release \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p51-clang --parallel 5
+ctest --test-dir /tmp/p51-clang --output-on-failure
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  ctest --test-dir /tmp/p51-complete-asan --output-on-failure
+```
+
+Reopen tests preserve expiry masks over older disk records. Read-view
+tests check binary bounds, full and partial pages, original revisions
+through compaction, copied values after native release, database BUSY
+and concurrent iterator and snapshot close. Configuration tests check
+effective settings, independent batch and scan limits, documented mode
+restrictions and failure atomicity of complete config replacement.
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

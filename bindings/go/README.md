@@ -100,5 +100,50 @@ methods serialize on the shared batch, and copies share its close state.
 the database leaves staged allocations owned by the batch until the caller
 closes it. After database close, batch commits return `Closed`.
 
-TTL, snapshots, scans, full options and statistics remain pending in the
-bridge.
+## Expiration and read views
+
+`DB.PutWithTTL` and `Batch.PutWithTTL` accept a `uint64` lifetime in
+milliseconds. Zero stores a permanent value. The engine measures expiry
+from commit staging and persists the deadline. `PurgeExpired` is bounded
+by the supplied limit and supports the two memory modes. Its returned
+count includes confirmed deletions if a later deletion fails.
+
+`DB.Snapshot()` captures the revision and the expiry read time. At most
+one snapshot may be open per database. `Get` returns a Go-owned copy
+and the original record revision. Both a live database and a snapshot
+provide `ScanRange` and `ScanPrefix`. Ranges use bytewise ordering, an
+inclusive lower bound by default and an exclusive upper bound. Empty
+bounds are open. An empty prefix matches all keys.
+
+Each scan returns a bounded page. `Next` returns Go-owned keys and values
+or `io.EOF` at the end of that page. `HasMore` describes the captured view.
+Resume a range by using the last returned key as an exclusive lower
+bound and keeping the original upper bound. To page past the first
+prefix page, use that same lower bound and the first key after the prefix
+as the exclusive upper bound. Find it by incrementing the rightmost
+prefix byte below `0xff` and dropping all subsequent bytes. If no such
+byte exists, leave the upper bound open. Use a snapshot across pages for
+consistent results despite concurrent writes.
+
+Close snapshots and scan pages explicitly. Closing a snapshot leaves its
+captured pages usable. `DB.Close` returns `Busy` while a snapshot or page
+is open. Copies of each wrapper share its close state. Go copies returned
+to the caller are independent of the native memory charged for the page.
+Calls run synchronously. A caller can stop issuing work on cancellation,
+and a native call already in progress runs to its result.
+
+## Configuration and statistics
+
+Choose the native defaults, a `Profile`, or a complete `Config` per
+database. `ResolveOptions` validates and returns normalized settings without
+creating or opening a database. For a custom configuration, resolve a
+mode or profile first, edit the returned value, then pass it as
+`Options.Config` with the same mode and no profile. The engine validates
+the entire configuration together. `DB.Config` returns the effective
+settings without the data path. Changes apply on reopen.
+
+`Stats`, `StorageStats`, `RequestStats`, and `BlockCacheStats` return
+Go-owned snapshots of the corresponding native counters. Enable
+`Config.OperationMetrics` for direct GET, PUT and DELETE timing. The
+[native configuration guide](../../docs/CONFIGURATION.md) defines the
+counter units and workspace charges.

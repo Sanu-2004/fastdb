@@ -4,13 +4,11 @@ package fastdb
 /*
 #cgo LDFLAGS: -lfastdb
 #include <fastdb/fastdb.h>
-#include <stdlib.h>
 */
 import "C"
 
 import (
 	"math"
-	"strings"
 	"sync"
 	"unsafe"
 )
@@ -53,18 +51,6 @@ func statusError(status C.FastDBStatus) error {
 	return Status(status)
 }
 
-// Options selects a native storage mode with default durability.
-// Path is an existing data directory for persistent modes and empty for Memory.
-type Options struct {
-	Mode Mode
-	Path string
-
-	// MaxBatchOperations counts checks and mutations. Zero selects the native default.
-	MaxBatchOperations uint
-	// MaxBatchBytes includes native batch overhead. Zero selects the native default.
-	MaxBatchBytes uint
-}
-
 // DB owns a native handle. Its methods can be called by concurrent goroutines.
 // Copies share the same handle and observe the same close. The zero value is
 // closed. Call Close when finished to release engine resources.
@@ -80,48 +66,22 @@ type handle struct {
 
 // Open opens a database with the specified options.
 func Open(options Options) (*DB, error) {
-	var path *C.char
-	switch options.Mode {
-	case Memory:
-		if options.Path != "" {
-			return nil, InvalidArgument
-		}
-	case MemoryPersistent, LSM:
-		if options.Path == "" || strings.IndexByte(options.Path, 0) >= 0 {
-			return nil, InvalidArgument
-		}
-		path = C.CString(options.Path)
-		defer C.free(unsafe.Pointer(path))
-	default:
-		return nil, InvalidArgument
-	}
-
-	var nativeOptions *C.FastDBOptions
-	if err := statusError(C.fastdb_options_create(&nativeOptions)); err != nil {
+	nativeOptions, config, err := nativeOpenOptions(options)
+	if err != nil {
 		return nil, err
 	}
 	defer C.fastdb_options_destroy(nativeOptions)
-
-	var limits C.FastDBLimits
-	C.fastdb_limits_default(&limits)
-	if options.MaxBatchOperations != 0 {
-		limits.max_batch_operations = C.size_t(options.MaxBatchOperations)
-	}
-	if options.MaxBatchBytes != 0 {
-		limits.max_batch_bytes = C.size_t(options.MaxBatchBytes)
-	}
-	if err := statusError(C.fastdb_options_set_limits(nativeOptions, &limits)); err != nil {
-		return nil, err
-	}
-	if err := statusError(C.fastdb_options_set_storage(nativeOptions, C.FastDBMode(options.Mode), path, nil)); err != nil {
-		return nil, err
-	}
 
 	var nativeDB *C.FastDB
 	if err := statusError(C.fastdb_open(nativeOptions, &nativeDB)); err != nil {
 		return nil, err
 	}
-	return &DB{state: &handle{db: nativeDB, limits: limits}}, nil
+	return &DB{state: &handle{db: nativeDB, limits: config.limits}}, nil
+}
+
+// Version reports the linked native library version.
+func Version() string {
+	return C.GoString(C.fastdb_version())
 }
 
 // pin retains the shared handle until the caller releases the read lock.
@@ -161,14 +121,20 @@ func (db *DB) Close() error {
 // Put stores a binary value. An empty value is valid. The engine copies the
 // inputs before Put returns.
 func (db *DB) Put(key, value []byte) error {
+	return db.PutWithTTL(key, value, 0)
+}
+
+// PutWithTTL stores a value with a lifetime in milliseconds from commit
+// staging. Zero stores a permanent value.
+func (db *DB) PutWithTTL(key, value []byte, ttlMS uint64) error {
 	h, err := db.pin()
 	if err != nil {
 		return err
 	}
 	defer h.mu.RUnlock()
-	return statusError(C.fastdb_put(h.db,
+	return statusError(C.fastdb_put_with_ttl(h.db,
 		unsafe.Pointer(unsafe.SliceData(key)), C.size_t(len(key)),
-		unsafe.Pointer(unsafe.SliceData(value)), C.size_t(len(value))))
+		unsafe.Pointer(unsafe.SliceData(value)), C.size_t(len(value)), C.uint64_t(ttlMS)))
 }
 
 // Get returns a Go-owned copy of the value and its revision. An empty value
@@ -186,16 +152,53 @@ func (db *DB) Get(key []byte) ([]byte, uint64, error) {
 	status := C.fastdb_get_with_revision(h.db,
 		unsafe.Pointer(unsafe.SliceData(key)), C.size_t(len(key)),
 		&value, &size, &revision)
+	return takeValue(status, value, size, revision)
+}
+
+func takeValue(status C.FastDBStatus, value unsafe.Pointer, size C.size_t, revision C.uint64_t) ([]byte, uint64, error) {
 	if err := statusError(status); err != nil {
 		return nil, 0, err
 	}
 	defer C.fastdb_free(value)
+	result, err := copyBytes(value, size)
+	if err != nil {
+		return nil, 0, err
+	}
+	return result, uint64(revision), nil
+}
+
+func copyBytes(value unsafe.Pointer, size C.size_t) ([]byte, error) {
 	if size > C.size_t(math.MaxInt) {
-		return nil, 0, LimitExceeded
+		return nil, LimitExceeded
 	}
 	result := make([]byte, int(size))
 	copy(result, unsafe.Slice((*byte)(value), len(result)))
-	return result, uint64(revision), nil
+	return result, nil
+}
+
+// Exists reports whether key has a live value.
+func (db *DB) Exists(key []byte) (bool, error) {
+	h, err := db.pin()
+	if err != nil {
+		return false, err
+	}
+	defer h.mu.RUnlock()
+	var exists C.bool
+	status := C.fastdb_exists(h.db, unsafe.Pointer(unsafe.SliceData(key)), C.size_t(len(key)), &exists)
+	return bool(exists), statusError(status)
+}
+
+// PurgeExpired removes up to limit expired keys in a memory mode. The count
+// includes confirmed deletions even if an error interrupts the operation.
+func (db *DB) PurgeExpired(limit uint) (uint, error) {
+	h, err := db.pin()
+	if err != nil {
+		return 0, err
+	}
+	defer h.mu.RUnlock()
+	var removed C.size_t
+	status := C.fastdb_purge_expired(h.db, C.size_t(limit), &removed)
+	return uint(removed), statusError(status)
 }
 
 // Delete removes a key using the native mode's deletion semantics.
@@ -227,4 +230,14 @@ func (db *DB) Checkpoint() error {
 	}
 	defer h.mu.RUnlock()
 	return statusError(C.fastdb_checkpoint(h.db))
+}
+
+// Compact requests a native compaction of on-disk LSM tables.
+func (db *DB) Compact() error {
+	h, err := db.pin()
+	if err != nil {
+		return err
+	}
+	defer h.mu.RUnlock()
+	return statusError(C.fastdb_compact(h.db))
 }
