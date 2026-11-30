@@ -4,10 +4,10 @@
 **Repository:** https://github.com/Sanu-2004/fastdb  
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
-**Last updated:** 2026-11-29\
-**Last verified base commit / branch:** `4c7f2f2` / `main`. V088 verifies the initial Go bridge.
+**Last updated:** 2026-12-01\
+**Last verified base commit / branch:** `ed52b2d` / `main`. V089 verifies Go CAS and conditional batches.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.1 — conditional writes, resource configuration and read views in the Go bridge.
+**Next task:** P5.1 — TTL, remaining resource configuration, statistics and read views in the Go bridge.
 
 ## 1. How to use this file
 
@@ -127,7 +127,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
-| P5.1 | Reusable cgo bridge, memory ownership, errors, handle lifecycle, real native tests. | IN_PROGRESS | V088 verifies default options, binary CRUD and revisions, persistent reopen, native status mapping, and concurrent close against the installed shared library. CAS, batches, TTL, full options, stats, snapshots and scans remain. |
+| P5.1 | Reusable cgo bridge, memory ownership, errors, handle lifecycle, real native tests. | IN_PROGRESS | V088 verifies CRUD, reopen and concurrent close. V089 verifies CAS, atomic conditional batches, native operation and byte caps, batch lifetime, and complete and truncated WAL replay in both persistent modes. TTL, full options, stats, snapshots and scans remain. |
 | P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | TODO | — |
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | TODO | — |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | TODO | — |
@@ -208,7 +208,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | NOT RUN | — |
 | G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | — |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | — |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V089 verify the initial cgo bridge and conditional writes against the native shared library. REST and HTTP client verification remains open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | — |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
@@ -311,6 +311,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V086 | 2026-11-29 / P4.8 config introspection based on `aa50a6b` | Test-first shared target, focused config test, GCC Debug plain/dual, Clang Release, ASan/UBSan with leak detection, repeated TSan and Docker Release. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p48-effective-native-configuration-v086). | PASS | Full profiles 34/34 each. TSan passed 43 executions. The shared API reports actual settings across all modes and rejects incompatible cache and memory budgets without losing the prior options. |
 | V087 | 2026-11-29 / P4.8 schema and resource reopen based on `78ba241` | Native baseline, test-first limit and schema regressions, GCC Debug plain/dual, Clang Release dual, ASan/UBSan with leak detection, repeated TSan, Docker Release and installed schema smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p48-schema-and-resource-limit-reopen-v087). | PASS | Baseline 34/34. Four full final suites passed 35/35 each. TSan passed 46 executions. The Release image builds and installs the schema. Wider reopen verifies the records and revisions after each refused tight reopen. |
 | V088 | 2026-11-29 / P5.1 initial bridge based on `4c7f2f2` | Go 1.27.4, Docker Linux x86-64, installed GCC Debug and Release dual-codec libraries. Test-first build, `ldd`, `gofmt`, `go vet`, regular tests, five race runs, cgo pointer checking, native CTest and Docker runtime smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-initial-go-bridge-v088). | PASS | Five Go tests including both persistence subtests passed against Debug and Release in each test profile. Native Debug passed 35/35. The native Docker runtime smoke reported `0.1.0` as UID 10001. |
+| V089 | 2026-12-01 / P5.1 conditional writes based on `ed52b2d` | Docker Linux x86-64, Go 1.27.4. Baseline and test-first build, GCC Debug and Docker Release with both codecs, native CTest, Go vet, race and cgo pointer checks, and Go ASan with an ASan/UBSan native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-go-cas-and-conditional-batches-v089). | PASS | Baseline 5 Go tests and 35/35 native tests. Final 13 Go tests passed across Debug and Release profiles, including five race suite runs each. Three focused tests passed 25 race repetitions each. Go ASan with leak detection passed. Fresh native Debug CTest passed 35/35. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -689,14 +690,21 @@ These are deliberate boundaries, not completed features:
 - Verified default options across three modes. Reopen tests cover checkpoints, SSTables, WAL replay, delete masking, revision continuity and directory locking. Added a pinned Go Docker test target that runs the bridge checks offline after the native build.
 - V088 passed the initial bridge and native regression suites. P5.1 remains IN_PROGRESS for the remaining native operations and their lifecycle tests.
 
+### Session 042 — 2026-12-01 — Bind compare-and-swap and atomic conditional batches
+
+- Started from clean `ed52b2d`. Reverified Go and native Release in Docker. Added tests in `bindings/go/batch_test.go` first. The initial build failed on the missing CAS, absence constant and batch API.
+- Bound native CAS and conditional batches in `bindings/go/batch.go`. The batch owns C copies of its inputs and carries the creating database's handle and limits. Commit pins the database for the native call and serializes with staging and close. Atomic checks and writes still execute inside the native engine. `Options` now accepts operation and charged-byte limits.
+- V089 verifies expected absence, stale revisions across delete/reinsert, pre-batch conditions, no writes on conflict, one winning batch under contention, independent batch close and limit rejection. In both persistent modes, reopening replays a complete batch. Truncating its successor by one byte in a disposable active WAL verifies that recovery discards both mutations from the incomplete frame.
+- Recorded the batch contract in `bindings/go/README.md`. The installed Debug and Release libraries passed the Go suites, race repetitions and cgo pointer checks. Native Debug passed 35/35. The Go suite also passed with native ASan/UBSan and leak detection. Native C sources and formats stayed unchanged.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.1.
-- **Next action:** Begin with tests for expected-absence and stale-revision CAS, atomic conditional batches and WAL reopen. Bind native batch resource limits and verify input ownership across calls. Then cover TTL, full options and stats, and snapshot and scan lifetime, including native BUSY on close with a retained read view.
-- **Next commands:** Extend `bindings/go/fastdb_test.go` before adding bindings. Use the installed Debug library per the [Go guide](bindings/go/README.md), then rerun `docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p51 .` for Release, race and cgo pointer checks.
-- **Last verified good checkpoint:** V088 initial Go bridge on `4c7f2f2`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p51-initial-go-bridge-v088) records the commands and outcomes.
-- **Working-tree state:** V088 includes the initial Go bridge, tests, documentation and Docker test target. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for native TTL through standalone PUT and batch PUT, including expiry masks after persistent reopen and invalid duration handling if exposed as Go durations. Then bind remaining options and statistics, and test snapshot and scan lifetime, including native BUSY on close with a retained read view.
+- **Next commands:** Start with the native TTL signatures in `include/fastdb/fastdb.h` and fixtures in `tests/native/ttl.c`. Use the installed Debug library per the [Go guide](bindings/go/README.md), then run `docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p51-batches .` for Release, race and cgo pointer checks.
+- **Last verified good checkpoint:** V089 Go CAS, conditional batches and WAL reopen on base `ed52b2d`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p51-go-cas-and-conditional-batches-v089) records commands and outcomes.
+- **Working-tree state:** V089 includes `bindings/go/batch.go`, `batch_test.go`, batch options and bridge documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

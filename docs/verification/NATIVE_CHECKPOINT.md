@@ -1886,6 +1886,76 @@ docker run --rm --network none --entrypoint sh fastdb-native:p51 -ec \
   'test "$(id -u)" = 10001 && test -r /usr/local/share/fastdb/native.schema.json && fastdb-cli --version'
 ```
 
+## P5.1 Go CAS and conditional batches (V089)
+
+On 2026-12-01, the unchanged `ed52b2d` checkpoint passed five Go
+tests and 35/35 native tests in `fastdb-go-test:p51`. The test-first
+build using the repository bind mount failed on the missing `Batch`,
+`NewBatch`, `CompareAndSwap` and `ExpectAbsent` APIs.
+
+```sh
+docker run --rm --network none fastdb-go-test:p51 sh -ec \
+  'go version; go test -count=1 -v ./bindings/go; ctest --test-dir /build --output-on-failure'
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p51 \
+  sh -ec 'cd /repo; go test -count=1 ./bindings/go'
+```
+
+The final bridge passed 13 top-level tests with Go 1.27.4 on Linux x86-64.
+Both persistent modes replayed the full conditional batch, and the
+rejected retry added no WAL bytes. A separate final batch truncated by
+one payload byte was discarded on reopen, preserving the earlier
+record and its revision. This is a synthetic incomplete-tail fixture.
+
+The Debug checks below ran in `fastdb-go-test:p51` with a read-only
+repository mount and networking disabled. Formatting, vet, the regular
+suite, five full race repetitions and cgo pointer checks passed. The
+three focused tests passed 25 race repetitions each. Fresh native
+GCC Debug CTest passed 35/35.
+
+```sh
+cmake -S /repo -B /tmp/p51-batch-debug -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_INSTALL_PREFIX=/tmp/p51-batch-install -DCMAKE_INSTALL_LIBDIR=lib \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p51-batch-debug --parallel 6
+cmake --install /tmp/p51-batch-debug
+cd /repo
+export CGO_ENABLED=1 CGO_CFLAGS=-I/tmp/p51-batch-install/include
+export CGO_LDFLAGS=-L/tmp/p51-batch-install/lib LD_LIBRARY_PATH=/tmp/p51-batch-install/lib
+test -z "$(gofmt -l bindings/go/*.go)"
+go vet ./bindings/go
+go test -count=1 -v ./bindings/go
+go test -race -count=5 ./bindings/go
+GOEXPERIMENT=cgocheck2 go test -count=1 ./bindings/go
+go test -race -run "Test(CompetingConditionalBatches|BatchCommitAndClose|ConditionalBatchWALReopen)$" \
+  -count=25 ./bindings/go
+ctest --test-dir /tmp/p51-batch-debug --output-on-failure
+```
+
+The Go ASan suite passed with native ASan/UBSan and leak detection
+in the same container environment, using a fresh codec-disabled build.
+
+```sh
+cmake -S /repo -B /tmp/p51-batch-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_INSTALL_PREFIX=/tmp/p51-asan-install -DCMAKE_INSTALL_LIBDIR=lib \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p51-batch-asan --parallel 5
+cmake --install /tmp/p51-batch-asan
+cd /repo
+export CGO_ENABLED=1 CGO_CFLAGS=-I/tmp/p51-asan-install/include
+export CGO_LDFLAGS=-L/tmp/p51-asan-install/lib LD_LIBRARY_PATH=/tmp/p51-asan-install/lib
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 go test -asan -count=1 ./bindings/go
+```
+
+The pinned Docker Go target ran formatting, vet, the regular suite,
+five race runs and cgo pointer checks against the installed dual-codec
+Release library. The native Release build layer was reused from the
+unchanged native sources and its 35-test suite was rerun at the checkpoint.
+
+```sh
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p51-batches .
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

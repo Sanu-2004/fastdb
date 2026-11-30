@@ -48,6 +48,57 @@ handle open for a later close attempt. Other native close results consume
 the handle, including an error. Closing an already consumed handle
 succeeds.
 
-This checkpoint exposes default native options, binary CRUD, revisions,
-flush and checkpoint. CAS, batches, TTL, snapshots, scans, full options and
-statistics are pending in the bridge.
+## Conditional writes
+
+`CompareAndSwap(key, revision, value)` writes only if the current revision
+matches. Pass `ExpectAbsent` for an insert that requires an absent key. A
+live empty value has a revision and causes an absence check to return
+`Conflict`. A stale revision remains stale after a key is deleted and
+recreated.
+
+`db.NewBatch()` creates a batch for that database. Stage writes with
+`Put`, deletions with `Delete`, and revision or absence checks with
+`Expect`. `Commit` evaluates every check against the pre-batch state.
+When all checks pass, the native engine commits the mutations as one unit
+and records them in one WAL frame in persistent modes. A conflict leaves
+all keys and revisions unchanged. If `Commit` returns `CommitUncertain`,
+resolve the outcome from recovered state before deciding whether to retry.
+
+```go
+func insertIndexed(db *fastdb.DB, key, indexKey, value []byte) error {
+	batch, err := db.NewBatch()
+	if err != nil {
+		return err
+	}
+	defer batch.Close()
+	if err := batch.Expect(key, fastdb.ExpectAbsent); err != nil {
+		return err
+	}
+	if err := batch.Expect(indexKey, fastdb.ExpectAbsent); err != nil {
+		return err
+	}
+	if err := batch.Put(key, value); err != nil {
+		return err
+	}
+	if err := batch.Put(indexKey, key); err != nil {
+		return err
+	}
+	return batch.Commit()
+}
+```
+
+`Options.MaxBatchOperations` counts checks and mutations. `MaxBatchBytes`
+includes native metadata and copied input bytes. Each zero setting selects
+its native default, currently 10,000 operations and 32 MiB. A rejected
+staging call keeps preceding operations intact. Check each staging error
+before committing. Commit also keeps the staged operations intact, so
+calling it again attempts them again.
+
+Staging copies the inputs into native memory before returning. Batch
+methods serialize on the shared batch, and copies share its close state.
+`Batch.Close` releases native allocations and can be repeated. Closing
+the database leaves staged allocations owned by the batch until the caller
+closes it. After database close, batch commits return `Closed`.
+
+TTL, snapshots, scans, full options and statistics remain pending in the
+bridge.

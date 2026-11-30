@@ -53,11 +53,16 @@ func statusError(status C.FastDBStatus) error {
 	return Status(status)
 }
 
-// Options selects a native storage mode with its default limits and durability.
+// Options selects a native storage mode with default durability.
 // Path is an existing data directory for persistent modes and empty for Memory.
 type Options struct {
 	Mode Mode
 	Path string
+
+	// MaxBatchOperations counts checks and mutations. Zero selects the native default.
+	MaxBatchOperations uint
+	// MaxBatchBytes includes native batch overhead. Zero selects the native default.
+	MaxBatchBytes uint
 }
 
 // DB owns a native handle. Its methods can be called by concurrent goroutines.
@@ -68,8 +73,9 @@ type DB struct {
 }
 
 type handle struct {
-	mu sync.RWMutex
-	db *C.FastDB
+	mu     sync.RWMutex
+	db     *C.FastDB
+	limits C.FastDBLimits // Immutable for the lifetime of the handle.
 }
 
 // Open opens a database with the specified options.
@@ -95,6 +101,18 @@ func Open(options Options) (*DB, error) {
 		return nil, err
 	}
 	defer C.fastdb_options_destroy(nativeOptions)
+
+	var limits C.FastDBLimits
+	C.fastdb_limits_default(&limits)
+	if options.MaxBatchOperations != 0 {
+		limits.max_batch_operations = C.size_t(options.MaxBatchOperations)
+	}
+	if options.MaxBatchBytes != 0 {
+		limits.max_batch_bytes = C.size_t(options.MaxBatchBytes)
+	}
+	if err := statusError(C.fastdb_options_set_limits(nativeOptions, &limits)); err != nil {
+		return nil, err
+	}
 	if err := statusError(C.fastdb_options_set_storage(nativeOptions, C.FastDBMode(options.Mode), path, nil)); err != nil {
 		return nil, err
 	}
@@ -103,7 +121,7 @@ func Open(options Options) (*DB, error) {
 	if err := statusError(C.fastdb_open(nativeOptions, &nativeDB)); err != nil {
 		return nil, err
 	}
-	return &DB{state: &handle{db: nativeDB}}, nil
+	return &DB{state: &handle{db: nativeDB, limits: limits}}, nil
 }
 
 // pin retains the shared handle until the caller releases the read lock.

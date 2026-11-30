@@ -95,8 +95,9 @@ The installed targets are `FastDB::static` and `FastDB::shared`. See
 ## Go applications
 
 The [Go package](bindings/go/README.md) links to the native shared library
-and exposes binary CRUD, revisions and persistent reopen. The guide covers
-local builds, the Docker test target and handle ownership.
+and exposes binary CRUD, revisions, compare-and-swap, atomic conditional
+batches and persistent reopen. The guide covers local builds, the Docker
+test target and handle ownership.
 
 ## Project status
 
