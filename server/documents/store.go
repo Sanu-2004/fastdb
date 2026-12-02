@@ -181,12 +181,13 @@ func (s *Store) writeDocumentAt(entry collections.Entry, key []byte, id string, 
 	if err != nil {
 		return Document{}, err
 	}
-	validation, err := validatePolicy(policy.SchemaSpec, object)
+	compiled, err := compileStoredPolicy(policy.SchemaSpec)
 	if err != nil {
 		return Document{}, err
 	}
-	if !validation.Valid && policy.Mode == Strict {
-		return Document{}, &SchemaViolationError{Validation: validation}
+	validation, err := validateDocumentWrite(policy.Mode, compiled, object)
+	if err != nil {
+		return Document{}, err
 	}
 	revision, err := s.commitDocument(entry, key, expectedRevision, encoded, &policy)
 	if err != nil {

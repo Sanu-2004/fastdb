@@ -150,3 +150,24 @@ commit outcome returns immediately. The final native batch checks the
 document, collection and schema revisions together. An acknowledged
 request writes the full updated document and advances its revision,
 including when the operators leave the JSON unchanged.
+
+## Atomic document batches
+
+`Store.WriteBatch` applies inserts, full replacements and deletes in
+one collection. Each mutation supplies an explicit, distinct document
+ID. Inserts require expected revision zero, which checks absence.
+Replacements and deletes require the current nonzero revision.
+An insert or replacement body may omit `_id`. A supplied `_id` must
+match the selected ID. Deletes take an empty body.
+
+The batch checks all preconditions against the pre-commit state. It
+also checks the collection incarnation and the active policy for any
+insert or replacement. Strict validation and revision conflicts reject
+the entire batch. Successful results follow input order and return
+each committed revision and any warn-mode diagnostics. Deleted
+documents have nil result JSON. An uncertain commit outcome is returned
+to the caller for reconciliation.
+
+A batch accepts up to 128 mutations and 1 MiB each of input and
+serialized document bytes in aggregate. Individual document limits
+and native batch operation, memory and WAL limits still apply.

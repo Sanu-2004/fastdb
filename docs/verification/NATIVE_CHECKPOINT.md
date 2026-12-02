@@ -2342,3 +2342,33 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p56-install/include CGO_LDFLAGS=-L/tmp/p56-install/lib \
   LD_LIBRARY_PATH=/tmp/p56-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.7 atomic document batches (V101)
+
+Started from pushed `6e45936`. The three tests were added before
+implementation. The test-first build failed on the missing batch API
+and mutation type. The focused suite passed with mixed-batch WAL reopen
+over both LSM SSTables and a persistent-memory checkpoint. It also
+passed strict/warn policy cases, duplicate and invalid mutation cases,
+input and native limits, and a race in which exactly one of eight
+batches won and the losing inserts stayed absent.
+
+The dual-codec Docker Go target reused the unchanged native Release
+stage and passed all 75 Go tests, formatting, vet, five full race
+repetitions and cgo pointer checks. Twenty additional batch race
+repetitions passed. All six Go packages also passed with Go ASan, a
+fresh ASan/UBSan native build and leak detection.
+
+```sh
+go test -count=1 -v -run DocumentWriteBatch ./server/documents
+go test -race -count=20 -run DocumentWriteBatch ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p57-batches .
+cmake -S . -B /tmp/p57-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p57-asan --parallel 6
+cmake --install /tmp/p57-asan --prefix /tmp/p57-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p57-install/include CGO_LDFLAGS=-L/tmp/p57-install/lib \
+  LD_LIBRARY_PATH=/tmp/p57-install/lib go test -asan -count=1 ./...
+```

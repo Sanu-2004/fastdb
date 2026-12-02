@@ -187,14 +187,34 @@ func (s *Store) ValidateSchema(collection string, input []byte) (Validation, err
 }
 
 func validatePolicy(spec SchemaSpec, object map[string]any) (Validation, error) {
-	if spec.Mode == Schemaless {
-		return Validation{Valid: true}, nil
+	compiled, err := compileStoredPolicy(spec)
+	if err != nil {
+		return Validation{}, err
 	}
+	return validateCompiledPolicy(compiled, object)
+}
+
+func compileStoredPolicy(spec SchemaSpec) (*Schema, error) {
 	compiled, err := compilePolicy(spec)
 	if err != nil {
-		return Validation{}, fmt.Errorf("%w: compile stored schema: %v", fastdb.Corruption, err)
+		return nil, fmt.Errorf("%w: compile stored schema: %v", fastdb.Corruption, err)
+	}
+	return compiled, nil
+}
+
+func validateCompiledPolicy(compiled *Schema, object map[string]any) (Validation, error) {
+	if compiled == nil {
+		return Validation{Valid: true}, nil
 	}
 	return compiled.validateObject(object)
+}
+
+func validateDocumentWrite(mode SchemaMode, compiled *Schema, object map[string]any) (Validation, error) {
+	validation, err := validateCompiledPolicy(compiled, object)
+	if err == nil && !validation.Valid && mode == Strict {
+		return Validation{}, &SchemaViolationError{Validation: validation}
+	}
+	return validation, err
 }
 
 // SetSchema reviews one stable collection view and publishes a successor

@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-03\
-**Last verified base commit / branch:** `6cb66d7` / `main`. V100 verifies typed and conditional document updates.
+**Last verified base commit / branch:** `6e45936` / `main`. V101 verifies revision-guarded document batches.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.7 — atomic document batches.
+**Next task:** P5.7 — predicate-bearing batch edits and recovery coverage.
 
 ## 1. How to use this file
 
@@ -133,7 +133,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | DONE | V095–V096 verify strict JSON, exact numbers, generated and supplied IDs, native revisions, replacement and deletion conflicts, and WAL recovery over prior LSM and checkpoint data. |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | DONE | V097–V098 verify Draft 2020-12 dry runs, durable policy history, strict rejection and warn results, stable compatibility reports, explicit override and native revision guards. |
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | DONE | V099–V100 verify all JSON Patch and typed operators, nested edits, exact decimals, conditions, rollback, revision and schema guards, bounded execution and WAL reopen. |
-| P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | TODO | V100 verifies single-document conditional updates, stock reservations and increments. Multi-document batches are next. |
+| P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | IN_PROGRESS | V100 verifies single-document conditional updates, stock reservations and increments. V101 verifies revision-guarded mixed batches, schema validation, rollback and reopen in both persistent modes. Predicate-bearing batch edits and document-level torn-WAL coverage remain. |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | TODO | — |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | TODO | — |
 | P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | TODO | — |
@@ -323,6 +323,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V098 | 2026-12-03 / P5.5 persistent schemas on `339485a` | Test-first compile, dual-codec Docker Release, Clang Release, native ASan/UBSan/LSan and Go ASan, vet, five Go race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p55-persistent-schema-policies-v098). | PASS | 64 Go tests and 35/35 native tests passed. Coverage includes reopen, strict/warn enforcement, incompatible change/override and stale review/write conflicts. |
 | V099 | 2026-12-03 / P5.6 JSON Patch on `94969b8` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused patch race repetitions, cgo pointer checks and Go ASan with a native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p56-atomic-json-patch-v099). | PASS | 68 Go tests passed. The unchanged native layer passed 35/35 in V098. |
 | V100 | 2026-12-03 / P5.6 typed updates on `6cb66d7` | Test-first compile, Docker Go target, formatting, vet, five full Go race repetitions, thirty typed-update race repetitions, cgo checks and Go ASan against a fresh native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p56-typed-and-conditional-updates-v100). | PASS | Baseline 68 Go and 35/35 native passed. Final 72 Go tests passed. Twenty-four competing reservations yielded nine commits and fifteen predicate rejections. All sixteen exact increments committed. |
+| V101 | 2026-12-03 / P5.7 mixed document batches on `6e45936` | Test-first compile, Docker Go target, formatting, vet, five full Go race repetitions, twenty focused batch race repetitions, cgo checks and Go ASan against a fresh native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p57-atomic-document-batches-v101). | PASS | All 75 Go tests passed. The unchanged native layer passed 35/35 in V100. Conflicting batches committed nothing. A successful mixed batch replayed in both persistent modes. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -776,14 +777,20 @@ These are deliberate boundaries, not completed features:
 - Added all six operators with decoded JSON Pointer paths, nonoverlapping targets, exact decimal addition and bounded predicates. A request with an explicit revision performs one guarded attempt. Revision zero opts into at most 32 attempts against the current document ID in the same collection incarnation. Each retry reads and evaluates the latest document. Predicate failure and uncertain commit outcomes stop immediately.
 - V100 verifies strict rejection, warn-mode diagnostics, rollback, stale revisions across document recreation, exact increments and contention on stock. The stock test recovered the reservation totals over a prior checkpoint. P5.6 and G11 passed.
 
+### Session 054 — 2026-12-03 — Start mixed document batches
+
+- Started from pushed `6e45936`. Added three integration tests first. The test build failed on the missing WriteBatch API and mutation type.
+- Added bounded one-collection batches with insert, replacement and deletion. Each mutation checks absence or revision. The collection guard protects the incarnation, and the reused compiled policy and native schema revision guard cover all document writes. Results return per-mutation native revisions and warn diagnostics.
+- V101 verifies atomic rollback, competing batches, strict/warn enforcement, resource limits and WAL replay over a checkpoint or SSTable. P5.7 is IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.7.
-- **Next action:** Add tests for one collection-scoped native batch containing insert, replacement and delete, with explicit document absence or revision checks, schema validation, full rollback on conflict and durable reopen.
-- **Next commands:** Add `server/documents/write_batch_test.go`. Run `go test -count=1 ./server/documents` in the pinned `fastdb-go-test:p56-operators` image. Reuse the C batch bridge, the collection guard and the policy revision checks.
-- **Last verified good checkpoint:** V100 typed updates on base `6cb66d7`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p56-typed-and-conditional-updates-v100) records commands and outcomes.
-- **Working-tree state:** V100 covers typed operators, condition evaluation, exact decimal addition, concurrency tests and API documentation. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for predicate-bearing typed edits in mixed batches. If a predicate or revision fails, verify every staged change rolls back. Reuse the typed update parser and require the exact revisions used to evaluate conditions in one native batch. Add a disposable torn-WAL mixed-batch case and verify recovery preserves the preceding complete frame and discards every mutation from the incomplete frame in both persistent modes.
+- **Next commands:** Extend `server/documents/write_batch_test.go`. Use `bindings/go/batch_test.go` for the existing disposable WAL-tail test pattern. Run `go test -count=1 -run 'DocumentWriteBatch|TypedUpdate' ./server/documents` from a read-only mount in `fastdb-go-test:p57-batches`.
+- **Last verified good checkpoint:** V101 mixed document batches on base `6e45936`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p57-atomic-document-batches-v101) records commands and outcomes.
+- **Working-tree state:** V101 contains the mixed batch API, schema validation reuse, batch tests and documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
