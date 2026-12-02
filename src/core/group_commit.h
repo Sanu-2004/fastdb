@@ -9,6 +9,7 @@ struct Operation;
 typedef struct FDBGroupedWrite {
     struct FDBGroupedWrite *next;
     const struct Operation *operation;
+    uint64_t revision;
     FastDBStatus status;
     bool done;
 } FDBGroupedWrite;
@@ -22,7 +23,7 @@ FastDBStatus fdb_group_commit_stop(FDBGroupCommit **group);
 size_t fdb_group_commit_pending(FDBGroupCommit *group);
 /* The submitter owns the operation and buffers until the result is returned. */
 FastDBStatus fdb_group_commit_submit(FDBGroupCommit *group, const struct Operation *operation,
-                                      size_t charge);
+                                      size_t charge, uint64_t *revision);
 /* Invoked by the worker without holding the queue mutex. */
 void fdb_engine_commit_group(FastDB *db, FDBGroupedWrite *list);
 

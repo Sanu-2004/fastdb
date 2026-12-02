@@ -142,7 +142,7 @@ size_t fdb_group_commit_pending(FDBGroupCommit *group)
 }
 
 FastDBStatus fdb_group_commit_submit(FDBGroupCommit *group, const struct Operation *operation,
-                                      size_t charge)
+                                      size_t charge, uint64_t *revision)
 {
     if (charge > group->options.max_pending_bytes)
         return FASTDB_LIMIT_EXCEEDED;
@@ -165,6 +165,8 @@ FastDBStatus fdb_group_commit_submit(FDBGroupCommit *group, const struct Operati
         while (!request.done)
             pthread_cond_wait(&group->finished, &group->mutex);
         status = request.status;
+        if (status == FASTDB_OK && revision != NULL)
+            *revision = request.revision;
         --group->pending;
         group->pending_bytes -= charge;
     }

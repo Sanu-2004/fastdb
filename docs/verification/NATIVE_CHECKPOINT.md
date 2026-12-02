@@ -2135,6 +2135,41 @@ docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON 
   --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p54-documents .
 ```
 
+## P5.4 revision-guarded document mutations (V096)
+
+The Docker checkpoint for `0263ffb` passed 51 Go and 35 native tests.
+The test-first build failed on the missing document replacement, deletion
+and batch revision methods. The final Go target passed 55 Go tests with
+vet, formatting, five race repetitions and the cgo pointer check.
+Reopen fixtures kept an older table or checkpoint on disk to verify WAL
+replacement and deletion masking. Concurrent callers with one shared
+revision produced exactly one successful mutation. Grouped requests
+returned their own revisions.
+
+```sh
+docker run --rm --network none fastdb-go-test:p54-documents \
+  sh -ec 'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p54-documents \
+  sh -ec 'cd /repo; go test -count=1 ./bindings/go ./server/documents'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p54-complete .
+```
+
+Native GCC Release, Clang Release and GCC ASan/UBSan with leak detection
+each passed 35/35. The Clang and sanitizer runs used the V094 commands
+with build directories `/tmp/p54-clang` and `/tmp/p54-asan` and the
+install prefix `/tmp/p54-install`. The installed sanitizer library
+also passed all Go tests with `go test -asan`. Native group commit passed
+five ThreadSanitizer repetitions with the existing Docker ASLR workaround.
+
+```sh
+cmake -S /repo -B /tmp/p54-tsan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=thread -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p54-tsan --parallel 6
+setarch x86_64 -R ctest --test-dir /tmp/p54-tsan -R fastdb_group_commit \
+  --repeat until-fail:5 --output-on-failure
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

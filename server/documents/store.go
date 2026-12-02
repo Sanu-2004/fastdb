@@ -66,15 +66,9 @@ func (s *Store) documentKey(entry collections.Entry, id string) ([]byte, error) 
 // Insert stores a validated object if the ID is absent. An omitted _id
 // receives a generated ID. The native batch guards the collection revision.
 func (s *Store) Insert(collection string, input []byte) (Document, error) {
-	if uint(len(input)) > s.docBytes {
-		return Document{}, fastdb.LimitExceeded
-	}
-	object, err := decodeObject(input)
+	object, err := s.parseInput(input)
 	if err != nil {
 		return Document{}, err
-	}
-	if _, exists := object["_rev"]; exists {
-		return Document{}, fastdb.InvalidArgument
 	}
 	var id string
 	if value, exists := object["_id"]; exists {
@@ -90,6 +84,61 @@ func (s *Store) Insert(collection string, input []byte) (Document, error) {
 		id = hex.EncodeToString(random[:])
 		object["_id"] = id
 	}
+	return s.writeDocument(collection, id, fastdb.ExpectAbsent, object)
+}
+
+// Replace writes a full replacement if the expected revision is still live.
+// An omitted _id keeps the same ID. A supplied _id must equal id.
+func (s *Store) Replace(collection, id string, expectedRevision uint64, input []byte) (Document, error) {
+	if expectedRevision == fastdb.ExpectAbsent || !validID(id) {
+		return Document{}, fastdb.InvalidArgument
+	}
+	object, err := s.parseInput(input)
+	if err != nil {
+		return Document{}, err
+	}
+	if value, exists := object["_id"]; exists {
+		supplied, ok := value.(string)
+		if !ok || supplied != id {
+			return Document{}, fastdb.InvalidArgument
+		}
+	}
+	object["_id"] = id
+	return s.writeDocument(collection, id, expectedRevision, object)
+}
+
+// Delete removes a document only if its current revision matches.
+func (s *Store) Delete(collection, id string, expectedRevision uint64) error {
+	if expectedRevision == fastdb.ExpectAbsent || !validID(id) {
+		return fastdb.InvalidArgument
+	}
+	entry, err := s.catalog.Get(collection)
+	if err != nil {
+		return err
+	}
+	key, err := s.documentKey(entry, id)
+	if err != nil {
+		return err
+	}
+	_, err = s.commitDocument(entry, key, expectedRevision, nil)
+	return err
+}
+
+func (s *Store) parseInput(input []byte) (map[string]any, error) {
+	if uint(len(input)) > s.docBytes {
+		return nil, fastdb.LimitExceeded
+	}
+	object, err := decodeObject(input)
+	if err != nil {
+		return nil, err
+	}
+	if _, exists := object["_rev"]; exists {
+		return nil, fastdb.InvalidArgument
+	}
+	return object, nil
+}
+
+func (s *Store) writeDocument(collection, id string, expectedRevision uint64, object map[string]any) (Document, error) {
 	encoded, err := json.Marshal(object)
 	if err != nil {
 		return Document{}, err
@@ -105,28 +154,35 @@ func (s *Store) Insert(collection string, input []byte) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	batch, err := s.db.NewBatch()
+	revision, err := s.commitDocument(entry, key, expectedRevision, encoded)
 	if err != nil {
 		return Document{}, err
 	}
+	return Document{ID: id, Revision: revision, JSON: encoded}, nil
+}
+
+// A nil document value stages deletion. An encoded JSON object is non-nil.
+func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevision uint64, value []byte) (uint64, error) {
+	batch, err := s.db.NewBatch()
+	if err != nil {
+		return 0, err
+	}
 	defer batch.Close()
 	if err := s.catalog.Guard(batch, entry); err != nil {
-		return Document{}, err
+		return 0, err
 	}
-	if err := batch.Expect(key, fastdb.ExpectAbsent); err != nil {
-		return Document{}, err
+	if err := batch.Expect(key, expectedRevision); err != nil {
+		return 0, err
 	}
-	if err := batch.Put(key, encoded); err != nil {
-		return Document{}, err
+	if value == nil {
+		err = batch.Delete(key)
+	} else {
+		err = batch.Put(key, value)
 	}
-	if err := batch.Commit(); err != nil {
-		return Document{}, err
+	if err != nil {
+		return 0, err
 	}
-	doc, err := s.readDocument(entry, key, id)
-	if errors.Is(err, fastdb.NotFound) {
-		return Document{}, fastdb.Conflict
-	}
-	return doc, err
+	return batch.CommitWithRevision()
 }
 
 // Get reads a document by ID in the named collection.

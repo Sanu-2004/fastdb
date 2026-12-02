@@ -138,16 +138,25 @@ func (b *Batch) Expect(key []byte, expectedRevision uint64) error {
 // mutations atomically. Conflict leaves the database unchanged. Commit
 // leaves the staged operations intact. A closed database returns Closed.
 func (b *Batch) Commit() error {
+	_, err := b.CommitWithRevision()
+	return err
+}
+
+// CommitWithRevision atomically applies the batch and returns its last
+// mutation revision. The revision is zero on error or for a check-only batch.
+func (b *Batch) CommitWithRevision() (uint64, error) {
 	state, err := b.lockOpen()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer state.mu.Unlock()
 
 	h, err := state.owner.pin()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer h.mu.RUnlock()
-	return statusError(C.fastdb_batch_commit(h.db, state.batch))
+	var revision C.uint64_t
+	status := C.fastdb_batch_commit_with_revision(h.db, state.batch, &revision)
+	return uint64(revision), statusError(status)
 }

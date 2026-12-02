@@ -23,4 +23,12 @@ the JSON object and preserves numeric precision.
 `Get` returns caller-owned JSON, its ID and the native revision. The
 top-level `_rev` field is reserved and the revision is returned as Go
 metadata. Reads verify stored identity and recheck the collection
-incarnation before returning. Replacement and deletion remain in P5.4.
+incarnation before returning.
+
+`Replace` and `Delete` require a nonzero expected document revision.
+A full replacement keeps the document ID and replaces the rest of the
+object. A supplied `_id` must match the selected ID. The native batch
+checks the collection incarnation and document revision together.
+A stale or missing document returns `Conflict` without a mutation.
+`Insert` and `Replace` return the exact committed revision from the
+native batch, including under group durability.

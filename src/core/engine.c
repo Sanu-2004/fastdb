@@ -1360,7 +1360,8 @@ static FastDBStatus restore_checkpoint(void *context, const FDBRecord *record)
     return publish_stages(db, &write, 1, write_headroom(db), record->sequence, NULL, 0, false);
 }
 
-static FastDBStatus commit_locked(FastDB *db, const Operation *op, bool defer_sync)
+static FastDBStatus commit_locked(FastDB *db, const Operation *op, bool defer_sync,
+                                  uint64_t *revision)
 {
     size_t mutations;
     FastDBStatus status = preflight(db, op, &mutations);
@@ -1372,6 +1373,8 @@ static FastDBStatus commit_locked(FastDB *db, const Operation *op, bool defer_sy
             status = flush->error == FASTDB_OK ? FASTDB_BUSY : flush->error;
         else
             status = commit_writes(db, op, mutations, defer_sync);
+        if (status == FASTDB_OK && revision != NULL)
+            *revision = db->sequence;
         if (status == FASTDB_OK && flush != NULL)
             pthread_cond_signal(&flush->condition);
     }
@@ -1384,7 +1387,7 @@ void fdb_engine_commit_group(FastDB *db, FDBGroupedWrite *list)
     uint64_t start = db->sequence;
     FDBGroupedWrite *first_change = NULL;
     for (FDBGroupedWrite *write = list; write != NULL; write = write->next) {
-        write->status = commit_locked(db, write->operation, true);
+        write->status = commit_locked(db, write->operation, true, &write->revision);
         if (first_change == NULL && db->sequence != start)
             first_change = write;
     }
@@ -1403,7 +1406,7 @@ bool fdb_group_commit_valid(const FastDBGroupCommitOptions *options)
            options->max_pending_bytes >= smallest;
 }
 
-static FastDBStatus commit(FastDB *db, const Operation *op)
+static FastDBStatus commit_with_revision(FastDB *db, const Operation *op, uint64_t *revision)
 {
     FDBGroupCommit *group = fdb_disk_group_commit(db->disk);
     if (group != NULL) {
@@ -1414,12 +1417,17 @@ static FastDBStatus commit(FastDB *db, const Operation *op)
                 !fdb_add_size(charge, entry->value.size, &charge))
                 return FASTDB_LIMIT_EXCEEDED;
         }
-        return fdb_group_commit_submit(group, op, charge);
+        return fdb_group_commit_submit(group, op, charge, revision);
     }
     pthread_mutex_lock(&db->mutex);
-    FastDBStatus status = commit_locked(db, op, false);
+    FastDBStatus status = commit_locked(db, op, false, revision);
     pthread_mutex_unlock(&db->mutex);
     return status;
+}
+
+static FastDBStatus commit(FastDB *db, const Operation *op)
+{
+    return commit_with_revision(db, op, NULL);
 }
 
 static uint64_t operation_start(const FastDBOperationStats *metric)
@@ -1684,9 +1692,17 @@ FastDBStatus fastdb_batch_expect(FastDBBatch *batch, const void *key, size_t key
 
 FastDBStatus fastdb_batch_commit(FastDB *db, const FastDBBatch *batch)
 {
+    return fastdb_batch_commit_with_revision(db, batch, NULL);
+}
+
+FastDBStatus fastdb_batch_commit_with_revision(FastDB *db, const FastDBBatch *batch,
+                                                 uint64_t *revision)
+{
+    if (revision != NULL)
+        *revision = 0;
     if (db == NULL || batch == NULL)
         return FASTDB_INVALID_ARGUMENT;
     if (batch->count > db->limits.max_batch_operations || batch->bytes > db->limits.max_batch_bytes)
         return FASTDB_LIMIT_EXCEEDED;
-    return commit(db, batch->first);
+    return commit_with_revision(db, batch->first, revision);
 }

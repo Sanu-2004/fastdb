@@ -1,5 +1,9 @@
 # FastDB for Go
 
+`Batch.CommitWithRevision` returns the last mutation revision from the
+committed batch. The engine captures it during that batch, including for
+group durability. A check-only batch or any error returns revision zero.
+
 `ScanStoredKeysPrefix` exposes the maintenance view used by collection
 cleanup. Its bounded pages include expired PUT keys and omit values.
 User-facing reads and scans continue to apply expiry.
