@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-03\
-**Last verified base commit / branch:** `0263ffb` / `main`. V096 verifies revision-guarded document mutations.
+**Last verified base commit / branch:** `d5ed5b9` / `main`. V097 verifies the initial JSON Schema dry-run API.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.5 — optional Draft 2020-12 schema validation.
+**Next task:** P5.5 — durable schema versions, validation modes and guarded updates.
 
 ## 1. How to use this file
 
@@ -131,7 +131,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | DONE | V091–V092 verify durable configuration and grants, independent native handles, descriptor-confined paths, leases, explicit deletion, and restart across creation and deletion boundaries. Memory registrations reopen empty. |
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | DONE | V093–V094 verify native namespace isolation, atomic collection lifecycle, durable fresh IDs, restart-safe bounded cleanup, and scoped raw CRUD, CAS, batches and scans. |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | DONE | V095–V096 verify strict JSON, exact numbers, generated and supplied IDs, native revisions, replacement and deletion conflicts, and WAL recovery over prior LSM and checkpoint data. |
-| P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | TODO | — |
+| P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | IN_PROGRESS | V097 verifies Draft 2020-12 compilation, exact-number dry runs, local references, external load blocking and bounded diagnostic output. Persistent versions, modes, write enforcement and compatibility checks remain. |
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | TODO | — |
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | TODO | — |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | TODO | — |
@@ -319,6 +319,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V094 | 2026-12-03 / P5.3 completion on `8235ca0` | Docker Go target and test-first build, Clang Release, GCC ASan/UBSan with leak detection, Go ASan, vet, five full race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p53-collection-lifecycle-and-raw-operations-v094). | PASS | Baseline 41 Go and 35 native. Final 47 Go tests passed with Release and ASan. Each of the three native profiles passed 35/35. |
 | V095 | 2026-12-03 / P5.4 document insert/read on `c79ca74` | Test-first compile and pinned Docker Go target, formatting, vet, five full race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p54-initial-json-document-storage-v095). | PASS | All 51 Go tests passed. Four document tests verify parsing and size limits, stable IDs and revisions after LSM reopen, exact numbers and competing insertion. The unchanged native layer passed 35/35 in V094. |
 | V096 | 2026-12-03 / P5.4 completion on `0263ffb` | Test-first compile, Docker Go target, Clang Release, ASan/UBSan with leak detection, Go ASan, vet, five Go race repetitions, cgo checks and five native group-commit TSan runs. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p54-revision-guarded-document-mutations-v096). | PASS | Baseline 51 Go and 35 native tests. Final 55 Go tests passed. Three native profiles passed 35/35. Both persistent modes retained replacements and deletion across reopen. |
+| V097 | 2026-12-03 / P5.5 schema dry runs on `d5ed5b9` | Test-first compile, module verification, offline Docker Go target, vet, five full race repetitions, cgo checks and twenty focused schema race repetitions. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p55-draft-2020-12-schema-dry-runs-v097). | PASS | All 59 Go tests passed, including four schema tests. The unchanged native layer passed 35/35 in V096. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -748,14 +749,20 @@ These are deliberate boundaries, not completed features:
 - Added strict full replacement and deletion with collection and document revision checks in one native batch. Insert and replacement now return the revision of their own commit without a follow-up read. The batch result is captured under the native writer mutex and returned after group durability when enabled.
 - V096 passed Release, sanitizer and race verification. Tests cover immutable IDs, one winning mutation under contention, stale edits, and reopen with the latest replacement or deletion. P5.4 is DONE.
 
+### Session 050 — 2026-12-03 — Start Draft 2020-12 schema validation
+
+- Started from pushed `d5ed5b9` and added schema tests first. The unchanged build failed on the missing schema API. A focused test then found boolean schemas accepting non-JSON whitespace. The parser now accepts only JSON whitespace around booleans.
+- Added a standalone compiler and dry-run validator using the pinned Go JSON Schema module. Reused strict parsing and exact decimal tokens. The compiler enables known format assertions and blocks filesystem and network resource loading. Reports expose up to 32 instance and keyword pointers.
+- Docker resolves dependencies in the pinned Go stage using its trusted CA bundle and checks module hashes before the offline test stage. Go module tidy added checksums for the validator's test-only dependency. V097 passed the full Go suite and focused repeats. P5.5 is IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.5.
-- **Next action:** Add schema compilation and dry-run tests with local references and with filesystem and network loading disabled. Verify exact numeric validation before introducing durable schema modes and versions.
-- **Next commands:** Extend `server/documents` and run the focused test package against `fastdb-go-test:p54-complete`, then rebuild the Docker Go test target with the pinned schema dependency.
-- **Last verified good checkpoint:** V096 P5.4 completion on base `0263ffb`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p54-revision-guarded-document-mutations-v096) records commands and outcomes.
-- **Working-tree state:** V096 includes the native batch revision result, document mutation API, tests and documentation. Confirm with `git status --short --branch`.
+- **Next action:** Test persisted collection schema versions and schemaless, strict and warn modes. Bind schema metadata to the schema namespace and add an expectation for its revision to document mutation batches. Test transition compatibility against a stable document view and explicit override before closing P5.5.
+- **Next commands:** Extend `server/documents/schema_test.go`, use `server/documents/schema.go` and the collection guard, and run the Docker target against `fastdb-go-test:p55-schema-final`.
+- **Last verified good checkpoint:** V097 schema dry runs on base `d5ed5b9`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p55-draft-2020-12-schema-dry-runs-v097) records commands and outcomes.
+- **Working-tree state:** V097 includes the compiler and dry-run API, module manifests and offline Go test integration. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

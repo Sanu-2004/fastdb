@@ -2170,6 +2170,36 @@ setarch x86_64 -R ctest --test-dir /tmp/p54-tsan -R fastdb_group_commit \
   --repeat until-fail:5 --output-on-failure
 ```
 
+## P5.5 Draft 2020-12 schema dry runs (V097)
+
+The test-first build from `d5ed5b9` failed on the missing schema API. A
+follow-up test reproduced non-JSON whitespace being accepted before a
+boolean schema. The final parser rejected it.
+
+All four schema tests passed, covering a local reference, exact integer
+comparison, format assertions, bounded diagnostics and external
+resource blocking. The HTTP test observed zero loopback requests, and
+the compiler rejected a reference to a valid local fixture. Twenty
+focused schema race runs passed. The Docker Go target passed all 59
+tests with formatting, vet, five race runs and cgo pointer checking.
+The test stage ran offline with verified module checksums. No native
+sources changed after the 35/35 V096 suites.
+
+```sh
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p54-complete \
+  sh -ec 'cd /repo; go test -count=1 -run Schema ./server/documents'
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p55-schema \
+  sh -ec 'cd /repo; go mod verify; go test -count=1 -run Schema -v ./server/documents; go test -race -count=20 -run Schema ./server/documents'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p55-schema-final .
+```
+
+The first module lookup in the slim test image lacked a trusted CA
+bundle. The official pinned Go image resolved the dependency over TLS.
+An offline tidy attempt needed the upstream validator's test-only
+module. Tidy with the official Go image resolved its checksums, and
+the project build and tests then ran in the offline test stage.
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

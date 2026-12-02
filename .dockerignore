@@ -2,6 +2,7 @@
 !Dockerfile
 !CMakeLists.txt
 !go.mod
+!go.sum
 !bindings/
 !bindings/go/
 !bindings/go/*.go

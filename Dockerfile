@@ -30,12 +30,19 @@ RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release \
 
 FROM ${GO_BASE} AS go-toolchain
 
+FROM go-toolchain AS go-deps
+ENV GOTOOLCHAIN=local GOMODCACHE=/go/pkg/mod
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+
 FROM build AS go-test
 COPY --from=go-toolchain /usr/local/go/ /usr/local/go/
-ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=1 \
+COPY --from=go-deps /go/pkg/mod/ /go/pkg/mod/
+ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=1 GOMODCACHE=/go/pkg/mod \
     CGO_CFLAGS=-I/stage/usr/local/include CGO_LDFLAGS=-L/stage/usr/local/lib \
     LD_LIBRARY_PATH=/stage/usr/local/lib
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY bindings/go/ bindings/go/
 COPY server/registry/ server/registry/
 COPY server/namespace/ server/namespace/

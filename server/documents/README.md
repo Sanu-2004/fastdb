@@ -32,3 +32,17 @@ checks the collection incarnation and document revision together.
 A stale or missing document returns `Conflict` without a mutation.
 `Insert` and `Replace` return the exact committed revision from the
 native batch, including under group durability.
+
+## Schema dry runs
+
+`CompileSchema` accepts a JSON Schema object or boolean up to 64 KiB.
+The default and supported root draft is 2020-12. Local references and
+embedded meta-schemas resolve without filesystem or network access.
+Known `format` rules are asserted. Content keywords remain annotations.
+The validator is pinned with module checksums. [Validator API](https://pkg.go.dev/github.com/santhosh-tekuri/jsonschema/v6@v6.0.3)
+
+`Schema.Validate` checks a supplied JSON object using the same strict
+parser and exact numeric tokens. A mismatch returns `Valid: false` and
+up to 32 instance and keyword pointers, with a truncation flag. A parse
+or resource error is returned separately. Stored schema versions, modes,
+write enforcement and compatibility checks are next in P5.5.
