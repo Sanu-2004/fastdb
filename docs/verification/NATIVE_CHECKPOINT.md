@@ -2307,3 +2307,38 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p56-install/include CGO_LDFLAGS=-L/tmp/p56-install/lib \
   LD_LIBRARY_PATH=/tmp/p56-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.6 typed and conditional updates (V100)
+
+Reverified pushed `6cb66d7` on Docker Linux x86-64 using Go 1.27.4.
+The unchanged checkpoint passed 68 Go tests and 35/35 native CTests.
+The four new tests initially failed to compile on the missing Update API
+and condition error. After implementation and correction of the shared
+write path, the focused tests passed.
+
+The final Docker Go target passed 72 tests, formatting, vet, five full
+race repetitions and cgo pointer checks. Thirty extra typed-update race
+repetitions passed. The Go suite passed with a fresh ASan/UBSan native
+library and leak detection. The native Release layer was unchanged.
+
+The new tests cover all six operators, escaped paths and nested arrays,
+exact addition, decimal overflow, invalid and overlapping edits, atomic
+rollback, strict and warn validation, stale revisions and WAL recovery.
+Twenty-four concurrent requests reserved exactly nine units. Each commit
+kept total stock constant and at least zero units available. The other
+fifteen requests failed their predicates. All sixteen concurrent fractional
+increments committed and summed exactly to two.
+
+```sh
+go test -count=1 -run TypedUpdate ./server/documents
+go test -race -count=30 -run TypedUpdate ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p56-operators .
+cmake -S . -B /tmp/p56-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p56-asan --parallel 6
+cmake --install /tmp/p56-asan --prefix /tmp/p56-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p56-install/include CGO_LDFLAGS=-L/tmp/p56-install/lib \
+  LD_LIBRARY_PATH=/tmp/p56-install/lib go test -asan -count=1 ./...
+```

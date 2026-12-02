@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-03\
-**Last verified base commit / branch:** `94969b8` / `main`. V099 verifies atomic JSON Patch.
+**Last verified base commit / branch:** `6cb66d7` / `main`. V100 verifies typed and conditional document updates.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.6 — typed update operators and document conditions.
+**Next task:** P5.7 — atomic document batches.
 
 ## 1. How to use this file
 
@@ -132,8 +132,8 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | DONE | V093–V094 verify native namespace isolation, atomic collection lifecycle, durable fresh IDs, restart-safe bounded cleanup, and scoped raw CRUD, CAS, batches and scans. |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | DONE | V095–V096 verify strict JSON, exact numbers, generated and supplied IDs, native revisions, replacement and deletion conflicts, and WAL recovery over prior LSM and checkpoint data. |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | DONE | V097–V098 verify Draft 2020-12 dry runs, durable policy history, strict rejection and warn results, stable compatibility reports, explicit override and native revision guards. |
-| P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | IN_PROGRESS | V099 verifies all six JSON Patch operations, pointer escaping, atomic rollback, revision and schema guards, bounded execution and WAL reopen. Typed operators and document conditions remain. |
-| P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | TODO | — |
+| P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | DONE | V099–V100 verify all JSON Patch and typed operators, nested edits, exact decimals, conditions, rollback, revision and schema guards, bounded execution and WAL reopen. |
+| P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | TODO | V100 verifies single-document conditional updates, stock reservations and increments. Multi-document batches are next. |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | TODO | — |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | TODO | — |
 | P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | TODO | — |
@@ -206,7 +206,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G08 | 1M-operation differential run with seed and reference model | NOT RUN | — |
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 covers a deterministic multilevel merge larger than the engine budget. P8.3 tracks release-scale concurrent stress, RSS and FD measurements. |
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
-| G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | NOT RUN | — |
+| G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | — |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge against the native shared library. REST and HTTP client verification remains open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
@@ -322,6 +322,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V097 | 2026-12-03 / P5.5 schema dry runs on `d5ed5b9` | Test-first compile, module verification, offline Docker Go target, vet, five full race repetitions, cgo checks and twenty focused schema race repetitions. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p55-draft-2020-12-schema-dry-runs-v097). | PASS | All 59 Go tests passed, including four schema tests. The unchanged native layer passed 35/35 in V096. |
 | V098 | 2026-12-03 / P5.5 persistent schemas on `339485a` | Test-first compile, dual-codec Docker Release, Clang Release, native ASan/UBSan/LSan and Go ASan, vet, five Go race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p55-persistent-schema-policies-v098). | PASS | 64 Go tests and 35/35 native tests passed. Coverage includes reopen, strict/warn enforcement, incompatible change/override and stale review/write conflicts. |
 | V099 | 2026-12-03 / P5.6 JSON Patch on `94969b8` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused patch race repetitions, cgo pointer checks and Go ASan with a native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p56-atomic-json-patch-v099). | PASS | 68 Go tests passed. The unchanged native layer passed 35/35 in V098. |
+| V100 | 2026-12-03 / P5.6 typed updates on `6cb66d7` | Test-first compile, Docker Go target, formatting, vet, five full Go race repetitions, thirty typed-update race repetitions, cgo checks and Go ASan against a fresh native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p56-typed-and-conditional-updates-v100). | PASS | Baseline 68 Go and 35/35 native passed. Final 72 Go tests passed. Twenty-four competing reservations yielded nine commits and fifteen predicate rejections. All sixteen exact increments committed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -769,14 +770,20 @@ These are deliberate boundaries, not completed features:
 - Added all six JSON Patch operations with strict JSON and JSON Pointer parsing, exact numeric equality and byte, operation and depth limits. Root edits preserve the selected ID. Changing patches commit through the schema- and revision-guarded replacement path. Test-only patches return the read revision without rewriting the document.
 - V099 passed the full Go suite with race, sanitizer and cgo checks. Tests verify nested and array edits, rollback on invalid or failed operations, strict/warn behavior, conflicts under contention and reopen after a patch. P5.6 is IN_PROGRESS.
 
+### Session 053 — 2026-12-03 — Complete typed and conditional updates
+
+- Reverified pushed `6cb66d7` in Docker. Added four typed-update tests before implementation. The test-first build failed on the missing Update API and condition error. The first implementation build found a misplaced key lookup in the shared write path. The corrected build passed.
+- Added all six operators with decoded JSON Pointer paths, nonoverlapping targets, exact decimal addition and bounded predicates. A request with an explicit revision performs one guarded attempt. Revision zero opts into at most 32 attempts against the current document ID in the same collection incarnation. Each retry reads and evaluates the latest document. Predicate failure and uncertain commit outcomes stop immediately.
+- V100 verifies strict rejection, warn-mode diagnostics, rollback, stale revisions across document recreation, exact increments and contention on stock. The stock test recovered the reservation totals over a prior checkpoint. P5.6 and G11 passed.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
-- **Next task ID:** P5.6.
-- **Next action:** Add tests for `$set`, `$unset`, `$inc`, `$push`, `$pull` and `$addToSet` before implementing operators. Define missing paths, null, array behavior, exact decimal addition and overflow, overlapping edits and evaluation order. Test a document condition on stock under concurrent reservation and commit through the existing revision and policy guards. Keep P5.6 open until the operator and condition tests pass.
-- **Next commands:** Add `server/documents/operators_test.go`. Run `go test -count=1 ./server/documents` from a read-only checkout mount in `fastdb-go-test:p56-patch`. Review `patch.go`, `json_pointer.go` and `store.go` for reusable mutation and commit paths.
-- **Last verified good checkpoint:** V099 atomic JSON Patch on base `94969b8`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p56-atomic-json-patch-v099) records commands and outcomes.
-- **Working-tree state:** V099 contains the Go Patch API, pointer and patch parsing, regression tests and API documentation. Confirm with `git status --short --branch`.
+- **Next task ID:** P5.7.
+- **Next action:** Add tests for one collection-scoped native batch containing insert, replacement and delete, with explicit document absence or revision checks, schema validation, full rollback on conflict and durable reopen.
+- **Next commands:** Add `server/documents/write_batch_test.go`. Run `go test -count=1 ./server/documents` in the pinned `fastdb-go-test:p56-operators` image. Reuse the C batch bridge, the collection guard and the policy revision checks.
+- **Last verified good checkpoint:** V100 typed updates on base `6cb66d7`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p56-typed-and-conditional-updates-v100) records commands and outcomes.
+- **Working-tree state:** V100 covers typed operators, condition evaluation, exact decimal addition, concurrency tests and API documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

@@ -126,6 +126,30 @@ func validateNumber(number json.Number) error {
 	return nil
 }
 
+func withinDocumentDepth(value any, depth int) bool {
+	switch value := value.(type) {
+	case map[string]any:
+		if depth > maxDepth {
+			return false
+		}
+		for _, child := range value {
+			if !withinDocumentDepth(child, depth+1) {
+				return false
+			}
+		}
+	case []any:
+		if depth > maxDepth {
+			return false
+		}
+		for _, child := range value {
+			if !withinDocumentDepth(child, depth+1) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // encoding/json replaces unpaired UTF-16 surrogates, which would otherwise
 // change member names, IDs or string values when the document is stored.
 func validSurrogates(input []byte) bool {

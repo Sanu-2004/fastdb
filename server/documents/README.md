@@ -100,3 +100,53 @@ Requests are capped at 128 operations and the document byte limit.
 Every intermediate document must fit the byte and depth limits. The
 active schema validates the final document and can reject it or return
 warnings. A successful patch rewrites the serialized document once.
+
+## Typed and conditional updates
+
+`Store.Update` accepts a JSON object with `update` and an optional
+`condition`. Both use JSON Pointer string paths.
+
+```json
+{
+  "condition": {"/available_stock": {"$gte": 1}},
+  "update": {"$inc": {"/available_stock": -1, "/reserved_stock": 1}}
+}
+```
+
+All conditions must match the same pre-update document. `$eq`, `$ne` and
+`$in` use the same exact equality as JSON Patch. Order comparisons
+`$lt`, `$lte`, `$gt` and `$gte` compare numbers by decimal value and
+strings by UTF-8 byte order. Order comparisons across types fail.
+`$exists` takes a boolean and distinguishes a missing path from a
+present null. Missing paths fail the other predicates. A false
+condition returns `ErrConditionFailed`, which wraps `Conflict`.
+
+| Operator | Behavior |
+|---|---|
+| `$set` | Assigns a value, including null. It creates a missing object member or replaces an existing array element. |
+| `$unset` | Takes `true`. It removes an object member if present or sets an existing array element to null, preserving its index. |
+| `$inc` | Adds a JSON number exactly. A missing object member starts with the increment. A present nonnumber, including null, is rejected. Results outside the supported decimal encoding return `LimitExceeded`. |
+| `$push` | Appends one value, including an array as a single element. It creates an array for a missing object member. |
+| `$pull` | Removes every exactly equal element, preserving the order of survivors. A missing object member is a no-op. |
+| `$addToSet` | Appends one value when no element is exactly equal. It creates an array for a missing object member. |
+
+`$push`, `$pull` and `$addToSet` require an array when the target
+exists. Parent containers and referenced array indices must exist.
+Use `$push` to grow an array. Edits to the root, `_id` or `_rev`
+are rejected. Each target is distinct and cannot be an ancestor of
+another target. Edits run in the lexical order of decoded path
+segments. The request and resulting document obey the byte and depth
+limits. A request can contain up to 128 edits and predicate terms
+combined. Each `$in` list holds at most 128 values.
+
+A nonzero expected revision permits one guarded commit attempt. Zero
+opts into up to 32 attempts against the current document with that ID
+in the same collection incarnation. If an ID is deleted and recreated
+between attempts, this mode can target the new document. Supply a
+nonzero revision when editing a particular version. A commit conflict
+causes a retry with a fresh document and policy and a fresh evaluation
+of the condition. A false condition, a validation error or an uncertain
+commit outcome returns immediately. The final native batch checks the
+document, collection and schema revisions together. An acknowledged
+request writes the full updated document and advances its revision,
+including when the operators leave the JSON unchanged.

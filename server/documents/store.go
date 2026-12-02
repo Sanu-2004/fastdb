@@ -150,12 +150,9 @@ func (s *Store) parseInput(input []byte) (map[string]any, error) {
 }
 
 func (s *Store) writeDocument(collection, id string, expectedRevision uint64, object map[string]any) (Document, error) {
-	encoded, err := json.Marshal(object)
+	encoded, err := s.encodeDocument(object)
 	if err != nil {
 		return Document{}, err
-	}
-	if uint(len(encoded)) > s.docBytes {
-		return Document{}, fastdb.LimitExceeded
 	}
 	entry, err := s.catalog.Get(collection)
 	if err != nil {
@@ -165,6 +162,21 @@ func (s *Store) writeDocument(collection, id string, expectedRevision uint64, ob
 	if err != nil {
 		return Document{}, err
 	}
+	return s.writeDocumentAt(entry, key, id, expectedRevision, encoded, object)
+}
+
+func (s *Store) encodeDocument(object map[string]any) ([]byte, error) {
+	encoded, err := json.Marshal(object)
+	if err != nil {
+		return nil, err
+	}
+	if uint(len(encoded)) > s.docBytes {
+		return nil, fastdb.LimitExceeded
+	}
+	return encoded, nil
+}
+
+func (s *Store) writeDocumentAt(entry collections.Entry, key []byte, id string, expectedRevision uint64, encoded []byte, object map[string]any) (Document, error) {
 	policy, err := s.loadPolicy(entry)
 	if err != nil {
 		return Document{}, err
@@ -223,24 +235,26 @@ func (s *Store) Get(collection, id string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	return s.readDocument(entry, key, id)
+	doc, _, err := s.readDocumentObject(entry, key, id)
+	return doc, err
 }
 
-func (s *Store) readDocument(entry collections.Entry, key []byte, id string) (Document, error) {
+func (s *Store) readDocumentObject(entry collections.Entry, key []byte, id string) (Document, map[string]any, error) {
 	value, revision, err := s.db.Get(key)
 	if err != nil {
-		return Document{}, err
+		return Document{}, nil, err
 	}
-	if _, err := s.storedObject(value, id); err != nil {
-		return Document{}, err
+	object, err := s.storedObject(value, id)
+	if err != nil {
+		return Document{}, nil, err
 	}
 	if revision == 0 {
-		return Document{}, fastdb.Corruption
+		return Document{}, nil, fastdb.Corruption
 	}
 	if err := s.checkCollection(entry); err != nil {
-		return Document{}, err
+		return Document{}, nil, err
 	}
-	return Document{ID: id, Revision: revision, JSON: value}, nil
+	return Document{ID: id, Revision: revision, JSON: value}, object, nil
 }
 
 func (s *Store) storedObject(value []byte, id string) (map[string]any, error) {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math/big"
 	"slices"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
@@ -213,9 +212,8 @@ func patchEqual(a, b any) bool {
 		if !ok {
 			return false
 		}
-		left, leftOK := new(big.Rat).SetString(string(a))
-		right, rightOK := new(big.Rat).SetString(string(b))
-		return leftOK && rightOK && left.Cmp(right) == 0
+		order, comparable := compareNumbers(a, b)
+		return comparable && order == 0
 	case map[string]any:
 		b, ok := b.(map[string]any)
 		return ok && maps.EqualFunc(a, b, patchEqual)
