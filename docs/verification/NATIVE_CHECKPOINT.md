@@ -2118,6 +2118,23 @@ export CGO_LDFLAGS=-L/tmp/p53-install/lib LD_LIBRARY_PATH=/tmp/p53-install/lib
 go test -asan -count=1 ./...
 ```
 
+## P5.4 initial JSON document storage (V095)
+
+The test-first build from `c79ca74` failed on the missing document API.
+The final Go target passed 51 tests, including four new document tests,
+with vet, formatting, five race runs and the cgo pointer check.
+The tests verify exact integers above the floating-point precision
+range, validation and key ownership, automatic IDs, competing insert,
+collection recreation and persistent LSM reopen. The build reused the
+unchanged native layer verified in V094.
+
+```sh
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p53-complete \
+  sh -ec 'cd /repo; go test -count=1 ./server/documents'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p54-documents .
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

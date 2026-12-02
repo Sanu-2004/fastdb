@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-03\
-**Last verified base commit / branch:** `8235ca0` / `main`. V094 verifies collection lifecycle and scoped raw operations.
+**Last verified base commit / branch:** `c79ca74` / `main`. V095 verifies initial JSON document storage.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.4 — JSON document validation and storage.
+**Next task:** P5.4 — revision-guarded document replacement and deletion.
 
 ## 1. How to use this file
 
@@ -130,7 +130,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.1 | Reusable cgo bridge, memory ownership, errors, handle lifecycle, real native tests. | DONE | V088–V089 verify CRUD, CAS, batches, native status mapping, and WAL replay. V090 verifies TTL and reopen, full native configuration, stats, snapshot and scan ownership, and concurrent close against the installed shared library. |
 | P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | DONE | V091–V092 verify durable configuration and grants, independent native handles, descriptor-confined paths, leases, explicit deletion, and restart across creation and deletion boundaries. Memory registrations reopen empty. |
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | DONE | V093–V094 verify native namespace isolation, atomic collection lifecycle, durable fresh IDs, restart-safe bounded cleanup, and scoped raw CRUD, CAS, batches and scans. |
-| P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | TODO | — |
+| P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | IN_PROGRESS | V095 verifies insert/read, strict JSON, generated and supplied IDs, exact numbers, collision handling and reopen. Revision-guarded replacement and deletion remain. |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | TODO | — |
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | TODO | — |
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | TODO | — |
@@ -317,6 +317,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V092 | 2026-12-03 / P5.2 lifecycle on `4a33eaf` | Pinned Docker test target, test-first compile and focused regression, Go vet, five full Go race repetitions, cgo pointer checks, ten registry race repetitions as UID 10001, and native Release CTest. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p52-native-registry-lifecycle-v092). | PASS | Baseline 29 Go and 35 native tests. Final 21 bridge, 17 registry and 35 native tests passed. Boundary fixtures and an injected catalog directory-sync failure recovered across reopen. |
 | V093 | 2026-12-03 / P5.3 namespace codec on `bdd7a70` | Test-first build and pinned Docker Go target with the dual-codec native library, Go vet, five full race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p53-managed-namespace-codec-v093). | PASS | All 41 Go tests passed, including three namespace tests. The native build layer was unchanged from V092, which passed 35/35. |
 | V094 | 2026-12-03 / P5.3 completion on `8235ca0` | Docker Go target and test-first build, Clang Release, GCC ASan/UBSan with leak detection, Go ASan, vet, five full race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p53-collection-lifecycle-and-raw-operations-v094). | PASS | Baseline 41 Go and 35 native. Final 47 Go tests passed with Release and ASan. Each of the three native profiles passed 35/35. |
+| V095 | 2026-12-03 / P5.4 document insert/read on `c79ca74` | Test-first compile and pinned Docker Go target, formatting, vet, five full race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p54-initial-json-document-storage-v095). | PASS | All 51 Go tests passed. Four document tests verify parsing and size limits, stable IDs and revisions after LSM reopen, exact numbers and competing insertion. The unchanged native layer passed 35/35 in V094. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -734,14 +735,20 @@ These are deliberate boundaries, not completed features:
 - Added the native-backed catalog, monotonic incarnation IDs, conditional retirement, a bounded cleanup worker and scoped raw operations. Cleanup uses a native key-only maintenance scan so value size and expired PUTs do not hide records from retirement. The caller retains the handle lease while the worker runs.
 - V094 passed native GCC Release, Clang Release and sanitizer suites, and 47 Go tests with race, vet, cgo pointer and sanitizer checks. P5.3 is DONE. Request authorization remains in P6.
 
+### Session 048 — 2026-12-03 — Start JSON document storage
+
+- Started from pushed `c79ca74`. Added integration tests before the document package. The test-first build failed on the missing store type and open function.
+- Added JSON object validation and native insert/read in the collection document scope. The parser detects duplicate decoded names, rejects malformed UTF-8 and unpaired surrogates, and bounds serialized bytes, nesting and numeric tokens. `json.Number` preserves exact numeric lexemes. Inserts check both collection incarnation and document absence in one native batch.
+- V095 passed 51 Go tests in Docker with vet, race and cgo checks. P5.4 is IN_PROGRESS. The store currently exposes insert and read. [Document contract](server/documents/README.md).
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.4.
-- **Next action:** Add JSON object validation and insert/read tests before implementing the document store. Cover duplicate fields, nested depth, numeric precision, generated and supplied IDs, revision visibility and reopen.
-- **Next commands:** Use the catalog guard in `server/collections/catalog.go` and the document scope in `server/namespace/namespace.go`. Run the document tests against the installed library in `fastdb-go-test:p53-complete`.
-- **Last verified good checkpoint:** V094 P5.3 completion on base `8235ca0`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p53-collection-lifecycle-and-raw-operations-v094) records commands and outcomes.
-- **Working-tree state:** V094 includes collection and raw packages, the native key-only scan, tests, documentation and Docker integration. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for document replacement and deletion with expected revisions, immutable IDs, concurrent conflicts and persisted deletion across reopen. Reuse strict parsing and add collection and document revision checks to the same native batch.
+- **Next commands:** Extend `server/documents/store_test.go` and `server/documents/store.go`. Run the focused Go tests against `fastdb-go-test:p54-documents`, then build the Docker Go test target.
+- **Last verified good checkpoint:** V095 initial document storage on base `c79ca74`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p54-initial-json-document-storage-v095) records commands and outcomes.
+- **Working-tree state:** V095 includes the Go document store, parser, tests, documentation and Docker integration. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

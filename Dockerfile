@@ -41,6 +41,7 @@ COPY server/registry/ server/registry/
 COPY server/namespace/ server/namespace/
 COPY server/collections/ server/collections/
 COPY server/kv/ server/kv/
+COPY server/documents/ server/documents/
 RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/*/*.go)" \
     && go vet ./... \
     && go test -count=1 -v ./... \
