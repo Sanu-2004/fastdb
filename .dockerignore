@@ -8,6 +8,8 @@
 !server/
 !server/registry/
 !server/registry/*.go
+!server/namespace/
+!server/namespace/*.go
 !cmake/
 !cmake/*.cmake.in
 !configs/

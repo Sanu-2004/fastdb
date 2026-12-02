@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-03\
-**Last verified base commit / branch:** `4a33eaf` / `main`. V092 verifies the native registry lifecycle.
+**Last verified base commit / branch:** `bdd7a70` / `main`. V093 verifies the managed namespace codec.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.3 — versioned namespaces and collection metadata.
+**Next task:** P5.3 — collection catalog, atomic lifecycle and scoped raw operations.
 
 ## 1. How to use this file
 
@@ -129,7 +129,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 |---|---|---|---|
 | P5.1 | Reusable cgo bridge, memory ownership, errors, handle lifecycle, real native tests. | DONE | V088–V089 verify CRUD, CAS, batches, native status mapping, and WAL replay. V090 verifies TTL and reopen, full native configuration, stats, snapshot and scan ownership, and concurrent close against the installed shared library. |
 | P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | DONE | V091–V092 verify durable configuration and grants, independent native handles, descriptor-confined paths, leases, explicit deletion, and restart across creation and deletion boundaries. Memory registrations reopen empty. |
-| P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | TODO | — |
+| P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | IN_PROGRESS | V093 verifies disjoint binary namespaces, limit checking and native scan isolation after reopen. Collection metadata and lifecycle, bounded cleanup and scoped raw operations remain. |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | TODO | — |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | TODO | — |
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | TODO | — |
@@ -315,6 +315,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V090 | 2026-12-01 / P5.1 bridge completion on `97d3073` | Docker Linux x86-64, Go 1.27.4, test-first Go build, GCC Debug/Release, Clang Release, ASan/UBSan with leak detection, Go vet, race and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-go-ttl-configuration-stats-and-read-views-v090). | PASS | Baseline 13 Go and 35/35 native. All four native profiles passed 35/35. Final 21 Go tests passed in the Docker Release and sanitizer builds. Release also passed five race repetitions and cgo pointer checks. |
 | V091 | 2026-12-01 / P5.2 registration catalog on `96bb420` | Docker Linux x86-64 and Go 1.27.4, test-first Go build, pinned Docker Go target, five full race runs, cgo pointer checks, 25 focused registry race runs and native Release CTest. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p52-durable-registration-catalog-v091). | PASS | 21 bridge, eight registry and 35 native tests passed. All 25 registry race repetitions passed. Tests verify durable metadata, interrupted-stage recovery, strict bounds, root lock and descriptor-relative publication. |
 | V092 | 2026-12-03 / P5.2 lifecycle on `4a33eaf` | Pinned Docker test target, test-first compile and focused regression, Go vet, five full Go race repetitions, cgo pointer checks, ten registry race repetitions as UID 10001, and native Release CTest. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p52-native-registry-lifecycle-v092). | PASS | Baseline 29 Go and 35 native tests. Final 21 bridge, 17 registry and 35 native tests passed. Boundary fixtures and an injected catalog directory-sync failure recovered across reopen. |
+| V093 | 2026-12-03 / P5.3 namespace codec on `bdd7a70` | Test-first build and pinned Docker Go target with the dual-codec native library, Go vet, five full race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p53-managed-namespace-codec-v093). | PASS | All 41 Go tests passed, including three namespace tests. The native build layer was unchanged from V092, which passed 35/35. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -352,6 +353,7 @@ For stress/fuzz/benchmarks, log seed, operation counts, workload, duration, data
 | D013 | Capture and pin only the snapshot's SSTables and use one table reader per scan step | Accepted in [ADR 0008](docs/adr/0008-lsm-snapshots-and-bounded-pages.md). Supports bounded live and snapshot range/prefix pages. V068. |
 | D014 | Memory cache live capacity is separate from transient commit headroom | Accepted in [ADR 0009](docs/adr/0009-memory-eviction-admission.md). Optional metadata is charged only for enabled caches. Victims are removed after staging succeeds under the commit mutex. V070. |
 | D015 | Versioned registration catalog under an exclusively held private root | Accepted in [ADR 0013](docs/adr/0013-registry-catalog.md). Stable IDs and native settings publish through a file sync, rename and directory sync. V091. |
+| D016 | Versioned binary namespaces with fixed collection identities | Accepted in [ADR 0014](docs/adr/0014-managed-key-namespaces.md). Distinct tags isolate raw, document, schema, index and system keys. V093. |
 
 Add new ADR links (`docs/adr/NNNN-title.md`) for consequential changes. An agent may refine implementation details but may not silently reduce required guarantees.
 
@@ -719,14 +721,20 @@ These are deliberate boundaries, not completed features:
 - Added durable creation and deletion states with retry on restart, descriptor-confined native opens, exclusive deletion, stored per-database grants and bounded handle leases. Retained compatibility with earlier state-less registration records. Persistent reopen rejects a missing manifest. Memory data stays in the native process.
 - V092 passed the Docker Go and native suites, including injected sync uncertainty and a retired path that contained a symlink. P5.2 is DONE. HTTP request authorization remains a P6 task.
 
+### Session 046 — 2026-12-03 — Start managed key namespaces
+
+- Started from pushed `bdd7a70`. Added wire-format, limit, scope and native reopen tests first. The initial build failed on the missing namespace API.
+- Added versioned binary headers with fixed collection ID fields and scope-checked decode. Prefixes preserve native scan ordering. The encoded key length includes the header and is checked before allocation. See ADR 0014.
+- V093 passed all Go packages with the namespace tests in the Docker target. Native LSM scans stayed in their intended scopes after flush and reopen, including a raw user key whose bytes matched a complete document key. P5.3 is IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.3.
-- **Next action:** Test binary isolation across raw, document, schema, index and system namespaces and across stable collection IDs. Then add the versioned encoder and verify scan isolation using a native database.
-- **Next commands:** Add Go tests in `server/namespace`, run them with the installed native library in `fastdb-go-test:p52-lifecycle`, and add the package to the Docker Go test target.
-- **Last verified good checkpoint:** V092 native registry lifecycle on base `4a33eaf`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p52-native-registry-lifecycle-v092) records commands and outcomes.
-- **Working-tree state:** V092 includes registry lifecycle, lease and recovery tests, and ADR 0013. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for an in-database collection catalog under the system namespace. Exercise concurrent same-name creation, atomic deletion metadata, fresh IDs on name reuse, and reopen before and after bounded cleanup. Route managed raw storage through the raw namespace and enforce its key budget at that boundary.
+- **Next commands:** Use the codec in `server/namespace/namespace.go`, the lease API in `server/registry/lifecycle.go`, and native conditional batches from `bindings/go`. Build and test with `docker build --target go-test -t fastdb-go-test:p53-namespace .`.
+- **Last verified good checkpoint:** V093 namespace codec on base `bdd7a70`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p53-managed-namespace-codec-v093) records commands and outcomes.
+- **Working-tree state:** V093 includes the codec and native scan tests, ADR 0014 and Go Docker test target integration. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

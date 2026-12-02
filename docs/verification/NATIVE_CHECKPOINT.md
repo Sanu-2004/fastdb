@@ -2037,7 +2037,7 @@ The final Docker Go target passed 21 bridge and 17 registry tests, five
 race repetitions, cgo pointer checks, formatting and vet. The registry
 passed ten additional race repetitions as UID 10001. Native Release
 CTest passed all 35 tests from the same image. Fixtures represent four
-creation and three retirement restart boundaries, with real Native
+creation and three retirement restart boundaries, with real native
 FastDB files. The catalog fault test injects an EIO after rename and
 reopens to finish the observed creating state.
 
@@ -2053,6 +2053,26 @@ docker run --rm --network none fastdb-go-test:p52-lifecycle \
   ctest --test-dir /build --output-on-failure
 docker run --rm --network none --user 10001:10001 -e GOCACHE=/tmp/go-cache \
   fastdb-go-test:p52-lifecycle sh -ec 'id -u; go test -race -count=10 ./server/registry'
+```
+
+## P5.3 managed namespace codec (V093)
+
+The test-first build from `bdd7a70` failed on the missing namespace API.
+The final Docker target passed all 41 Go tests with vet, formatting, five
+race repetitions and the cgo pointer check. The unchanged native build
+layer was reused from V092.
+
+The three new tests checked exact packed headers, byte preservation and
+ownership, key length limits and malformed or foreign scope rejection.
+After an LSM flush and reopen, identical binary suffixes stayed isolated
+across five namespaces and two collection IDs. A managed raw scan with
+an empty logical prefix returned only raw records.
+
+```sh
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p52-lifecycle \
+  sh -ec 'cd /repo; go test -count=1 ./server/namespace'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p53-namespace .
 ```
 
 ## P3.8 completion with retained catalog and merged scans (V068)
