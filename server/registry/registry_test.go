@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -64,13 +65,13 @@ func TestRegistryPersistsIndependentConfigs(t *testing.T) {
 	r = openRegistry(t, root)
 	list, err := r.List()
 	check(t, err)
-	if len(list) != 2 || list[0] != cache || list[1] != lsm {
+	if len(list) != 2 || !reflect.DeepEqual(list[0], cache) || !reflect.DeepEqual(list[1], lsm) {
 		t.Fatalf("reopened registrations: %+v", list)
 	}
 	list[0].Config.Limits.MaxBatchOperations = 99
 	entry, err := r.Lookup("cache")
 	check(t, err)
-	if entry != cache {
+	if !reflect.DeepEqual(entry, cache) {
 		t.Fatalf("lookup = %+v, want %+v", entry, cache)
 	}
 	files, err := os.ReadDir(root)
@@ -161,7 +162,7 @@ func TestRegistryInterruptedPublication(t *testing.T) {
 	r = openRegistry(t, root)
 	got, err := r.Lookup("kept")
 	check(t, err)
-	if got != entry {
+	if !reflect.DeepEqual(got, entry) {
 		t.Fatalf("after interrupted publication, got %+v, want %+v", got, entry)
 	}
 	_, err = os.Stat(temp)
@@ -240,7 +241,7 @@ func TestRegistryWritesToHeldRoot(t *testing.T) {
 	r = openRegistry(t, moved)
 	got, err := r.Lookup("kept")
 	check(t, err)
-	if got != entry {
+	if !reflect.DeepEqual(got, entry) {
 		t.Fatalf("lookup in held root = %+v, want %+v", got, entry)
 	}
 }

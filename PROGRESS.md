@@ -4,10 +4,10 @@
 **Repository:** https://github.com/Sanu-2004/fastdb  
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
-**Last updated:** 2026-12-01\
-**Last verified base commit / branch:** `96bb420` / `main`. V091 verifies durable database registrations.
+**Last updated:** 2026-12-03\
+**Last verified base commit / branch:** `4a33eaf` / `main`. V092 verifies the native registry lifecycle.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.2 — crash-recoverable native database creation and handle leases.
+**Next task:** P5.3 — versioned namespaces and collection metadata.
 
 ## 1. How to use this file
 
@@ -128,7 +128,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
 | P5.1 | Reusable cgo bridge, memory ownership, errors, handle lifecycle, real native tests. | DONE | V088–V089 verify CRUD, CAS, batches, native status mapping, and WAL replay. V090 verifies TTL and reopen, full native configuration, stats, snapshot and scan ownership, and concurrent close against the installed shared library. |
-| P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | IN_PROGRESS | V091 verifies durable names, stable IDs, independent configuration, bounded catalog recovery and descriptor-rooted catalog I/O. Native directory materialization, handle leases, lifecycle recovery and confirmed deletion remain. |
+| P5.2 | Multi-DB registry and crash-recoverable lifecycle; independent modes/limits; path confinement. | DONE | V091–V092 verify durable configuration and grants, independent native handles, descriptor-confined paths, leases, explicit deletion, and restart across creation and deletion boundaries. Memory registrations reopen empty. |
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | TODO | — |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | TODO | — |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | TODO | — |
@@ -209,7 +209,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | NOT RUN | — |
 | G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | — |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge against the native shared library. REST and HTTP client verification remains open. |
-| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091 verifies registration limits and catalog path confinement. Authentication, authorization and native database directory handling remain open. |
+| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
@@ -314,6 +314,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V089 | 2026-12-01 / P5.1 conditional writes based on `ed52b2d` | Docker Linux x86-64, Go 1.27.4. Baseline and test-first build, GCC Debug and Docker Release with both codecs, native CTest, Go vet, race and cgo pointer checks, and Go ASan with an ASan/UBSan native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-go-cas-and-conditional-batches-v089). | PASS | Baseline 5 Go tests and 35/35 native tests. Final 13 Go tests passed across Debug and Release profiles, including five race suite runs each. Three focused tests passed 25 race repetitions each. Go ASan with leak detection passed. Fresh native Debug CTest passed 35/35. |
 | V090 | 2026-12-01 / P5.1 bridge completion on `97d3073` | Docker Linux x86-64, Go 1.27.4, test-first Go build, GCC Debug/Release, Clang Release, ASan/UBSan with leak detection, Go vet, race and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p51-go-ttl-configuration-stats-and-read-views-v090). | PASS | Baseline 13 Go and 35/35 native. All four native profiles passed 35/35. Final 21 Go tests passed in the Docker Release and sanitizer builds. Release also passed five race repetitions and cgo pointer checks. |
 | V091 | 2026-12-01 / P5.2 registration catalog on `96bb420` | Docker Linux x86-64 and Go 1.27.4, test-first Go build, pinned Docker Go target, five full race runs, cgo pointer checks, 25 focused registry race runs and native Release CTest. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p52-durable-registration-catalog-v091). | PASS | 21 bridge, eight registry and 35 native tests passed. All 25 registry race repetitions passed. Tests verify durable metadata, interrupted-stage recovery, strict bounds, root lock and descriptor-relative publication. |
+| V092 | 2026-12-03 / P5.2 lifecycle on `4a33eaf` | Pinned Docker test target, test-first compile and focused regression, Go vet, five full Go race repetitions, cgo pointer checks, ten registry race repetitions as UID 10001, and native Release CTest. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p52-native-registry-lifecycle-v092). | PASS | Baseline 29 Go and 35 native tests. Final 21 bridge, 17 registry and 35 native tests passed. Boundary fixtures and an injected catalog directory-sync failure recovered across reopen. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -712,14 +713,20 @@ These are deliberate boundaries, not completed features:
 - Added a bounded, versioned catalog under `server/registry`. Registrations persist stable random IDs and independent, native-validated configurations. Catalog I/O uses a held private directory descriptor and an exclusive lock. Catalog publication syncs the staging file and directory. Restart removes interrupted staging after reading the authoritative catalog. See ADR 0013.
 - V091 passed eight registry tests and 25 repetitions under the Go race detector. The Docker test target verifies both Go packages with vet, race and cgo pointer checks. P5.2 is IN_PROGRESS.
 
+### Session 045 — 2026-12-03 — Complete the native database lifecycle
+
+- Reverified `4a33eaf` after Docker Desktop started. Added lifecycle tests before implementation. The unchanged registry build failed on the missing methods. A focused regression also reproduced the incorrect corruption error when deleting a creation that had yet to allocate its directory.
+- Added durable creation and deletion states with retry on restart, descriptor-confined native opens, exclusive deletion, stored per-database grants and bounded handle leases. Retained compatibility with earlier state-less registration records. Persistent reopen rejects a missing manifest. Memory data stays in the native process.
+- V092 passed the Docker Go and native suites, including injected sync uncertainty and a retired path that contained a symlink. P5.2 is DONE. HTTP request authorization remains a P6 task.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
-- **Next task ID:** P5.2.
-- **Next action:** Write tests for restart at each creation boundary, then add a durable creation state and materialize native directories from the stored IDs under the held root. Add independent live handles and leases before implementing close and confirmed deletion. Verify memory registrations reopen empty. Inject a directory-sync failure after catalog rename to verify the uncertain outcome path.
-- **Next commands:** Start in `server/registry/registry_test.go`. Use `go test -race -count=25 ./server/registry` with the installed shared library from the [Go guide](bindings/go/README.md), then build `docker build --target go-test -t fastdb-go-test:p52-registry .`.
-- **Last verified good checkpoint:** V091 durable registrations on base `96bb420`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p52-durable-registration-catalog-v091) records commands and outcomes.
-- **Working-tree state:** V091 includes the registry and tests, ADR 0013 and the updated Go test container. Confirm with `git status --short --branch`.
+- **Next task ID:** P5.3.
+- **Next action:** Test binary isolation across raw, document, schema, index and system namespaces and across stable collection IDs. Then add the versioned encoder and verify scan isolation using a native database.
+- **Next commands:** Add Go tests in `server/namespace`, run them with the installed native library in `fastdb-go-test:p52-lifecycle`, and add the package to the Docker Go test target.
+- **Last verified good checkpoint:** V092 native registry lifecycle on base `4a33eaf`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p52-native-registry-lifecycle-v092) records commands and outcomes.
+- **Working-tree state:** V092 includes registry lifecycle, lease and recovery tests, and ADR 0013. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

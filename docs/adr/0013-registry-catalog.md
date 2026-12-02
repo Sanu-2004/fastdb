@@ -29,6 +29,35 @@ reopened to select the authoritative state. This protocol assumes a local
 filesystem with durable file and directory sync and atomic same-directory
 rename. The root's ancestors are trusted operator configuration.
 
-This checkpoint persists registration metadata for all three modes.
-Database directories, native handle leases, lifecycle recovery,
-permissions and confirmed deletion are follow-up work in P5.2.
+## Lifecycle and handles
+
+Version 1 entries without a state are metadata-only registrations.
+`Create` and the first native open of a registration publish `creating`
+before allocating a directory. The persistent directory name is derived
+from the validated ID. The registry opens it relative to the locked root
+with no symlink following and passes a path relative to the verified
+descriptor to FastDB. It syncs the root after creating the directory.
+Native initialization publishes the initial manifest before the registry
+publishes `ready`. Startup resumes any `creating` entry. An ordinary
+persistent reopen requires an existing directory and manifest.
+
+Databases open independently with their saved settings. Memory mode
+persists the registration and starts empty on native reopen. A lease
+pins a ready handle through request work. Database close and registry
+shutdown refuse active leases. Native close preserves a handle if it
+returns `Busy`. Up to 32 named read, write or admin grants are stored per
+database. The service layer will enforce those grants at request entry.
+
+Deletion requires the current stable ID as explicit confirmation.
+It closes the managed handle and takes the native directory lock before
+publishing `deleting`. The registry renames the directory to a private
+retired name and syncs the root before removing files. File removal is
+descriptor-relative, uses bounded directory reads and unlinks symlinks
+as entries. Unexpected nested directories stop deletion and leave its
+durable state available for diagnosis. A final root sync precedes removal
+of the catalog entry. Startup resumes `deleting` entries and never
+reuses the old ID as the identifier for a newly created registration.
+
+This design depends on Linux descriptor paths in `/proc` and a
+service-owned root. The registry serializes lifecycle changes within
+that root and uses FastDB's native lock to coordinate with other opens.

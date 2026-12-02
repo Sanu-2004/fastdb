@@ -2025,6 +2025,36 @@ docker run --rm --network none fastdb-go-test:p52-registry \
   ctest --test-dir /build --output-on-failure
 ```
 
+## P5.2 native registry lifecycle (V092)
+
+Baseline `4a33eaf` passed 21 bridge, eight registry and 35 native tests.
+The registry lifecycle tests compiled against the unchanged image first
+and failed on the missing create, open, lease and delete APIs. A focused
+regression then returned corruption when deleting a creation with no
+native directory. Both failures were resolved in the final run.
+
+The final Docker Go target passed 21 bridge and 17 registry tests, five
+race repetitions, cgo pointer checks, formatting and vet. The registry
+passed ten additional race repetitions as UID 10001. Native Release
+CTest passed all 35 tests from the same image. Fixtures represent four
+creation and three retirement restart boundaries, with real Native
+FastDB files. The catalog fault test injects an EIO after rename and
+reopens to finish the observed creating state.
+
+```sh
+docker run --rm --network none fastdb-go-test:p52-registry \
+  sh -ec 'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+docker run --rm --network none \
+  -v D:/codex/fastdb/server/registry/lifecycle_test.go:/src/server/registry/lifecycle_test.go:ro \
+  fastdb-go-test:p52-registry go test -count=1 ./server/registry
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p52-lifecycle .
+docker run --rm --network none fastdb-go-test:p52-lifecycle \
+  ctest --test-dir /build --output-on-failure
+docker run --rm --network none --user 10001:10001 -e GOCACHE=/tmp/go-cache \
+  fastdb-go-test:p52-lifecycle sh -ec 'id -u; go test -race -count=10 ./server/registry'
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

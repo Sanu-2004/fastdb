@@ -90,8 +90,8 @@ func readEntries(data json.RawMessage) (map[string]Entry, error) {
 		_, duplicateName := names[entry.Name]
 		_, duplicateID := ids[entry.ID]
 		if !databaseName.MatchString(entry.Name) || !databaseID.MatchString(entry.ID) ||
-			duplicateName || duplicateID {
-			return nil, fmt.Errorf("%w: invalid or duplicate registry name or ID", fastdb.Corruption)
+			duplicateName || duplicateID || !validState(entry.State) || !validPermissions(entry.Permissions) {
+			return nil, fmt.Errorf("%w: invalid registry entry or duplicate name or ID", fastdb.Corruption)
 		}
 		options := fastdb.Options{Mode: entry.Config.Mode, Config: &entry.Config}
 		config, err := resolveConfig(options)
@@ -110,7 +110,7 @@ func readEntries(data json.RawMessage) (map[string]Entry, error) {
 	return names, nil
 }
 
-func writeCatalog(root *os.File, entries []Entry) error {
+func writeCatalog(root *os.File, entries []Entry, syncRoot func() error) error {
 	data, err := json.Marshal(catalog{Version: catalogVersion, Entries: entries})
 	if err != nil {
 		return fmt.Errorf("encode registry catalog: %w", err)
@@ -130,7 +130,7 @@ func writeCatalog(root *os.File, entries []Entry) error {
 	if err := syscall.Renameat(rootFD, tempName, rootFD, catalogName); err != nil {
 		return errors.Join(fmt.Errorf("publish registry catalog: %w", err), syscall.Unlinkat(rootFD, tempName))
 	}
-	if err := root.Sync(); err != nil {
+	if err := syncRoot(); err != nil {
 		return fmt.Errorf("%w: sync published registry catalog: %w", fastdb.CommitUncertain, err)
 	}
 	return nil

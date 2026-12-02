@@ -29,18 +29,22 @@ var (
 
 // Entry is a durable registration. Config contains settings without a path.
 type Entry struct {
-	ID     string        `json:"id"`
-	Name   string        `json:"name"`
-	Config fastdb.Config `json:"config"`
+	ID          string                `json:"id"`
+	Name        string                `json:"name"`
+	Config      fastdb.Config         `json:"config"`
+	State       State                 `json:"state,omitempty"`
+	Permissions map[string]Permission `json:"permissions,omitempty"`
 }
 
 // Registry exclusively owns an existing private data root. It is safe for
 // concurrent use and must not be copied after first use.
 type Registry struct {
-	mu       sync.Mutex
-	root     *os.File
-	entries  map[string]Entry
-	poisoned bool
+	mu          sync.Mutex
+	root        *os.File
+	entries     map[string]Entry
+	live        map[string]*liveDatabase
+	poisoned    bool
+	syncCatalog func() error
 }
 
 // Open takes an exclusive lock on a private directory owned by this user,
@@ -58,7 +62,11 @@ func Open(path string) (*Registry, error) {
 	if err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
-	return &Registry{root: root, entries: entries}, nil
+	r := &Registry{root: root, entries: entries, live: make(map[string]*liveDatabase), syncCatalog: root.Sync}
+	if err := r.recoverLifecycle(); err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return r, nil
 }
 
 func openCatalog(root *os.File, fd int) (map[string]Entry, error) {
@@ -95,6 +103,10 @@ func openCatalog(root *os.File, fd int) (map[string]Entry, error) {
 func (r *Registry) Register(name string, options fastdb.Options) (Entry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.register(name, options, Registered)
+}
+
+func (r *Registry) register(name string, options fastdb.Options, state State) (Entry, error) {
 	if err := r.usable(); err != nil {
 		return Entry{}, err
 	}
@@ -115,23 +127,34 @@ func (r *Registry) Register(name string, options fastdb.Options) (Entry, error) 
 	if _, err := rand.Read(random[:]); err != nil {
 		return Entry{}, fmt.Errorf("generate database ID: %w", err)
 	}
-	entry := Entry{ID: hex.EncodeToString(random[:]), Name: name, Config: config}
+	entry := Entry{ID: hex.EncodeToString(random[:]), Name: name, Config: config, State: state}
 	for _, existing := range r.entries {
 		if existing.ID == entry.ID {
 			return Entry{}, fastdb.Conflict
 		}
 	}
 
+	if err := r.replace(entry); err != nil {
+		return Entry{}, err
+	}
+	return entry, nil
+}
+
+func (r *Registry) replace(entry Entry) error {
 	next := maps.Clone(r.entries)
-	next[name] = entry
-	if err := writeCatalog(r.root, orderedEntries(next)); err != nil {
+	next[entry.Name] = entry
+	return r.publish(next)
+}
+
+func (r *Registry) publish(next map[string]Entry) error {
+	if err := writeCatalog(r.root, orderedEntries(next), r.syncCatalog); err != nil {
 		if errors.Is(err, fastdb.CommitUncertain) {
 			r.poisoned = true
 		}
-		return Entry{}, err
+		return err
 	}
 	r.entries = next
-	return entry, nil
+	return nil
 }
 
 func resolveConfig(options fastdb.Options) (fastdb.Config, error) {
@@ -163,7 +186,7 @@ func (r *Registry) Lookup(name string) (Entry, error) {
 	if !ok {
 		return Entry{}, fastdb.NotFound
 	}
-	return entry, nil
+	return copyEntry(entry), nil
 }
 
 // List returns a copy of the registrations sorted by name.
@@ -173,11 +196,16 @@ func (r *Registry) List() ([]Entry, error) {
 	if err := r.usable(); err != nil {
 		return nil, err
 	}
-	return orderedEntries(r.entries), nil
+	result := orderedEntries(r.entries)
+	for i := range result {
+		result[i] = copyEntry(result[i])
+	}
+	return result, nil
 }
 
 func orderedEntries(entries map[string]Entry) []Entry {
-	result := slices.Collect(maps.Values(entries))
+	result := make([]Entry, 0, len(entries))
+	result = slices.AppendSeq(result, maps.Values(entries))
 	slices.SortFunc(result, func(a, b Entry) int { return cmp.Compare(a.Name, b.Name) })
 	return result
 }
@@ -189,8 +217,20 @@ func (r *Registry) Close() error {
 	if r.root == nil {
 		return nil
 	}
+	for _, handle := range r.live {
+		if handle.leases != 0 {
+			return fastdb.Busy
+		}
+	}
+	var closeErr error
+	for id := range r.live {
+		closeErr = errors.Join(closeErr, r.closeHandle(id))
+	}
+	if len(r.live) != 0 {
+		return closeErr
+	}
 	root := r.root
 	r.root = nil
 	r.entries = nil
-	return root.Close()
+	return errors.Join(closeErr, root.Close())
 }
