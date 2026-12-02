@@ -10,6 +10,10 @@
 !server/registry/*.go
 !server/namespace/
 !server/namespace/*.go
+!server/collections/
+!server/collections/*.go
+!server/kv/
+!server/kv/*.go
 !cmake/
 !cmake/*.cmake.in
 !configs/

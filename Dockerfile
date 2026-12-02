@@ -39,7 +39,9 @@ COPY go.mod ./
 COPY bindings/go/ bindings/go/
 COPY server/registry/ server/registry/
 COPY server/namespace/ server/namespace/
-RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/registry/*.go server/namespace/*.go)" \
+COPY server/collections/ server/collections/
+COPY server/kv/ server/kv/
+RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/*/*.go)" \
     && go vet ./... \
     && go test -count=1 -v ./... \
     && go test -race -count=5 ./... \

@@ -6,6 +6,7 @@
 typedef struct ScanBounds {
     FastDBRange range;
     FastDBSlice prefix;
+    bool stored_keys_only;
 } ScanBounds;
 
 typedef struct ScanView {
@@ -55,24 +56,24 @@ static void pick_node(const FDBTree *tree, FastDBSlice lower, bool exclusive,
         candidate->record = node->record;
 }
 
-static FastDBStatus copy_row(FastDB *db, const FDBScanCandidate *candidate, FDBScanRow *row,
-                              unsigned char **payload)
+static FastDBStatus copy_row(FastDB *db, const FDBScanCandidate *candidate, size_t value_size,
+                              FDBScanRow *row, unsigned char **payload)
 {
     const FDBRecord *record = &candidate->record;
     unsigned char *key = *payload;
     unsigned char *value = key + record->key.size;
     memcpy(key, record->key.data, record->key.size);
-    if (record->value.size != 0) {
+    if (value_size != 0) {
         if (candidate->file != NULL) {
             FastDBStatus status = fdb_disk_scan_copy(db->disk, candidate, value);
             if (status != FASTDB_OK)
                 return status;
         } else {
-            memcpy(value, record->value.data, record->value.size);
+            memcpy(value, record->value.data, value_size);
         }
     }
-    *row = (FDBScanRow){{key, record->key.size}, {value, record->value.size}, record->sequence};
-    *payload = value + record->value.size;
+    *row = (FDBScanRow){{key, record->key.size}, {value, value_size}, record->sequence};
+    *payload = value + value_size;
     return FASTDB_OK;
 }
 
@@ -103,7 +104,8 @@ static FastDBStatus collect_page(FastDB *db, const ScanView *view, const ScanBou
         lower = record->key;
         exclusive = true;
         buffer ^= 1;
-        if (!fdb_record_visible(record->kind, record->expires_at_ms, view->read_time))
+        if (bounds->stored_keys_only ? record->kind != FDB_PUT :
+            !fdb_record_visible(record->kind, record->expires_at_ms, view->read_time))
             continue;
         if (layout->count == limit) {
             layout->more = true;
@@ -111,14 +113,15 @@ static FastDBStatus collect_page(FastDB *db, const ScanView *view, const ScanBou
         }
 
         size_t row_bytes;
+        size_t value_size = bounds->stored_keys_only ? 0 : record->value.size;
         if (!fdb_add_size(sizeof(FDBScanRow), record->key.size, &row_bytes) ||
-            !fdb_add_size(row_bytes, record->value.size, &row_bytes) ||
+            !fdb_add_size(row_bytes, value_size, &row_bytes) ||
             row_bytes > budget - layout->bytes)
             return page == NULL ? FASTDB_LIMIT_EXCEEDED : FASTDB_CORRUPTION;
         if (page != NULL) {
             if (layout->count >= page->count)
                 return FASTDB_CORRUPTION;
-            FastDBStatus status = copy_row(db, &candidate, &page->rows[layout->count], &payload);
+            FastDBStatus status = copy_row(db, &candidate, value_size, &page->rows[layout->count], &payload);
             if (status != FASTDB_OK)
                 return status;
         }
@@ -193,7 +196,8 @@ static FastDBStatus scan(FastDB *db, const FastDBSnapshot *snapshot, const ScanB
         view = (ScanView){.active = &db->tree, .catalog = fdb_disk_catalog(db->disk)};
         if (db->flush != NULL)
             view.frozen = &db->flush->frozen;
-        status = fdb_read_time(&view.read_time);
+        if (!bounds->stored_keys_only)
+            status = fdb_read_time(&view.read_time);
     }
     if (status == FASTDB_OK) {
         if (bounds->range.end.size != 0 && fdb_compare(bounds->range.start, bounds->range.end) == 0)
@@ -237,7 +241,7 @@ static FastDBStatus scan_range(FastDB *db, const FastDBSnapshot *snapshot, const
 }
 
 static FastDBStatus scan_prefix(FastDB *db, const FastDBSnapshot *snapshot, FastDBSlice prefix,
-                                 size_t limit, FastDBIterator **out)
+                                 size_t limit, bool stored_keys_only, FastDBIterator **out)
 {
     if (out == NULL)
         return FASTDB_INVALID_ARGUMENT;
@@ -249,7 +253,9 @@ static FastDBStatus scan_prefix(FastDB *db, const FastDBSnapshot *snapshot, Fast
         if (status != FASTDB_OK)
             return status;
     }
-    const ScanBounds bounds = {.range.start = prefix, .prefix = prefix};
+    const ScanBounds bounds = {
+        .range.start = prefix, .prefix = prefix, .stored_keys_only = stored_keys_only
+    };
     return scan(db, snapshot, &bounds, limit, out);
 }
 
@@ -261,7 +267,13 @@ FastDBStatus fastdb_scan_range(FastDB *db, const FastDBRange *range, size_t limi
 
 FastDBStatus fastdb_scan_prefix(FastDB *db, FastDBSlice prefix, size_t limit, FastDBIterator **out)
 {
-    return scan_prefix(db, NULL, prefix, limit, out);
+    return scan_prefix(db, NULL, prefix, limit, false, out);
+}
+
+FastDBStatus fastdb_scan_stored_keys_prefix(FastDB *db, FastDBSlice prefix, size_t limit,
+                                              FastDBIterator **out)
+{
+    return scan_prefix(db, NULL, prefix, limit, true, out);
 }
 
 FastDBStatus fastdb_snapshot_scan_range(const FastDBSnapshot *snapshot, const FastDBRange *range,
@@ -273,7 +285,7 @@ FastDBStatus fastdb_snapshot_scan_range(const FastDBSnapshot *snapshot, const Fa
 FastDBStatus fastdb_snapshot_scan_prefix(const FastDBSnapshot *snapshot, FastDBSlice prefix,
                                           size_t limit, FastDBIterator **out)
 {
-    return scan_prefix(snapshot == NULL ? NULL : snapshot->db, snapshot, prefix, limit, out);
+    return scan_prefix(snapshot == NULL ? NULL : snapshot->db, snapshot, prefix, limit, false, out);
 }
 
 FastDBStatus fastdb_iterator_next(FastDBIterator *iterator, FastDBSlice *key,

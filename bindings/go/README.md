@@ -1,5 +1,9 @@
 # FastDB for Go
 
+`ScanStoredKeysPrefix` exposes the maintenance view used by collection
+cleanup. Its bounded pages include expired PUT keys and omit values.
+User-facing reads and scans continue to apply expiry.
+
 Import `github.com/Sanu-2004/fastdb/bindings/go` as package `fastdb`. The
 package uses cgo and the installed FastDB shared library. The tested
 environment is Linux x86-64 with Go 1.27.4.

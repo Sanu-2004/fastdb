@@ -381,6 +381,9 @@ FASTDB_API FastDBStatus fastdb_scan_range(FastDB *db, const FastDBRange *range,
                                          size_t limit, FastDBIterator **out);
 FASTDB_API FastDBStatus fastdb_scan_prefix(FastDB *db, FastDBSlice prefix,
                                           size_t limit, FastDBIterator **out);
+/* Maintenance scan. Includes expired PUTs, excludes deleted keys, and omits values. */
+FASTDB_API FastDBStatus fastdb_scan_stored_keys_prefix(FastDB *db, FastDBSlice prefix, size_t limit,
+                                                       FastDBIterator **out);
 /* Record slices stay valid until iterator close. NOT_FOUND indicates end of page. */
 FASTDB_API FastDBStatus fastdb_iterator_next(FastDBIterator *iterator, FastDBSlice *key,
                                             FastDBSlice *value, uint64_t *revision);

@@ -20,6 +20,12 @@ static inline FastDBStatus scan_prefix(FastDB *db, FastDBSnapshot *snapshot,
     return fastdb_scan_prefix(db, prefix, limit, out);
 }
 
+static inline FastDBStatus scan_stored_keys(FastDB *db, const void *data, size_t size,
+    size_t limit, FastDBIterator **out) {
+    FastDBSlice prefix = {data, size};
+    return fastdb_scan_stored_keys_prefix(db, prefix, limit, out);
+}
+
 static inline FastDBStatus compact_range(FastDB *db, const void *start, size_t start_size,
     const void *end, size_t end_size, bool exclusive) {
     FastDBRange range = {{start, start_size}, {end, end_size}, exclusive};
@@ -78,6 +84,22 @@ func (db *DB) ScanPrefix(prefix []byte, limit uint) (*Iterator, error) {
 	}
 	defer h.mu.RUnlock()
 	return prefixPage(h, h.db, nil, prefix, limit)
+}
+
+// ScanStoredKeysPrefix captures up to limit stored keys for maintenance.
+// Expired PUTs are included, tombstones are excluded, and values are empty.
+func (db *DB) ScanStoredKeysPrefix(prefix []byte, limit uint) (*Iterator, error) {
+	h, err := db.pin()
+	if err != nil {
+		return nil, err
+	}
+	defer h.mu.RUnlock()
+	var page *C.FastDBIterator
+	status := C.scan_stored_keys(h.db, boundPointer(prefix), C.size_t(len(prefix)), C.size_t(limit), &page)
+	if err := statusError(status); err != nil {
+		return nil, err
+	}
+	return &Iterator{state: &iteratorState{page: page, owner: h}}, nil
 }
 
 // CompactRange requests native compaction of on-disk tables intersecting bounds.

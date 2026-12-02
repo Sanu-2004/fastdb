@@ -2075,6 +2075,49 @@ docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON 
   --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p53-namespace .
 ```
 
+## P5.3 collection lifecycle and raw operations (V094)
+
+The Docker checkpoint for `8235ca0` passed 41 Go and 35 native tests.
+The test-first collection and raw packages failed to build on absent APIs.
+The focused small-frame cleanup regression returned `LimitExceeded` before
+adaptive batching. The final tests verify durable reincarnation, stale
+mutation rejection, raw scan isolation, and cleanup across restart with
+expired keys and values larger than the scan-page budget.
+
+```sh
+docker run --rm --network none fastdb-go-test:p53-namespace \
+  sh -ec 'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+docker run --rm --network none -v D:/codex/fastdb:/repo:ro fastdb-go-test:p53-namespace \
+  sh -ec 'cd /repo; go test -count=1 ./server/collections ./server/kv'
+docker build --progress plain --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p53-complete .
+```
+
+The final Docker target passed 47 Go tests with formatting, vet, five
+race runs and cgo pointer checking. Native GCC Release, Clang Release
+dual-codec and GCC ASan/UBSan passed 35/35 each. The sanitizer shared
+library also passed all Go tests with `go test -asan` and leak detection.
+The sanitizer container mounted the repository at `/repo` and
+installed a fresh build to `/tmp/p53-install`.
+
+```sh
+CC=clang cmake -S /repo -B /tmp/p53-clang -DCMAKE_BUILD_TYPE=Release \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p53-clang --parallel 6
+ctest --test-dir /tmp/p53-clang --output-on-failure
+cmake -S /repo -B /tmp/p53-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_INSTALL_PREFIX=/tmp/p53-install -DCMAKE_INSTALL_LIBDIR=lib \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p53-asan --parallel 6
+cmake --install /tmp/p53-asan
+export ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1
+ctest --test-dir /tmp/p53-asan --output-on-failure
+cd /repo
+export CGO_CFLAGS=-I/tmp/p53-install/include
+export CGO_LDFLAGS=-L/tmp/p53-install/lib LD_LIBRARY_PATH=/tmp/p53-install/lib
+go test -asan -count=1 ./...
+```
+
 ## P3.8 completion with retained catalog and merged scans (V068)
 
 The new snapshot scan tests were added first. Building the new

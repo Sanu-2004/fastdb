@@ -88,3 +88,27 @@ func (s Space) DecodeKey(encoded []byte) ([]byte, error) {
 	}
 	return bytes.Clone(encoded[s.size:]), nil
 }
+
+// PrefixRange builds bounds for a page of matching logical keys. An optional
+// after key must be in the prefix and is excluded from the page.
+func (s Space) PrefixRange(prefix, after []byte, maxKeyBytes uint) (fastdb.Range, error) {
+	start, err := s.EncodePrefix(prefix, maxKeyBytes)
+	if err != nil {
+		return fastdb.Range{}, err
+	}
+	end := bytes.Clone(start)
+	for len(end) > 0 && end[len(end)-1] == 0xff {
+		end = end[:len(end)-1]
+	}
+	// The format version is less than 0xff, so a successor always exists.
+	end[len(end)-1]++
+	bounds := fastdb.Range{Start: start, End: end}
+	if len(after) != 0 {
+		if !bytes.HasPrefix(after, prefix) {
+			return fastdb.Range{}, fastdb.InvalidArgument
+		}
+		bounds.Start, err = s.EncodeKey(after, maxKeyBytes)
+		bounds.StartExclusive = true
+	}
+	return bounds, err
+}
