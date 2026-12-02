@@ -17,12 +17,20 @@ const (
 	maxExponent    = 10000
 )
 
-func decodeObject(input []byte) (map[string]any, error) {
+func strictJSONDecoder(input []byte) (*json.Decoder, error) {
 	if !utf8.Valid(input) || !validSurrogates(input) {
 		return nil, fastdb.InvalidArgument
 	}
 	decoder := json.NewDecoder(bytes.NewReader(input))
 	decoder.UseNumber()
+	return decoder, nil
+}
+
+func decodeObject(input []byte) (map[string]any, error) {
+	decoder, err := strictJSONDecoder(input)
+	if err != nil {
+		return nil, err
+	}
 	token, err := decoder.Token()
 	if err != nil || token != json.Delim('{') {
 		return nil, fastdb.InvalidArgument

@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-03\
-**Last verified base commit / branch:** `339485a` / `main`. V098 verifies persistent collection schema policies.
+**Last verified base commit / branch:** `94969b8` / `main`. V099 verifies atomic JSON Patch.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.6 — atomic JSON Patch and typed operators.
+**Next task:** P5.6 — typed update operators and document conditions.
 
 ## 1. How to use this file
 
@@ -132,7 +132,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.3 | Collision-free raw/document/system namespaces, collections and safe deletion/recreation with new IDs. | DONE | V093–V094 verify native namespace isolation, atomic collection lifecycle, durable fresh IDs, restart-safe bounded cleanup, and scoped raw CRUD, CAS, batches and scans. |
 | P5.4 | JSON document CRUD, generated/supplied IDs, revisions, strict parsing and numeric precision. | DONE | V095–V096 verify strict JSON, exact numbers, generated and supplied IDs, native revisions, replacement and deletion conflicts, and WAL recovery over prior LSM and checkpoint data. |
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | DONE | V097–V098 verify Draft 2020-12 dry runs, durable policy history, strict rejection and warn results, stable compatibility reports, explicit override and native revision guards. |
-| P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | TODO | — |
+| P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | IN_PROGRESS | V099 verifies all six JSON Patch operations, pointer escaping, atomic rollback, revision and schema guards, bounded execution and WAL reopen. Typed operators and document conditions remain. |
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | TODO | — |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | TODO | — |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | TODO | — |
@@ -321,6 +321,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V096 | 2026-12-03 / P5.4 completion on `0263ffb` | Test-first compile, Docker Go target, Clang Release, ASan/UBSan with leak detection, Go ASan, vet, five Go race repetitions, cgo checks and five native group-commit TSan runs. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p54-revision-guarded-document-mutations-v096). | PASS | Baseline 51 Go and 35 native tests. Final 55 Go tests passed. Three native profiles passed 35/35. Both persistent modes retained replacements and deletion across reopen. |
 | V097 | 2026-12-03 / P5.5 schema dry runs on `d5ed5b9` | Test-first compile, module verification, offline Docker Go target, vet, five full race repetitions, cgo checks and twenty focused schema race repetitions. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p55-draft-2020-12-schema-dry-runs-v097). | PASS | All 59 Go tests passed, including four schema tests. The unchanged native layer passed 35/35 in V096. |
 | V098 | 2026-12-03 / P5.5 persistent schemas on `339485a` | Test-first compile, dual-codec Docker Release, Clang Release, native ASan/UBSan/LSan and Go ASan, vet, five Go race repetitions and cgo pointer checks. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p55-persistent-schema-policies-v098). | PASS | 64 Go tests and 35/35 native tests passed. Coverage includes reopen, strict/warn enforcement, incompatible change/override and stale review/write conflicts. |
+| V099 | 2026-12-03 / P5.6 JSON Patch on `94969b8` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused patch race repetitions, cgo pointer checks and Go ASan with a native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p56-atomic-json-patch-v099). | PASS | 68 Go tests passed. The unchanged native layer passed 35/35 in V098. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -762,14 +763,20 @@ These are deliberate boundaries, not completed features:
 - Stored active and immutable historical policy records in the collection schema namespace. Guarded inserts and replacements with the active policy record's revision or absence. Compatibility reviews use a bounded native snapshot. Publication checks its database revision in the same atomic batch as both schema writes, so concurrent changes invalidate a stale review.
 - V098 passed the full native and Go verification. P5.5 is DONE. The compatibility scan cap is 10,000 documents and 64 MiB per review. A database-wide mutation can require a fresh review. Explicit override keeps existing document bytes intact.
 
+### Session 052 — 2026-12-03 — Start atomic partial updates
+
+- Started from pushed `94969b8`. Added patch integration tests first. After correcting the test's option construction, the test-first build failed on the missing Patch method.
+- Added all six JSON Patch operations with strict JSON and JSON Pointer parsing, exact numeric equality and byte, operation and depth limits. Root edits preserve the selected ID. Changing patches commit through the schema- and revision-guarded replacement path. Test-only patches return the read revision without rewriting the document.
+- V099 passed the full Go suite with race, sanitizer and cgo checks. Tests verify nested and array edits, rollback on invalid or failed operations, strict/warn behavior, conflicts under contention and reopen after a patch. P5.6 is IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.6.
-- **Next action:** Add JSON Patch tests for nested objects and arrays, pointer escaping, immutable fields, failure rollback, strict/warn validation and stale revisions. Reuse the guarded replacement path for the atomic commit, then implement typed operators and conditional updates.
-- **Next commands:** Add `server/documents/patch_test.go` and run `go test -count=1 ./server/documents` from a read-only checkout mount in `fastdb-go-test:p55-complete`.
-- **Last verified good checkpoint:** V098 persistent schemas on base `339485a`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p55-persistent-schema-policies-v098) records commands and outcomes.
-- **Working-tree state:** V098 contains the policy API, snapshot compatibility review and native database revision expectation. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for `$set`, `$unset`, `$inc`, `$push`, `$pull` and `$addToSet` before implementing operators. Define missing paths, null, array behavior, exact decimal addition and overflow, overlapping edits and evaluation order. Test a document condition on stock under concurrent reservation and commit through the existing revision and policy guards. Keep P5.6 open until the operator and condition tests pass.
+- **Next commands:** Add `server/documents/operators_test.go`. Run `go test -count=1 ./server/documents` from a read-only checkout mount in `fastdb-go-test:p56-patch`. Review `patch.go`, `json_pointer.go` and `store.go` for reusable mutation and commit paths.
+- **Last verified good checkpoint:** V099 atomic JSON Patch on base `94969b8`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p56-atomic-json-patch-v099) records commands and outcomes.
+- **Working-tree state:** V099 contains the Go Patch API, pointer and patch parsing, regression tests and API documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

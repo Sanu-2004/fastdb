@@ -101,14 +101,21 @@ func (s *Store) Replace(collection, id string, expectedRevision uint64, input []
 	if err != nil {
 		return Document{}, err
 	}
+	if err := setDocumentID(object, id); err != nil {
+		return Document{}, err
+	}
+	return s.writeDocument(collection, id, expectedRevision, object)
+}
+
+func setDocumentID(object map[string]any, id string) error {
 	if value, exists := object["_id"]; exists {
 		supplied, ok := value.(string)
 		if !ok || supplied != id {
-			return Document{}, fastdb.InvalidArgument
+			return fastdb.InvalidArgument
 		}
 	}
 	object["_id"] = id
-	return s.writeDocument(collection, id, expectedRevision, object)
+	return nil
 }
 
 // Delete removes a document only if its current revision matches.

@@ -55,8 +55,9 @@ collection incarnation. Active and historical policies live in the native
 schema namespace and follow the database's durability mode. Recreating
 a collection starts a fresh version history.
 
-`SetSchema` requires the expected active version. It checks the proposed
-policy against a stable snapshot of existing documents. The report includes
+`CheckCompatibility` reviews a proposed policy without writing. `SetSchema`
+requires the expected active version and reviews the proposed policy against
+a stable snapshot of existing documents. The report includes
 the snapshot revision, checked and invalid counts, and up to 16 example
 documents. The review is limited to 10,000 documents and 64 MiB of stored
 JSON. Exceeding a review limit returns `LimitExceeded`. An incompatible
@@ -73,3 +74,29 @@ insert or replacement fails validation. Warn policies commit and return
 the policy revision in its native batch, so a document validated under an
 earlier policy cannot commit after a policy change. Reads and deletes remain
 available for existing documents even when an override makes them invalid.
+
+## Atomic JSON Patch
+
+`Store.Patch` takes a document ID, a nonzero expected revision and a JSON
+Patch array. It applies `add`, `remove`, `replace`, `move`, `copy` and
+`test` in order. The document's current revision must match. The native
+batch verifies that revision, the collection incarnation and the active
+schema policy before committing the updated JSON. A failed operation
+leaves the document and revision intact. Empty patches and patches
+containing only tests return the read revision without writing.
+
+Paths use JSON Pointer string syntax, with `~0` for a tilde and `~1` for
+a slash. Array indices are zero-based without leading zeroes. Use `-`
+to append at a destination with add semantics. Parent containers must
+exist. `test` compares numbers by exact decimal value, arrays in order
+and object members by name. A mismatch or missing test target returns
+`Conflict`. [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)
+[RFC 6902](https://www.rfc-editor.org/rfc/rfc6902)
+
+Root replacements must produce a JSON object and preserve the selected
+`_id`, which may be omitted from the replacement object. Use `Delete`
+to remove the root. Changes to top-level `_id` or `_rev` are rejected.
+Requests are capped at 128 operations and the document byte limit.
+Every intermediate document must fit the byte and depth limits. The
+active schema validates the final document and can reject it or return
+warnings. A successful patch rewrites the serialized document once.

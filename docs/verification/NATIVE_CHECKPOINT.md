@@ -2277,3 +2277,33 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p55-install/include CGO_LDFLAGS=-L/tmp/p55-install/lib \
   LD_LIBRARY_PATH=/tmp/p55-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.6 atomic JSON Patch (V099)
+
+Added four Go integration tests before implementation. The initial build
+caught an invalid test option. After that correction the test build failed
+on the missing `Store.Patch` method. The focused suite passed after
+implementation, including exact numeric tests beyond float64 precision,
+JSON Pointer escapes, nested array edits, copy independence, immutable
+fields, rollback, strict and warn policies, concurrent writes and LSM
+reopen. Bounds are tested for input size, operation count, amplified size
+and depth. The final dual-codec Docker target reused the unchanged native
+Release stage verified by V098 and passed all 68 Go tests, formatting, vet,
+five full race repetitions and cgo pointer checking. Twenty extra patch
+race repetitions passed. All six Go packages also passed with a freshly
+built ASan/UBSan native library and leak detection.
+
+```sh
+# Run Go commands in the mounted checkout with Go 1.27.4.
+go test -count=1 -run Patch ./server/documents
+go test -race -count=20 -run Patch ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p56-patch .
+cmake -S . -B /tmp/p56-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p56-asan --parallel 6
+cmake --install /tmp/p56-asan --prefix /tmp/p56-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p56-install/include CGO_LDFLAGS=-L/tmp/p56-install/lib \
+  LD_LIBRARY_PATH=/tmp/p56-install/lib go test -asan -count=1 ./...
+```
