@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum OperationKind { PUT, DELETE, EXPECT } OperationKind;
+typedef enum OperationKind { PUT, DELETE, EXPECT, EXPECT_DATABASE_REVISION } OperationKind;
 
 typedef struct Operation {
     struct Operation *next;
@@ -1008,6 +1008,11 @@ static FastDBStatus preflight(FastDB *db, const Operation *op, size_t *mutations
     if (fdb_disk_poisoned(db->disk))
         return FASTDB_COMMIT_UNCERTAIN;
     for (; op != NULL; op = op->next) {
+        if (op->kind == EXPECT_DATABASE_REVISION) {
+            if (db->sequence != op->expected)
+                return FASTDB_CONFLICT;
+            continue;
+        }
         FastDBStatus status = validate_op(&db->limits, op);
         if (status != FASTDB_OK)
             return status;
@@ -1286,7 +1291,7 @@ static FastDBStatus commit_writes(FastDB *db, const Operation *op, size_t count,
     bool sampled_time = false;
     size_t i = 0;
     for (; op != NULL; op = op->next) {
-        if (op->kind == EXPECT)
+        if (op->kind == EXPECT || op->kind == EXPECT_DATABASE_REVISION)
             continue;
         uint64_t expiration = 0;
         if (op->kind == PUT && op->ttl_ms != 0) {
@@ -1641,7 +1646,8 @@ static FastDBStatus batch_add(FastDBBatch *batch, Operation op)
 {
     if (batch == NULL)
         return FASTDB_INVALID_ARGUMENT;
-    FastDBStatus status = validate_op(&batch->limits, &op);
+    FastDBStatus status = op.kind == EXPECT_DATABASE_REVISION ?
+                          FASTDB_OK : validate_op(&batch->limits, &op);
     if (status != FASTDB_OK)
         return status;
     size_t bytes;
@@ -1653,7 +1659,8 @@ static FastDBStatus batch_add(FastDBBatch *batch, Operation op)
     BatchEntry *entry = malloc(bytes);
     if (entry == NULL)
         return FASTDB_OUT_OF_MEMORY;
-    memcpy(entry->bytes, op.key.data, op.key.size);
+    if (op.key.size != 0)
+        memcpy(entry->bytes, op.key.data, op.key.size);
     if (op.value.size != 0)
         memcpy(entry->bytes + op.key.size, op.value.data, op.value.size);
     op.key.data = entry->bytes;
@@ -1688,6 +1695,11 @@ FastDBStatus fastdb_batch_expect(FastDBBatch *batch, const void *key, size_t key
                                   uint64_t expected)
 {
     return batch_add(batch, (Operation){.kind = EXPECT, .key = {key, key_size}, .expected = expected});
+}
+
+FastDBStatus fastdb_batch_expect_database_revision(FastDBBatch *batch, uint64_t expected)
+{
+    return batch_add(batch, (Operation){.kind = EXPECT_DATABASE_REVISION, .expected = expected});
 }
 
 FastDBStatus fastdb_batch_commit(FastDB *db, const FastDBBatch *batch)

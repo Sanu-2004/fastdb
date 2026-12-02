@@ -95,6 +95,11 @@ func insertIndexed(db *fastdb.DB, key, indexKey, value []byte) error {
 }
 ```
 
+`Batch.ExpectDatabaseRevision` guards a review of the entire database with
+its snapshot revision. Every mutation committed since that revision makes
+the batch return `Conflict`. Revision zero is valid for a fresh database.
+The expectation consumes a batch operation and records no mutation.
+
 `Options.MaxBatchOperations` counts checks and mutations. `MaxBatchBytes`
 includes native metadata and copied input bytes. Each zero setting selects
 its native default, currently 10,000 operations and 32 MiB. A rejected

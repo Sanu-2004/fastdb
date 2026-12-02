@@ -44,5 +44,32 @@ The validator is pinned with module checksums. [Validator API](https://pkg.go.de
 `Schema.Validate` checks a supplied JSON object using the same strict
 parser and exact numeric tokens. A mismatch returns `Valid: false` and
 up to 32 instance and keyword pointers, with a truncation flag. A parse
-or resource error is returned separately. Stored schema versions, modes,
-write enforcement and compatibility checks are next in P5.5.
+or resource error is returned separately. `Store.ValidateSchema` runs the
+collection's active policy without writing a document.
+
+## Collection schema policies
+
+New collections start at schemaless version `0`. `GetSchema` returns the
+active policy and `SchemaAt` reads an earlier version within the same
+collection incarnation. Active and historical policies live in the native
+schema namespace and follow the database's durability mode. Recreating
+a collection starts a fresh version history.
+
+`SetSchema` requires the expected active version. It checks the proposed
+policy against a stable snapshot of existing documents. The report includes
+the snapshot revision, checked and invalid counts, and up to 16 example
+documents. The review is limited to 10,000 documents and 64 MiB of stored
+JSON. Exceeding a review limit returns `LimitExceeded`. An incompatible
+change requires `AllowIncompatible` and leaves existing document bytes intact.
+The native batch publishes the active and historical records together only
+if the collection incarnation and reviewed database revision still match.
+A concurrent database mutation can cause `Conflict`. Retry by reviewing a
+fresh view with the current active schema version.
+
+Schemaless policies apply the standard document constraints. Strict policies
+return a `SchemaViolationError` with bounded validation diagnostics when an
+insert or replacement fails validation. Warn policies commit and return
+`Warnings` and `WarningsTruncated` in the mutation result. Each write checks
+the policy revision in its native batch, so a document validated under an
+earlier policy cannot commit after a policy change. Reads and deletes remain
+available for existing documents even when an override makes them invalid.

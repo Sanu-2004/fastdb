@@ -96,7 +96,11 @@ func (s *Schema) Validate(input []byte) (Validation, error) {
 	if err != nil {
 		return Validation{}, err
 	}
-	err = s.compiled.Validate(object)
+	return s.validateObject(object)
+}
+
+func (s *Schema) validateObject(object map[string]any) (Validation, error) {
+	err := s.compiled.Validate(object)
 	if err == nil {
 		return Validation{Valid: true}, nil
 	}

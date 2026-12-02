@@ -357,6 +357,8 @@ FASTDB_API FastDBStatus fastdb_batch_delete(FastDBBatch *batch, const void *key,
 FASTDB_API FastDBStatus fastdb_batch_expect(FastDBBatch *batch, const void *key,
                                            size_t key_size, uint64_t expected);
 FASTDB_API FastDBStatus fastdb_batch_commit(FastDB *db, const FastDBBatch *batch);
+/* Test the database revision at the batch commit point, before mutations. */
+FASTDB_API FastDBStatus fastdb_batch_expect_database_revision(FastDBBatch *batch, uint64_t expected);
 /* Return the batch's last mutation revision. Zero on error or a check-only batch. */
 FASTDB_API FastDBStatus fastdb_batch_commit_with_revision(FastDB *db, const FastDBBatch *batch,
                                                            uint64_t *revision);

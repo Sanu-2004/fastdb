@@ -76,3 +76,18 @@ func TestGroupedBatchRevisionsBelongToEachRequest(t *testing.T) {
 		expectRecord(t, db, r.key, []byte{}, r.revision)
 	}
 }
+
+func TestBatchDatabaseRevisionExpectation(t *testing.T) {
+	db := openForTest(t, Options{})
+	initial := newBatchForTest(t, db)
+	requireOK(t, initial.ExpectDatabaseRevision(0))
+	requireOK(t, initial.Put([]byte("initial"), nil))
+	revision, err := initial.CommitWithRevision()
+	requireOK(t, err)
+	delayed := newBatchForTest(t, db)
+	requireOK(t, delayed.ExpectDatabaseRevision(revision))
+	requireOK(t, delayed.Put([]byte("delayed"), nil))
+	requireOK(t, db.Put([]byte("concurrent"), nil))
+	requireStatus(t, delayed.Commit(), Conflict)
+	expectMissing(t, db, []byte("delayed"))
+}

@@ -134,6 +134,17 @@ func (b *Batch) Expect(key []byte, expectedRevision uint64) error {
 		unsafe.Pointer(unsafe.SliceData(key)), C.size_t(len(key)), C.uint64_t(expectedRevision)))
 }
 
+// ExpectDatabaseRevision requires the database revision captured by a snapshot
+// to still match when this batch commits.
+func (b *Batch) ExpectDatabaseRevision(expectedRevision uint64) error {
+	state, err := b.lockOpen()
+	if err != nil {
+		return err
+	}
+	defer state.mu.Unlock()
+	return statusError(C.fastdb_batch_expect_database_revision(state.batch, C.uint64_t(expectedRevision)))
+}
+
 // Commit checks all conditions against the pre-batch state and applies the
 // mutations atomically. Conflict leaves the database unchanged. Commit
 // leaves the staged operations intact. A closed database returns Closed.

@@ -2240,3 +2240,40 @@ parallel and running the command below passed 20 executions.
 ```sh
 setarch x86_64 -R ctest --test-dir /tmp/p38-tsan -L concurrency --repeat until-fail:5 --output-on-failure
 ```
+
+## P5.5 persistent schema policies (V098)
+
+The Docker checkpoint for `339485a` passed all six Go packages (59 tests)
+and 35/35 native tests. The test-first build against the same installed
+library failed on the new schema types, write warnings and database
+revision expectation before implementation.
+
+The final dual-codec Docker Go target passed 35/35 native and 64 Go
+tests, formatting, vet, five race repetitions and cgo pointer checking.
+Clang Release passed 35/35. Fresh GCC ASan/UBSan with leak detection
+passed 35/35 and all Go packages with `go test -asan`. All native tests
+ran on Docker Linux x86-64. The Go toolchain was 1.27.4.
+
+The added cases cover schema history across SSTable flush and WAL reopen,
+strict rejection and warn-mode commits, stable pagination during review,
+incompatible change and explicit override, collection recreation,
+document commits staged under a previous policy and native revision
+conflicts with atomic rollback.
+
+```sh
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p55-complete .
+CC=clang cmake -S /repo -B /tmp/p55-clang -DCMAKE_BUILD_TYPE=Release \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p55-clang --parallel 6
+ctest --test-dir /tmp/p55-clang --output-on-failure
+CC=gcc cmake -S /repo -B /tmp/p55-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p55-asan --parallel 6
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  ctest --test-dir /tmp/p55-asan --output-on-failure
+cmake --install /tmp/p55-asan --prefix /tmp/p55-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p55-install/include CGO_LDFLAGS=-L/tmp/p55-install/lib \
+  LD_LIBRARY_PATH=/tmp/p55-install/lib go test -asan -count=1 ./...
+```

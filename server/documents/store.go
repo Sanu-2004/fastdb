@@ -21,17 +21,20 @@ const (
 // Document contains a stored object and its native revision. The caller
 // owns JSON.
 type Document struct {
-	ID       string
-	Revision uint64
-	JSON     json.RawMessage
+	ID                string
+	Revision          uint64
+	JSON              json.RawMessage
+	Warnings          []Violation
+	WarningsTruncated bool
 }
 
 // Store uses the caller's open native database.
 type Store struct {
-	db       *fastdb.DB
-	catalog  *collections.Catalog
-	keyBytes uint
-	docBytes uint
+	db          *fastdb.DB
+	catalog     *collections.Catalog
+	keyBytes    uint
+	docBytes    uint
+	scanRecords uint
 }
 
 // Open binds the document API to an open native database.
@@ -45,7 +48,8 @@ func Open(db *fastdb.DB) (*Store, error) {
 		return nil, err
 	}
 	return &Store{db: db, catalog: catalog, keyBytes: config.Limits.MaxKeyBytes,
-		docBytes: min(maxDocumentBytes, config.Limits.MaxValueBytes)}, nil
+		docBytes:    min(maxDocumentBytes, config.Limits.MaxValueBytes),
+		scanRecords: config.Limits.MaxScanRecords}, nil
 }
 
 func validID(id string) bool {
@@ -120,7 +124,7 @@ func (s *Store) Delete(collection, id string, expectedRevision uint64) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.commitDocument(entry, key, expectedRevision, nil)
+	_, err = s.commitDocument(entry, key, expectedRevision, nil, nil)
 	return err
 }
 
@@ -154,15 +158,27 @@ func (s *Store) writeDocument(collection, id string, expectedRevision uint64, ob
 	if err != nil {
 		return Document{}, err
 	}
-	revision, err := s.commitDocument(entry, key, expectedRevision, encoded)
+	policy, err := s.loadPolicy(entry)
 	if err != nil {
 		return Document{}, err
 	}
-	return Document{ID: id, Revision: revision, JSON: encoded}, nil
+	validation, err := validatePolicy(policy.SchemaSpec, object)
+	if err != nil {
+		return Document{}, err
+	}
+	if !validation.Valid && policy.Mode == Strict {
+		return Document{}, &SchemaViolationError{Validation: validation}
+	}
+	revision, err := s.commitDocument(entry, key, expectedRevision, encoded, &policy)
+	if err != nil {
+		return Document{}, err
+	}
+	return Document{ID: id, Revision: revision, JSON: encoded,
+		Warnings: validation.Issues, WarningsTruncated: validation.Truncated}, nil
 }
 
 // A nil document value stages deletion. An encoded JSON object is non-nil.
-func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevision uint64, value []byte) (uint64, error) {
+func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevision uint64, value []byte, policy *schemaPolicy) (uint64, error) {
 	batch, err := s.db.NewBatch()
 	if err != nil {
 		return 0, err
@@ -173,6 +189,11 @@ func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevi
 	}
 	if err := batch.Expect(key, expectedRevision); err != nil {
 		return 0, err
+	}
+	if policy != nil {
+		if err := batch.Expect(policy.key, policy.revision); err != nil {
+			return 0, err
+		}
 	}
 	if value == nil {
 		err = batch.Delete(key)
@@ -203,24 +224,38 @@ func (s *Store) readDocument(entry collections.Entry, key []byte, id string) (Do
 	if err != nil {
 		return Document{}, err
 	}
-	if uint(len(value)) > s.docBytes {
-		return Document{}, fastdb.LimitExceeded
+	if _, err := s.storedObject(value, id); err != nil {
+		return Document{}, err
 	}
-	object, err := decodeObject(value)
-	if err != nil {
+	if revision == 0 {
 		return Document{}, fastdb.Corruption
 	}
-	storedID, _ := object["_id"].(string)
-	_, hasRevision := object["_rev"]
-	if storedID != id || hasRevision || revision == 0 {
-		return Document{}, fastdb.Corruption
-	}
-	current, err := s.catalog.Get(entry.Name)
-	if errors.Is(err, fastdb.NotFound) || (err == nil && current != entry) {
-		return Document{}, fastdb.Conflict
-	}
-	if err != nil {
+	if err := s.checkCollection(entry); err != nil {
 		return Document{}, err
 	}
 	return Document{ID: id, Revision: revision, JSON: value}, nil
+}
+
+func (s *Store) storedObject(value []byte, id string) (map[string]any, error) {
+	if uint(len(value)) > s.docBytes {
+		return nil, fastdb.LimitExceeded
+	}
+	object, err := decodeObject(value)
+	if err != nil {
+		return nil, fastdb.Corruption
+	}
+	storedID, _ := object["_id"].(string)
+	_, hasRevision := object["_rev"]
+	if storedID != id || hasRevision {
+		return nil, fastdb.Corruption
+	}
+	return object, nil
+}
+
+func (s *Store) checkCollection(entry collections.Entry) error {
+	current, err := s.catalog.Get(entry.Name)
+	if errors.Is(err, fastdb.NotFound) || (err == nil && current != entry) {
+		return fastdb.Conflict
+	}
+	return err
 }
