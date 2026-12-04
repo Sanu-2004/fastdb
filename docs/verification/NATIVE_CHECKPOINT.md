@@ -2804,3 +2804,43 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p62-asan-install/include CGO_LDFLAGS=-L/tmp/p62-asan-install/lib \
   LD_LIBRARY_PATH=/tmp/p62-asan-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.3 collection catalog routes (V113)
+
+Started from pushed `edb2780` and reused the V112 native Release stage
+with both codecs. Both new HTTP tests failed before handler changes
+because collection create had no route. After implementation they
+passed against an actual server with disposable native databases.
+
+The tests verify exclusive pagination, database isolation, malformed
+names and confirmation IDs, catalog revision and ID, stale confirmation,
+fresh ID after recreation, closed handles and WAL reopen after server
+restart. Collection drop delegates to the native conditional metadata
+batch. Scheduling the existing cleanup API from the HTTP server remains open.
+
+The final Docker Go stage passed 117 top-level Go tests across eight
+packages, formatting, vet, five full race repetitions, cgo pointer
+checks and server compilation. Twenty-five additional collection
+HTTP race repetitions passed in 4.738 seconds. Go ASan passed all
+eight packages against a fresh ASan/UBSan native library.
+
+The executable smoke ran through
+`docker run --rm -i --network none fastdb-go-test:p63-collections python3 -`.
+It checked name-sorted pagination, retirement, fresh IDs, stale-ID
+rejection, persisted metadata after restart and two clean SIGTERM exits.
+
+```sh
+go test -count=1 -v -run VersionedCollection ./server/httpapi
+go test -race -count=25 -run VersionedCollection ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p63-collections .
+cmake -S . -B /tmp/p63-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p63-asan-install
+cmake --build /tmp/p63-asan --parallel 6
+cmake --install /tmp/p63-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p63-asan-install/include CGO_LDFLAGS=-L/tmp/p63-asan-install/lib \
+  LD_LIBRARY_PATH=/tmp/p63-asan-install/lib go test -asan -count=1 ./...
+```

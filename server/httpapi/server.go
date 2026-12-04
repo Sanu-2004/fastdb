@@ -111,6 +111,8 @@ func Open(config Config) (*Server, error) {
 	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/batch", s.kvBatch)
 	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/scan", s.kvScan)
 	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/compare-and-swap", s.kvCAS)
+	s.routes.HandleFunc("/api/v1/databases/{db}/collections", s.collections)
+	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}", s.collection)
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})

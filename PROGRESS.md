@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `772eb3c` / `main`. V112 verifies the complete P6.2 routes.
+**Last verified base commit / branch:** `edb2780` / `main`. V113 verifies the initial P6.3 collection routes.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.3 — collection and document HTTP APIs.
+**Next task:** P6.3 — document insert, read and revision-guarded edits over HTTP.
 
 ## 1. How to use this file
 
@@ -146,7 +146,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 |---|---|---|---|
 | P6.1 | HTTP server lifecycle/config/shutdown, native handle pinning, validated requests and consistent errors. | DONE | V109–V110 verify local HTTP lifecycle, graceful native lease drain, request-scoped lease acquisition and cancellation, bounded strict JSON, redacted native error mapping and YAML/environment/CLI startup config. |
 | P6.2 | Versioned database, KV CRUD/batch/scan/CAS and maintenance APIs; binary-safe encoding. | DONE | V111–V112 verify lifecycle, binary KV with WAL reopen, conditional batches and scans, confirmed deletion, reopen-required metrics configuration, flush/compaction and real paged storage inventory. |
-| P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | TODO | — |
+| P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | IN_PROGRESS | V113 verifies leased collection create/list/get/drop, bounded pagination, database isolation, stale confirmations and recreation after restart. Document, schema, query and index routes remain. |
 | P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | TODO | — |
 | P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | TODO | — |
 | P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | TODO | — |
@@ -208,7 +208,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V112 verify HTTP probes, errors, request leases, database administration and binary KV routes. Remaining route families, OpenAPI and client verification remain open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V113 verify HTTP probes, errors, request leases, database administration, binary KV and collection catalog routes. Remaining route families, OpenAPI and client verification remain open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
@@ -335,6 +335,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V110 | 2026-12-04 / P6.1 layered config and native requests on `d5b49f6` | Test-first compile, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks, Go ASan and layered executable smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p61-request-leases-errors-and-configuration-v110). | PASS | Baseline 103 Go and 35/35 native passed. Final 108 Go tests passed. The executable applied YAML, environment and CLI overrides and stopped on SIGTERM. |
 | V111 | 2026-12-04 / P6.2 initial database API on `55a3bba` | Test-first HTTP failures, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks, Go ASan and executable REST smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p62-versioned-database-routes-v111). | PASS | All 110 Go tests passed. Live stats reflected native writes, an active lease blocked close, and opening after server restart exposed the preserved registration and revision. |
 | V112 | 2026-12-04 / P6.2 complete on `772eb3c` | Test-first HTTP failures, Linux Docker Release with LZ4/Zstd, vet, five full and 20 focused race repetitions, cgocheck2, native ASan/UBSan, Go ASan and executable REST smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p62-binary-kv-and-maintenance-v112). | PASS | 35/35 native tests and all 115 Go tests passed. Real storage pages reflect active WAL progress, SSTable compaction and persistent-memory checkpoints. |
+| V113 | 2026-12-04 / P6.3 collection catalog on `edb2780` | Test-first HTTP failures, Docker Go target reusing V112's native stage, vet, five full and 25 focused race repetitions, cgocheck2, Go ASan and executable REST smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p63-collection-catalog-routes-v113). | PASS | All 117 Go tests passed. Collection IDs retire atomically and new registrations survive restart. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -864,14 +865,20 @@ These are deliberate boundaries, not completed features:
 - Added guarded deletion, a closed-handle operation metrics change, flush/checkpoint and full LSM compaction. Extended C and Go with additive catalog paging under the engine lock. The manifest remains authoritative and the disk format is unchanged.
 - V112 passed all native and Go tests with both codecs, plus sanitizer, race and cgo checks. Maintenance is synchronous pending P6.5.
 
+### Session 066 — 2026-12-04 — Start the collection catalog API
+
+- Pushed the verified P6.2 checkpoint as `edb2780`. Added collection lifecycle and pagination tests first. The existing server returned 404 for collection create.
+- Added leased collection create, bounded list, detail and confirmed drop. The native catalog handles retirement atomically. Persisted collection IDs remain stable after database reopen and stale IDs cannot drop a recreated name.
+- V113 verified the collection slice. Scheduling the existing bounded cleanup worker against leased databases remains open. The remaining P6.3 endpoint families also remain open.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
 - **Next task ID:** P6.3.
-- **Next action:** Add tests for collection create/list/get/drop with bounded cursors, stable ID confirmation, persistence and new IDs on recreation. Reuse the collection catalog under request leases. Then implement document create/get and revision-guarded edits.
-- **Next commands:** Add `server/httpapi/collections_test.go` and run `go test -count=1 -run VersionedCollection ./server/httpapi` in `fastdb-go-test:p62-complete`.
-- **Last verified good checkpoint:** V112 complete database and KV routes. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p62-binary-kv-and-maintenance-v112) records commands and outcomes.
-- **Working-tree state:** V112 includes native catalog paging, HTTP KV and database maintenance, integration tests and endpoint documentation. Confirm with `git status --short --branch`.
+- **Next action:** Add document insert and GET tests for exact JSON number precision, bounded IDs, ETags and LSM reopen. Call `documents.Store.Insert` and `Get` under the HTTP request lease. Add stale `If-Match` and delete/recreation tests before wiring replacement and deletion. Follow with patches, batch, schema, query and index routes. Query continuations need a signing key stable across request leases because `documents.Open` generates a new key for each store.
+- **Next commands:** Add `server/httpapi/documents_test.go` and run `go test -count=1 -run VersionedDocument ./server/httpapi` with a read-only checkout mount in `fastdb-go-test:p63-collections`. Use `server/documents/store.go` for the document storage API and `server/httpapi/request.go` for leases.
+- **Last verified good checkpoint:** V113 collection catalog routes. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p63-collection-catalog-routes-v113) records commands and outcomes.
+- **Working-tree state:** V113 includes collection routes, integration tests and endpoint documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

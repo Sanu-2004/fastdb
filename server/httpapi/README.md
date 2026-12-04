@@ -180,3 +180,24 @@ printf '\000\377' | curl -X PUT -H 'Content-Type: application/octet-stream' \
 curl "$kv/YQ" | od -An -tx1
 curl -H 'Content-Type: application/json' --data '{"prefix":"","limit":10}' "$kv/scan"
 ```
+
+## Collection catalog routes
+
+Paths are relative to `/api/v1/databases/{db}` and require an open
+database. Collection names use 1 to 63 lowercase letters, digits,
+underscores or hyphens, beginning with a letter or digit. Responses
+identify the collection by name, a 32-digit lowercase hexadecimal ID
+within its database, and its native metadata revision as a decimal string.
+
+| Method and path | Request and result |
+|---|---|
+| `POST /collections` | Create from `{"name":"orders"}`, returning 201, metadata and a Location header |
+| `GET /collections` | List by name with optional `after` and `limit` from 1 to 256 (default 64). The response includes `collections`, `more` and `next_after` when more entries exist. |
+| `GET /collections/{collection}` | Read current collection metadata. Both GET routes also support HEAD. |
+| `DELETE /collections/{collection}` | Retire a collection with `{"confirm_id":"<collection ID>"}`, then return 204 |
+
+Recreating a name allocates a new ID within the database incarnation.
+Confirmation for the retired ID returns 409 against the new collection.
+Drop commits the catalog removal and retirement marker atomically.
+Physical reclamation runs through the bounded collection cleanup API.
+The HTTP server still needs worker scheduling for cleanup.
