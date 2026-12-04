@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `1077985` / `main`. V106 verifies managed secondary indexes.
+**Last verified base commit / branch:** `066b60c` / `main`. V107 verifies indexed batch recovery and schema integration.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.10 — document-layer integration and restart.
+**Next task:** P5.10 — registry lifecycle and collection retirement integration.
 
 ## 1. How to use this file
 
@@ -136,7 +136,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | DONE | V100–V102 verify stock reservations, increments, mixed batches with typed predicates, guard and schema rollback, one winning reservation batch under contention, and complete versus torn batch recovery in both persistent modes. |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | DONE | V103–V104 verify bounded snapshot scans, nested filters and projection, exact scalar order with stable ID ties, signed revision-bound cursors, cancellation, execution statistics and explain. |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | DONE | V105–V106 verify ordered components, durable lifecycle, atomic maintenance and unique claims, explicit indexed query plans with scan parity, and expired-owner revalidation. Lifecycle operations are bounded by snapshot and native batch budgets. |
-| P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | TODO | — |
+| P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | IN_PROGRESS | V107 verifies indexed torn-batch recovery in both persistent modes, stale-policy rejection and uniqueness under strict validation. Managed registry lifecycle and collection retirement/recreation integration remain. |
 
 **P5 exit gate:** Real document storage, optional schema and atomic partial updates work with no lost updates; indexed queries agree with scans.
 
@@ -207,7 +207,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 covers a deterministic multilevel merge larger than the engine budget. P8.3 tracks release-scale concurrent stress, RSS and FD measurements. |
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
-| G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | V106 verifies managed scan parity, a 12-writer uniqueness race and compound-index reopen. The indexed recovery and combined schema transition fixtures are next in P5.10. |
+| G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge against the native shared library. REST and HTTP client verification remains open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
@@ -329,6 +329,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V104 | 2026-12-04 / P5.8 projection, sort, cursor and explain on `d1ccd51` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused repetitions, cgo checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p58-projection-sort-and-stable-cursors-v104). | PASS | Baseline 81 Go and 35/35 native tests passed. Final 85 Go tests passed. Coverage includes nested projection, exact sort, stale and tampered cursors, full-page traversal and the sort budget. |
 | V105 | 2026-12-04 / P5.9 ordered index components on `9fd899c` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused repetitions, cgo checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-ordered-index-components-v105). | PASS | All 88 Go tests passed. The unchanged native layer passed 35/35 in V104. Exact rational comparisons agreed with ordered keys, and a native fixture scan matched query order after LSM reopen. |
 | V106 | 2026-12-04 / P5.9 managed indexes on `1077985` | Test-first compile, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-managed-secondary-indexes-v106). | PASS | Baseline 88 Go and 35/35 native passed. Final 94 Go tests passed. Compound query rows and revisions matched scans across reopen, and one of 12 equivalent-key contenders committed. |
+| V107 | 2026-12-04 / P5.10 indexed recovery on `066b60c` | Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p510-indexed-batch-and-schema-integration-v107). | PASS | All 96 Go tests passed. Both persistent modes recovered the prior indexed batch with consistent document revisions and unique claims. One of eight strict-schema writers won after the stale-policy abort. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -821,14 +822,20 @@ These are deliberate boundaries, not completed features:
 - Added a versioned catalog, bounded atomic create/rebuild/drop, shared collection revision guards and atomic document/index/claim writes. Added explicit hinted query plans with exact ordered keys, residual filters and source-document revalidation. A focused regression reproduced an oversized equality prefix incorrectly failing the hinted scan. It now uses the ordinary index interval and applies the full predicate.
 - V106 verified persistence, fresh IDs, physical entry removal, parity and atomic unique claims. A stale staged writer conflicted after index publication. Collection-scale lifecycle operations can refuse work beyond the supported batch budget. P5.9 is DONE.
 
+### Session 060 — 2026-12-04 — Start combined document integration
+
+- Started from pushed `066b60c`. Added two combined integration tests. Both passed against the existing implementation.
+- Added a torn-tail fixture with live index entries, unique claims, conditional edits and strict schema in LSM and persistent memory. Reopen preserved the prior complete batch and its revisions and claims. The retry committed and survived a second reopen.
+- Verified that an indexed write staged under warn mode cannot publish a document or claim after strict policy activates. Eight valid writers then competed for the same claim and exactly one committed. V107 updates G12 to PASS. P5.10 remains IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.10.
-- **Next action:** Add document-layer integration tests for torn indexed batches in both persistent modes and stale schema policy across index-backed writes. Verify recovered entries, unique claims and document revisions against the scan.
-- **Next commands:** Start `server/documents/index_integration_test.go` and reuse the disposable WAL fixture from `conditional_batch_test.go`. Run `go test -count=1 -run 'ManagedIndex|ManagedUnique|DocumentIntegration' ./server/documents` in `fastdb-go-test:p59-complete`.
-- **Last verified good checkpoint:** V106 managed indexes on base `1077985`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p59-managed-secondary-indexes-v106) records commands and outcomes.
-- **Working-tree state:** V106 contains the managed index catalog, lifecycle, atomic maintenance, hinted scans, tests and ADR. Confirm with `git status --short --branch`.
+- **Next action:** Exercise document, schema and index operations through multiple registry-held database leases and a registry restart. Verify collection drop, bounded cleanup and same-name recreation do not expose an earlier document, schema or claim. Verify memory-only registrations reopen empty alongside preserved persistent instances.
+- **Next commands:** Extend `server/documents/index_integration_test.go` or add a registry/document integration fixture using `server/registry/lifecycle_test.go` and `server/collections/cleanup.go`. Run `go test -count=1 -run 'DocumentIntegration|ManagedIndex|ManagedUnique' ./server/documents` in `fastdb-go-test:p510-index-integration`.
+- **Last verified good checkpoint:** V107 indexed recovery on base `066b60c`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p510-indexed-batch-and-schema-integration-v107) records commands and outcomes.
+- **Working-tree state:** V107 contains combined indexed recovery and stale-policy race tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

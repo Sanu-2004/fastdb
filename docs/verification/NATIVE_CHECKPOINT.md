@@ -2547,3 +2547,41 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p59-install/include CGO_LDFLAGS=-L/tmp/p59-install/lib \
   LD_LIBRARY_PATH=/tmp/p59-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.10 indexed batch and schema integration (V107)
+
+Started from pushed `066b60c` on Docker Linux x86-64 with Go 1.27.4.
+Both integration tests passed against the existing implementation.
+In each persistent mode the fixture flushed or checkpointed indexed
+documents and a strict policy, appended a complete indexed batch and
+then appended a successor. Truncating the final byte of the successor
+preserved the earlier documents, native revisions, index tuples and
+unique claims. It discarded the successor's delete, replacement,
+insert and index changes together. A retry committed and survived
+another reopen. Indexed results matched the document scan throughout.
+
+The schema transition case separately verifies that a write staged
+with a warn policy cannot commit its document or unique claim after
+strict mode activates. Eight concurrent valid writers then competed
+for that claim and exactly one succeeded.
+
+The final Docker Go target passed all 96 Go tests, formatting, vet,
+five full race repetitions and cgo pointer checks. Twenty-five extra
+integration race repetitions passed. All six Go packages also
+passed using Go ASan with a fresh ASan/UBSan native library and
+leak detection. The unchanged native Release layer passed 35/35
+at V106.
+
+```sh
+go test -count=1 -v -run DocumentIntegration ./server/documents
+go test -race -count=25 -run DocumentIntegration ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p510-index-integration .
+cmake -S . -B /tmp/p510-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p510-asan --parallel 6
+cmake --install /tmp/p510-asan --prefix /tmp/p510-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p510-install/include CGO_LDFLAGS=-L/tmp/p510-install/lib \
+  LD_LIBRARY_PATH=/tmp/p510-install/lib go test -asan -count=1 ./...
+```
