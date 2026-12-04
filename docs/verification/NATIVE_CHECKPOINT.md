@@ -3212,3 +3212,50 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   LD_LIBRARY_PATH=/tmp/p66-complete-install/lib go test -asan -count=1 ./...
 ctest --test-dir /tmp/p66-complete-asan --output-on-failure
 ```
+
+## P6.7 bounded raw JSON Lines export (V122)
+
+Started from pushed `09d9efe` on `main`. Added four tests first. The
+initial direct requests used httptest's default host or peer and saw
+403. After using loopback host and peer addresses, all four reached
+the absent endpoint and failed with 404.
+
+The final `fastdb-go-test:p67-export` image passed 152 top-level Go
+tests across eight packages, formatting, vet, five full race
+repetitions, cgocheck2 and server compilation. Twenty focused export
+race repetitions passed in 27.191 seconds. Go ASan passed all eight
+packages against the ASan/UBSan native build. All 35 native Release
+tests passed in 13.86 seconds.
+
+Export tests check server and database admin access, lower-privilege
+and cross-database denial, request validation, binary encodings and
+empty values. The LSM case reads 70 records over multiple pages while
+updates, deletes and inserts run after capture. It verifies the
+snapshot revision, record revisions, order, prefix filtering, exclusion
+of internal metadata and the completion checksum. The byte-limit
+test verifies a terminal error and no success marker, and the cancel
+test verifies a later request can acquire a snapshot.
+
+The executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p67-export python3 -`.
+It wrote binary values in persistent memory, restarted the process,
+reopened the database, streamed a binary prefix and verified the
+SHA-256 from the received record bytes. It used a disposable root.
+
+```sh
+go test -count=1 -run '^TestRawExport' ./server/httpapi
+go test -race -count=20 -run '^TestRawExport' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p67-export .
+docker run --rm --network none fastdb-go-test:p67-export \
+  ctest --test-dir /build --output-on-failure
+cmake -S . -B /tmp/p67-export-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p67-export-install
+cmake --build /tmp/p67-export-asan --parallel 6
+cmake --install /tmp/p67-export-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p67-export-install/include CGO_LDFLAGS=-L/tmp/p67-export-install/lib \
+  LD_LIBRARY_PATH=/tmp/p67-export-install/lib go test -asan -count=1 ./...
+```

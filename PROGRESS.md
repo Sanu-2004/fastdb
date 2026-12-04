@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `841fd60` / `main`. V121 verifies P6.6 HTTP and native telemetry.
+**Last verified base commit / branch:** `09d9efe` / `main`. V122 verifies the first P6.7 export checkpoint.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.7 — consistent backup, verified restore and bounded transfers.
+**Next task:** P6.7 — consistent persistent backups, verified restore and streaming import.
 
 ## 1. How to use this file
 
@@ -150,7 +150,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | DONE | V116–V117 verify bootstrap and persistent service keys, revocation, scoped read/write/admin grants, filtered discovery, TLS-required remote configuration and same-origin restrictions for bearer-only browser access. |
 | P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | DONE | V118–V119 verify rate and burst admission, bounded async flush/compaction, cancellation and drain, job authorization and registration pinning, and atomic retry receipts for typed PATCH across both persistent modes. |
 | P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | DONE | V109 and V113 verify probes and storage catalog. V119–V121 verify job state, protected native metrics, HTTP latency, WAL/cache/Bloom and per-level measurements, and structured log redaction. |
-| P6.7 | Consistent backup/checkpoint, restore to new DB, streaming import/export, verification and restore tests. | TODO | — |
+| P6.7 | Consistent backup/checkpoint, restore to new DB, streaming import/export, verification and restore tests. | IN_PROGRESS | V122 verifies scoped, bounded raw JSON Lines export from one snapshot, including checksum framing, concurrent mutations, cancellation and persistent-memory reopen. Durable backups, restore and import remain. |
 | P6.8 | OpenAPI 3.1, interactive docs and executable C/Go/Python/Java/JS integration examples. | TODO | — |
 | P6.9 | API integration, cgo checks, Go race/vet, authorization/security tests, restart and restore validation. | TODO | — |
 
@@ -208,8 +208,8 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V119 verify HTTP probes, request leases, database administration, binary KV, document APIs, authentication, rate admission and maintenance jobs. Remaining route families, OpenAPI and client verification remain open. |
-| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. V116–V120 verify bearer access, scoped roles, HTTPS, rate limits, job authorization and administrator-only metrics. Backup and transfer authorization and the final security review remain open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V122 verify probes, request leases, database administration, binary KV, document APIs, authentication, rate admission, maintenance jobs, metrics and raw export. Remaining route families, OpenAPI and client verification remain open. |
+| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. V116–V122 verify bearer access, scoped roles, HTTPS, rate limits, job authorization, administrator-only metrics and scoped raw export. Backup, import and restore authorization and the final security review remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
@@ -344,6 +344,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V119 | 2026-12-05 / P6.5 completion on `d3ebdd7` | Test-first build failure, pinned Docker Go build, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan and compiled asynchronous-maintenance smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p65-maintenance-jobs-and-atomic-retry-receipts-v119). | PASS | All 144 Go tests and the unchanged 35-test native baseline passed. Simultaneous retries committed one typed edit, recovered its receipt and preserved subsequent edits. |
 | V120 | 2026-12-05 / P6.6 scrape on `2d1d95d` | Test-first missing route, pinned Go Docker build, vet, five full and 25 focused race repetitions, cgocheck2, Go ASan and executable Prometheus smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p66-native-prometheus-scrape-v120). | PASS | All 146 Go tests passed. Scrape values matched published SSTable bytes and job state. Closed registrations exported only the open gauge. |
 | V121 | 2026-12-05 / P6.6 completion on `841fd60` | Checkpoint rerun, test-first compile failure, pinned Docker build, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan, native ASan/UBSan and compiled-server telemetry smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p66-request-and-engine-telemetry-v121). | PASS | 148 Go tests and 35 native tests passed. Scrape measurements matched independent native statistics. Request and transport logs omitted sensitive fixture values. |
+| V122 | 2026-12-05 / P6.7 export on `09d9efe` | Four test-first 404 failures, pinned Docker build, Release CTest, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan and compiled-server export smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p67-bounded-raw-json-lines-export-v122). | PASS | 152 Go tests and 35 native tests passed. The snapshot held across page boundaries, updates, deletes and inserts. The binary prefix export passed byte, checksum, authorization and cancellation assertions. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -928,14 +929,20 @@ These are deliberate boundaries, not completed features:
 - Added fixed-route request metrics and redacted request, transport and collection-cleanup logs. Prometheus samples real native WAL, cache, Bloom and level statistics while holding database leases. HTTP latency and optional native operation instrumentation have independent lifetimes.
 - V121 passed the full pinned Docker verification, native and Go sanitizer checks and a compiled-server smoke. P6.6 is DONE. The metrics documentation lists open release-level observability coverage for pending compaction bytes, amplification, FDs, stalls and recovery timing.
 
+### Session 075 — 2026-12-05 — Start bounded snapshot exports
+
+- Pushed P6.6 as `09d9efe` before adding four raw export tests. After correcting the loopback test fixture, each new case reached the missing route and received 404.
+- Added database-administrator raw export with a single native snapshot and request lease. The stream uses bounded native pages, a 4 MiB response limit, a 4,096-record cap and a verified completion frame. The raw transfer captures visible values only and excludes TTL deadlines, schema, index and other internal data.
+- V122 exercised prefix filtering, binary and empty values, internal namespace isolation, concurrent changes after capture, cancellation, bounded incomplete output and export after persistent-memory reopen. P6.7 remains IN_PROGRESS for backups, restore and import.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
 - **Next task ID:** P6.7.
-- **Next action:** Add authorization, binary round-trip framing and concurrent-mutation tests for a bounded raw export captured from a native snapshot. Then wire the export to a request lease and keep durable backup, import and restore work open.
-- **Next commands:** Add HTTP export integration tests under `server/httpapi` and run `go test -count=1 -run '^TestRawExport' ./server/httpapi` in `fastdb-go-test:p66-complete` with a read-only checkout mount.
-- **Last verified good checkpoint:** V121 complete HTTP and native telemetry. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p66-request-and-engine-telemetry-v121) records commands and outcomes.
-- **Working-tree state:** V121 includes metrics and structured logging, endpoint documentation and verification evidence. Confirm with `git status --short --branch`.
+- **Next action:** Test and implement persistent backup capture for LSM and persistent memory. At one committed revision, capture the manifest and retain the referenced checkpoint, SSTables and exact required WAL extents. Verify later writes and compaction cannot enter or invalidate the captured backup. Restore to a fresh controlled database and check CRC validation, TTL/schema/index preservation and continued writes. Build raw import against the exported framing after the backup/restore checkpoint.
+- **Next commands:** Inspect `src/core/disk.c`, `src/core/engine.c` and `src/core/snapshot.c` for manifest/WAL synchronization and version pinning. Start with native backup capture/reopen coverage under `tests/native` and run the relevant CTest cases in the Docker `build` stage. Preserve `go test -count=1 -run '^TestRawExport' ./server/httpapi` via `fastdb-go-test:p67-export`.
+- **Last verified good checkpoint:** V122 bounded raw JSON Lines export. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p67-bounded-raw-json-lines-export-v122) records commands and outcomes.
+- **Working-tree state:** V122 includes the raw export route, tests, endpoint documentation and verification evidence. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

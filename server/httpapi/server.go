@@ -204,6 +204,7 @@ func (s *Server) registerDatabaseRoutes() {
 	add(database+"/flush", admin, admin, s.databaseFlush)
 	add(database+"/compact", admin, admin, s.databaseCompact)
 	add(database+"/storage", read, read, s.databaseStorage)
+	add(database+"/export", admin, admin, s.exportRaw)
 	add(database+"/kv/{key}", read, write, s.kvKey)
 	add("POST "+database+"/kv/batch", write, write, s.kvBatch)
 	add("POST "+database+"/kv/scan", read, read, s.kvScan)

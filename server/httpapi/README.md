@@ -332,6 +332,35 @@ curl "$kv/YQ" | od -An -tx1
 curl -H 'Content-Type: application/json' --data '{"prefix":"","limit":10}' "$kv/scan"
 ```
 
+### Raw JSON Lines export
+
+`POST /api/v1/databases/{db}/export` requires a database administrator
+or the bootstrap administrator. Send `application/json` and
+`{"format":"raw_jsonl"}`. An optional `prefix` selects logical raw keys
+by canonical unpadded base64url. The operation also accepts an explicit
+request to export a memory database and writes no server-side export file.
+
+The response streams `application/x-ndjson` in unsigned key order from
+one native snapshot. The header identifies format `fastdb-raw-jsonl-v1`
+and the capture revision. Each record supplies its own decimal-string
+revision, base64url key and base64url value. An empty value is encoded as
+the empty string. The stream contains visible raw records from the
+capture only. Document data, schema, indexes, internal metadata, TTL
+deadlines and older versions are outside this transfer format.
+
+Accept the export after receiving an `end` frame and verifying its
+`count` and lowercase hexadecimal `sha256` against the exact `record`
+lines, including each line's final LF byte. A storage or limit error
+after streaming begins returns an `error` frame with a stable `code`.
+Transport failures and cancellation can leave the stream without a
+terminal frame. Treat any stream without a verified `end` as incomplete.
+
+The per-request limits are 4,096 records and 4 MiB of response bytes,
+including framing. Native snapshot and scan budgets also apply. The
+database lease and its single snapshot slot remain held until the
+request finishes. Independent prefix exports capture independent
+revisions. Durable backup, import and restore are separate work.
+
 ## Collection catalog routes
 
 Paths are relative to `/api/v1/databases/{db}` and require an open
