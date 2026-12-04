@@ -63,8 +63,8 @@ with `--memory-persistent /data`, or use `--help` to list commands. Use a
 separate volume per database. For a bind mount, give UID 10001 permission to
 write its directory. Run the offline exporter with
 `--entrypoint /usr/local/bin/fastdb-legacy-export` and separate source and
-destination mounts. The Go server and Studio remain separate pending
-milestones.
+destination mounts. The Docker `go-test` target builds and tests the
+[loopback development server](server/httpapi/README.md).
 
 ## Benchmarks
 

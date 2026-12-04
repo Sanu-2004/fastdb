@@ -17,6 +17,11 @@
 !server/kv/*.go
 !server/documents/
 !server/documents/*.go
+!server/httpapi/
+!server/httpapi/*.go
+!cmd/
+!cmd/fastdb-server/
+!cmd/fastdb-server/*.go
 !cmake/
 !cmake/*.cmake.in
 !configs/

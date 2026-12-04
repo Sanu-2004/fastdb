@@ -1,0 +1,62 @@
+//go:build linux
+
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+type responseError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		writeError(w, r, http.StatusServiceUnavailable, "server_busy", "request capacity is full")
+		return
+	}
+	if r.URL.Path != "/health" && r.URL.Path != "/ready" {
+		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET or HEAD")
+		return
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "probes accept no query parameters or body")
+		return
+	}
+	if r.URL.Path == "/ready" && !s.ready() {
+		writeError(w, r, http.StatusServiceUnavailable, "not_ready", "server is not ready")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, struct {
+		Status string `json:"status"`
+	}{Status: "ok"})
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	writeJSON(w, r, status, struct {
+		Error responseError `json:"error"`
+	}{Error: responseError{Code: code, Message: message}})
+}
+
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		// Probe response types are fixed. A disconnected client may stop
+		// reading after the status was sent.
+		_ = json.NewEncoder(w).Encode(body)
+	}
+}

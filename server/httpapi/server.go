@@ -1,0 +1,172 @@
+//go:build linux
+
+// Package httpapi owns the FastDB HTTP listener and registry lifecycle.
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"sync"
+	"time"
+
+	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/registry"
+)
+
+const (
+	defaultListenAddress = "127.0.0.1:8080"
+	defaultConcurrency   = 32
+	maxConcurrency       = 256
+)
+
+// Config configures the loopback development server. DataRoot names an
+// existing private registry directory. Zero request concurrency uses 32.
+type Config struct {
+	DataRoot              string
+	ListenAddress         string
+	LocalDevelopment      bool
+	MaxConcurrentRequests int
+}
+
+type serverState uint8
+
+const (
+	serverPending serverState = iota
+	serverServing
+	serverDraining
+	serverStopped
+)
+
+// Server owns its listener and registry. It must not be copied.
+type Server struct {
+	mu       sync.Mutex
+	state    serverState
+	listener net.Listener
+	registry *registry.Registry
+	http     *http.Server
+	slots    chan struct{}
+}
+
+// Open validates local configuration, opens the native registry and binds
+// the listener. Requests begin when Serve runs.
+func Open(config Config) (*Server, error) {
+	if config.ListenAddress == "" {
+		config.ListenAddress = defaultListenAddress
+	}
+	if config.MaxConcurrentRequests == 0 {
+		config.MaxConcurrentRequests = defaultConcurrency
+	}
+	if config.DataRoot == "" || !config.LocalDevelopment || !loopbackAddress(config.ListenAddress) ||
+		config.MaxConcurrentRequests < 1 || config.MaxConcurrentRequests > maxConcurrency {
+		return nil, fastdb.InvalidArgument
+	}
+	reg, err := registry.Open(config.DataRoot)
+	if err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("tcp", config.ListenAddress)
+	if err != nil {
+		return nil, errors.Join(err, reg.Close())
+	}
+	s := &Server{
+		registry: reg,
+		listener: listener,
+		slots:    make(chan struct{}, config.MaxConcurrentRequests),
+	}
+	s.http = &http.Server{
+		Handler:           http.HandlerFunc(s.handle),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	return s, nil
+}
+
+func loopbackAddress(address string) bool {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Zone() != "" || !ip.Unmap().IsLoopback() {
+		return false
+	}
+	_, err = strconv.ParseUint(port, 10, 16)
+	return err == nil
+}
+
+// Addr returns the bound listener address, including an assigned port.
+func (s *Server) Addr() net.Addr { return s.listener.Addr() }
+
+// Serve accepts HTTP requests until the listener or server shuts down.
+// Call Shutdown to release registry ownership even after a Serve error.
+func (s *Server) Serve() error {
+	s.mu.Lock()
+	switch s.state {
+	case serverPending:
+		s.state = serverServing
+	case serverServing:
+		s.mu.Unlock()
+		return fastdb.Busy
+	default:
+		s.mu.Unlock()
+		return fastdb.Closed
+	}
+	s.mu.Unlock()
+	err := s.http.Serve(s.listener)
+	s.mu.Lock()
+	if s.state == serverServing {
+		s.state = serverDraining
+	}
+	s.mu.Unlock()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Shutdown stops admission and drains HTTP work before closing the registry.
+// A timed out drain or a registry close error can be retried.
+func (s *Server) Shutdown(ctx context.Context) error {
+	if ctx == nil {
+		return fastdb.InvalidArgument
+	}
+	s.mu.Lock()
+	if s.state == serverStopped {
+		s.mu.Unlock()
+		return nil
+	}
+	s.state = serverDraining
+	s.mu.Unlock()
+	if err := s.http.Shutdown(ctx); err != nil {
+		return err
+	}
+	listenerErr := s.listener.Close()
+	if errors.Is(listenerErr, net.ErrClosed) {
+		listenerErr = nil
+	}
+	if err := s.registry.Close(); err != nil {
+		return errors.Join(listenerErr, err)
+	}
+	s.mu.Lock()
+	s.state = serverStopped
+	s.mu.Unlock()
+	return listenerErr
+}
+
+func (s *Server) ready() bool {
+	s.mu.Lock()
+	serving := s.state == serverServing
+	s.mu.Unlock()
+	if !serving {
+		return false
+	}
+	_, err := s.registry.List()
+	return err == nil
+}

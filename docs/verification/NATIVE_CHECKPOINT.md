@@ -2623,3 +2623,48 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p510-final-install/include CGO_LDFLAGS=-L/tmp/p510-final-install/lib \
   LD_LIBRARY_PATH=/tmp/p510-final-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.1 local HTTP lifecycle (V109)
+
+Started from pushed `9e07b6d` on Docker Linux x86-64 with Go 1.27.4.
+Five tests preceded the implementation. The initial focused build
+failed on the missing server API. The first full image build then
+failed because the command source was excluded by `.dockerignore`.
+The corrected Go target included both source directories.
+
+The final Docker target passed all 103 Go tests, formatting, vet, five
+full race repetitions, cgo pointer checks and compilation of
+`/usr/local/bin/fastdb-server`. Thirty additional HTTP race repetitions
+passed. All seven Go test packages passed with Go ASan against a
+fresh native ASan/UBSan library and leak detection. The unchanged
+native Release layer passed 35/35 at V108.
+
+The tests exercised live loopback probes, HTTP methods, body/query
+validation, stable JSON errors, bounded admission, cleanup after a
+listen failure and shutdown before serving. A blocked native request
+held its lease across a timed-out drain, completed a write, and
+released ownership on retry. Its write survived registry reopen.
+
+The executable smoke ran in a network-isolated container using
+`docker run --rm -i --network none fastdb-go-test:p61-http python3 -`.
+The fixture used a temporary private root and checked exit code 1 for
+both missing `-dev-local` and wildcard binding. It started the built
+command twice against that root with
+`fastdb-server -dev-local -data-root <fixture> -listen 127.0.0.1:0`,
+read the assigned address from the JSON log, checked both probes for
+HTTP 200 and `{"status":"ok"}`, then sent SIGTERM and checked exit
+code zero.
+
+```sh
+go test -count=1 -v ./server/httpapi
+go test -race -count=30 ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p61-http .
+cmake -S . -B /tmp/p61-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p61-asan --parallel 6
+cmake --install /tmp/p61-asan --prefix /tmp/p61-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p61-install/include CGO_LDFLAGS=-L/tmp/p61-install/lib \
+  LD_LIBRARY_PATH=/tmp/p61-install/lib go test -asan -count=1 ./...
+```

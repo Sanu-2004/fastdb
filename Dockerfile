@@ -49,11 +49,14 @@ COPY server/namespace/ server/namespace/
 COPY server/collections/ server/collections/
 COPY server/kv/ server/kv/
 COPY server/documents/ server/documents/
-RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/*/*.go)" \
+COPY server/httpapi/ server/httpapi/
+COPY cmd/fastdb-server/ cmd/fastdb-server/
+RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/*/*.go cmd/*/*.go)" \
     && go vet ./... \
     && go test -count=1 -v ./... \
     && go test -race -count=5 ./... \
-    && GOEXPERIMENT=cgocheck2 go test -count=1 ./...
+    && GOEXPERIMENT=cgocheck2 go test -count=1 ./... \
+    && go build -o /usr/local/bin/fastdb-server ./cmd/fastdb-server
 
 FROM ${DEBIAN_BASE} AS runtime
 ARG FASTDB_ENABLE_LZ4

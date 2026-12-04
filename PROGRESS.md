@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `779c61b` / `main`. V108 verifies registry restart and collection retirement.
+**Last verified base commit / branch:** `9e07b6d` / `main`. V109 verifies the local HTTP server lifecycle.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.1 — HTTP server lifecycle and local health probes.
+**Next task:** P6.1 — request-scoped native leases, configuration and error mapping.
 
 ## 1. How to use this file
 
@@ -144,7 +144,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
-| P6.1 | HTTP server lifecycle/config/shutdown, native handle pinning, validated requests and consistent errors. | TODO | — |
+| P6.1 | HTTP server lifecycle/config/shutdown, native handle pinning, validated requests and consistent errors. | IN_PROGRESS | V109 verifies the Linux command, explicit numeric-loopback admission, HTTP probes, bounded in-flight handlers, JSON validation errors and shutdown with a leased native handle. Versioned request handlers, shared native error mapping and layered configuration remain. |
 | P6.2 | Versioned database, KV CRUD/batch/scan/CAS and maintenance APIs; binary-safe encoding. | TODO | — |
 | P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | TODO | — |
 | P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | TODO | — |
@@ -208,7 +208,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge against the native shared library. REST and HTTP client verification remains open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109 verifies local probes and a leased native request during HTTP shutdown. The versioned REST API and client verification remain open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
@@ -331,6 +331,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V106 | 2026-12-04 / P5.9 managed indexes on `1077985` | Test-first compile, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-managed-secondary-indexes-v106). | PASS | Baseline 88 Go and 35/35 native passed. Final 94 Go tests passed. Compound query rows and revisions matched scans across reopen, and one of 12 equivalent-key contenders committed. |
 | V107 | 2026-12-04 / P5.10 indexed recovery on `066b60c` | Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p510-indexed-batch-and-schema-integration-v107). | PASS | All 96 Go tests passed. Both persistent modes recovered the prior indexed batch with consistent document revisions and unique claims. One of eight strict-schema writers won after the stale-policy abort. |
 | V108 | 2026-12-04 / P5.10 registry restart and retirement on `779c61b` | Docker Go target, vet, five full Go race repetitions, 20 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p510-registry-restart-and-collection-retirement-v108). | PASS | Baseline 96 Go and 35/35 native tests passed. Final 98 Go tests passed. Registry restart preserved both persistent document stores. Bounded retirement deleted the nine old records and preserved the recreated collection. |
+| V109 | 2026-12-04 / P6.1 local HTTP lifecycle on `9e07b6d` | Test-first compile, Docker Go target, vet, five full race repetitions, 30 HTTP race repetitions, cgo checks, Go ASan and executable smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p61-local-http-lifecycle-v109). | PASS | All 103 Go tests passed. The command refused implicit and wildcard access, served both probes and stopped on SIGTERM. A timed-out HTTP drain retained its native lease and the write survived reopen. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -835,14 +836,20 @@ These are deliberate boundaries, not completed features:
 - Managed LSM and checkpointed stores reopened with matching document revisions, strict schema and unique claims. The memory registration reopened empty and its document/schema canary was absent from the registry root files.
 - Restart resumed collection cleanup in one-record steps and removed both documents, both schema records, the index catalog and both entries and claims. Same-name recreation used a fresh collection ID, accepted the previously claimed value, rejected the old cursor and survived cleanup intact. V108 passed. P5.10 and P5 are DONE.
 
+### Session 062 — 2026-12-04 — Start the HTTP service
+
+- Started from pushed `9e07b6d`. Added five lifecycle tests before code. The test build failed on the missing HTTP server package API.
+- Added the Linux `fastdb-server` command, explicit loopback development mode, private registry ownership, real liveness and readiness, bounded request admission and JSON error responses. Shutdown drains HTTP before native close and can be retried after a timeout in the embedded Go API.
+- The first Docker build found the new command was excluded by the context allowlist. Added both HTTP and command source trees to the allowlist. V109 verifies the built command, probes, and leased write during shutdown. P6.1 remains IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
 - **Next task ID:** P6.1.
-- **Next action:** Add HTTP lifecycle tests for an explicitly enabled loopback development server, real liveness and readiness, bounded request admission and drain before releasing registry ownership. Implement the initial runnable server against the Linux registry.
-- **Next commands:** Add `server/httpapi/server_test.go` and use `server/registry/lifecycle.go` as the native ownership contract. Run `go test -count=1 ./server/httpapi` in `fastdb-go-test:p510-complete`.
-- **Last verified good checkpoint:** V108 registry restart and retirement on base `779c61b`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p510-registry-restart-and-collection-retirement-v108) records commands and outcomes.
-- **Working-tree state:** V108 adds registry-owned document and retirement integration tests. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for a reusable request-scoped native lease path and stable HTTP mapping for native failures, with bounded JSON decoding and cancellation. Add layered YAML/environment/CLI configuration tests for precedence and validation. Keep data endpoints within explicit loopback development mode until authentication is wired.
+- **Next commands:** Extend `server/httpapi/server_test.go` and use `server/registry/lifecycle.go` as the ownership contract. Run `go test -count=1 ./server/httpapi ./cmd/fastdb-server` in `fastdb-go-test:p61-http`.
+- **Last verified good checkpoint:** V109 local HTTP lifecycle on base `9e07b6d`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p61-local-http-lifecycle-v109) records commands and outcomes.
+- **Working-tree state:** V109 contains the Go HTTP package, Linux command, real lifecycle tests, development instructions and Docker build integration. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
