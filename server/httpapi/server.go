@@ -53,20 +53,22 @@ const (
 
 // Server owns its listener and registry. It must not be copied.
 type Server struct {
-	mu               sync.Mutex
-	state            serverState
-	listener         net.Listener
-	registry         *registry.Registry
-	http             *http.Server
-	slots            chan struct{}
-	routes           *http.ServeMux
-	maxRequestBytes  int64
-	cursorSecret     [32]byte
-	localDevelopment bool
-	adminKeyHash     [32]byte
-	requestRate      *requestLimiter
-	cleanupCancel    context.CancelFunc
-	cleanupDone      chan struct{}
+	mu                sync.Mutex
+	state             serverState
+	listener          net.Listener
+	registry          *registry.Registry
+	http              *http.Server
+	slots             chan struct{}
+	routes            *http.ServeMux
+	maxRequestBytes   int64
+	cursorSecret      [32]byte
+	localDevelopment  bool
+	adminKeyHash      [32]byte
+	requestRate       *requestLimiter
+	cleanupCancel     context.CancelFunc
+	cleanupDone       chan struct{}
+	jobs              *maintenanceQueue
+	maintenanceAction func(*fastdb.DB, string) error
 }
 
 // ResolveConfig applies defaults and validates the effective server settings.
@@ -140,14 +142,16 @@ func Open(config Config) (*Server, error) {
 		return nil, errors.Join(err, reg.Close())
 	}
 	s := &Server{
-		registry:         reg,
-		listener:         listener,
-		slots:            make(chan struct{}, config.MaxConcurrentRequests),
-		routes:           http.NewServeMux(),
-		maxRequestBytes:  config.MaxRequestBytes,
-		cursorSecret:     cursorSecret,
-		localDevelopment: config.LocalDevelopment,
-		adminKeyHash:     adminKeyHash,
+		registry:          reg,
+		listener:          listener,
+		slots:             make(chan struct{}, config.MaxConcurrentRequests),
+		routes:            http.NewServeMux(),
+		maxRequestBytes:   config.MaxRequestBytes,
+		cursorSecret:      cursorSecret,
+		localDevelopment:  config.LocalDevelopment,
+		adminKeyHash:      adminKeyHash,
+		jobs:              newMaintenanceQueue(maintenanceQueueCapacity, maintenanceHistoryLimit),
+		maintenanceAction: runMaintenance,
 	}
 	if config.RequestsPerSecond != 0 {
 		s.requestRate = newRequestLimiter(config.RequestsPerSecond, config.RequestBurst, time.Now)
@@ -156,6 +160,7 @@ func Open(config Config) (*Server, error) {
 	s.routes.HandleFunc("/ready", s.probe)
 	s.routes.HandleFunc("/api/v1/auth/keys", s.apiKeys)
 	s.routes.HandleFunc("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
+	s.routes.HandleFunc("/api/v1/jobs/{job}", s.maintenanceJob)
 	s.routes.HandleFunc("/api/v1/databases", s.databases)
 	s.routes.HandleFunc("/api/v1/databases/{db}/permissions", s.databasePermissions)
 	s.registerDatabaseRoutes()
@@ -195,7 +200,7 @@ func (s *Server) registerDatabaseRoutes() {
 	add(database+"/collections", read, admin, s.collections)
 	add(collection, read, admin, s.collection)
 	add(collection+"/documents", write, write, s.insertDocument)
-	add(collection+"/documents/{id}", read, write, s.document)
+	add(documentRecordPattern, read, write, s.document)
 	add(collection+"/batch", write, write, s.documentBatch)
 	add(collection+"/schema", read, admin, s.schema)
 	add(collection+"/schema/validate", read, read, s.validateSchema)
@@ -229,6 +234,7 @@ func (s *Server) Serve() error {
 	s.mu.Lock()
 	switch s.state {
 	case serverPending:
+		s.jobs.start(s.executeJob)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		s.cleanupCancel, s.cleanupDone = cancel, done
@@ -256,6 +262,7 @@ func (s *Server) Serve() error {
 		s.state = serverDraining
 	}
 	s.cleanupCancel()
+	s.jobs.stop()
 	s.mu.Unlock()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
@@ -275,6 +282,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	s.state = serverDraining
+	s.jobs.stop()
 	if s.cleanupCancel != nil {
 		s.cleanupCancel()
 	}
@@ -283,9 +291,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if err := s.http.Shutdown(ctx); err != nil {
 		return err
 	}
-	if cleanupDone != nil {
+	for _, done := range []<-chan struct{}{cleanupDone, s.jobs.done} {
+		if done == nil {
+			continue
+		}
 		select {
-		case <-cleanupDone:
+		case <-done:
 		case <-ctx.Done():
 			return ctx.Err()
 		}

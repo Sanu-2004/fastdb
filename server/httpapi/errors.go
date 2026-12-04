@@ -40,16 +40,19 @@ var nativeResponses = []struct {
 }
 
 func writeAPIError(w http.ResponseWriter, r *http.Request, err error) {
+	mapping := resolveAPIError(err)
+	writeError(w, r, mapping.status, mapping.code, mapping.message)
+}
+
+func resolveAPIError(err error) apiError {
 	var requestErr *apiError
 	if errors.As(err, &requestErr) {
-		writeError(w, r, requestErr.status, requestErr.code, requestErr.message)
-		return
+		return *requestErr
 	}
 	for _, mapping := range nativeResponses {
 		if errors.Is(err, mapping.cause) {
-			writeError(w, r, mapping.status, mapping.code, mapping.message)
-			return
+			return mapping.apiError
 		}
 	}
-	writeError(w, r, http.StatusInternalServerError, "internal_error", "the request could not be completed")
+	return apiError{http.StatusInternalServerError, "internal_error", "the request could not be completed"}
 }

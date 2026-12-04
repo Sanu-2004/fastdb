@@ -288,6 +288,18 @@ type Lease struct {
 
 // Acquire pins an already-open database.
 func (r *Registry) Acquire(name string) (*Lease, error) {
+	return r.acquire(name, "")
+}
+
+// AcquireByID pins a handle only if the registration still has the supplied ID.
+func (r *Registry) AcquireByID(name, id string) (*Lease, error) {
+	if !ValidID(id) {
+		return nil, fastdb.InvalidArgument
+	}
+	return r.acquire(name, id)
+}
+
+func (r *Registry) acquire(name, expectedID string) (*Lease, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.usable(); err != nil {
@@ -296,6 +308,9 @@ func (r *Registry) Acquire(name string) (*Lease, error) {
 	entry, ok := r.entries[name]
 	if !ok {
 		return nil, fastdb.NotFound
+	}
+	if expectedID != "" && entry.ID != expectedID {
+		return nil, fastdb.Conflict
 	}
 	handle := r.live[entry.ID]
 	if entry.State != Ready || handle == nil {

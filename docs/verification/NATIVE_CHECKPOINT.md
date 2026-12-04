@@ -3086,3 +3086,47 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p65-rate-install/include CGO_LDFLAGS=-L/tmp/p65-rate-install/lib \
   LD_LIBRARY_PATH=/tmp/p65-rate-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.5 maintenance jobs and atomic retry receipts (V119)
+
+Started from pushed `d3ebdd7` on Docker Linux x86-64. The baseline
+passed 140 top-level Go tests across eight packages and 35/35 native
+CTests. Four new tests first failed to compile because the job API and
+scheduler were absent.
+
+The final `fastdb-go-test:p65-complete` image passed all 144 top-level
+Go tests, formatting, vet, five full race repetitions, cgocheck2 and
+server compilation. Twenty focused race repetitions passed in 18.295
+seconds. Go ASan passed all eight packages with a fresh ASan/UBSan
+native build and leak checking. Native Release inputs were unchanged.
+
+Job tests verify queue backpressure, queued cancellation, active native
+leases and shutdown drain, role checks and grant changes before dispatch,
+database recreation conflicts and actual SSTable publication. Receipt
+tests verify concurrent replay, rejection on a mismatched payload,
+unsupported routes, preservation of later updates and WAL-only reopen in
+LSM and persistent memory.
+
+The built-server smoke used
+`docker run --rm -i --network none fastdb-go-test:p65-complete python3 -`.
+It performed a keyed typed patch, polled a real asynchronous flush to
+success, inspected the published SSTable and replayed the original
+document and ETag after the flush.
+
+```sh
+docker run --rm --network none fastdb-go-test:p65-rate sh -ec \
+  'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+go test -count=1 -v -run 'MaintenanceJob|Idempotency' ./server/httpapi
+go test -race -count=20 -run 'MaintenanceJob|Idempotency|RequestRate' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p65-complete .
+cmake -S . -B /tmp/p65-complete-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p65-complete-install
+cmake --build /tmp/p65-complete-asan --parallel 6
+cmake --install /tmp/p65-complete-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p65-complete-install/include CGO_LDFLAGS=-L/tmp/p65-complete-install/lib \
+  LD_LIBRARY_PATH=/tmp/p65-complete-install/lib go test -asan -count=1 ./...
+```

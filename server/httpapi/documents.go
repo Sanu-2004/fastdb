@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,10 @@ import (
 	"github.com/Sanu-2004/fastdb/server/documents"
 	"github.com/Sanu-2004/fastdb/server/registry"
 )
+
+const documentRecordPattern = "/api/v1/databases/{db}/collections/{collection}/documents/{id}"
+
+var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 const maxViolationPathBytes = 512
 
@@ -43,6 +48,14 @@ func documentViolations(issues []documents.Violation, truncated bool) ([]documen
 }
 
 func writeDocumentError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, documents.ErrIdempotencyConflict) {
+		writeError(w, r, http.StatusConflict, "idempotency_conflict", "the key identifies a different update")
+		return
+	}
+	if errors.Is(err, documents.ErrIdempotencyCapacity) {
+		writeError(w, r, http.StatusTooManyRequests, "idempotency_capacity", "the receipt slot is in use")
+		return
+	}
 	if errors.Is(err, documents.ErrConditionFailed) {
 		writeError(w, r, http.StatusConflict, "condition_failed", "the document condition did not match")
 		return
@@ -235,10 +248,27 @@ func (s *Server) editDocument(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 	collection := r.PathValue("collection")
+	idempotencyKey := r.Header.Get("Idempotency-Key")
 	var doc documents.Document
 	err = s.withDocuments(r, func(store *documents.Store, incarnation string) error {
 		if incarnation != match.incarnation {
 			return staleDocument()
+		}
+		if idempotencyKey != "" {
+			actor := principal(r)
+			scope := actor.keyID
+			if actor.serverAdmin {
+				scope = "server-admin"
+			}
+			token := sha256.Sum256([]byte(scope + "\x00" + idempotencyKey))
+			var err error
+			doc, err = store.UpdateOnce(collection, id, match.revision, input, token)
+			if errors.Is(err, fastdb.Conflict) && !errors.Is(err, documents.ErrConditionFailed) {
+				if check := checkDocumentRevision(store, collection, id, match.revision); check != nil {
+					return check
+				}
+			}
+			return err
 		}
 		if err := checkDocumentRevision(store, collection, id, match.revision); err != nil {
 			return err

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
 )
 
 type responseError struct {
@@ -38,6 +40,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r = authorized
+		if keys := r.Header.Values("Idempotency-Key"); len(keys) != 0 {
+			_, pattern := s.routes.Handler(r)
+			if r.Method != http.MethodPatch || pattern != documentRecordPattern || jsonMediaType(r) != "application/json" {
+				writeError(w, r, http.StatusBadRequest, "idempotency_unsupported", "idempotency keys apply to typed document PATCH")
+				return
+			}
+			if len(keys) != 1 || !idempotencyKeyPattern.MatchString(keys[0]) {
+				writeAPIError(w, r, fastdb.InvalidArgument)
+				return
+			}
+		}
 	}
 	s.routes.ServeHTTP(w, r)
 }

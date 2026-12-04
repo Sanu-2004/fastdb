@@ -191,6 +191,11 @@ func (s *Store) encodeDocument(object map[string]any) ([]byte, error) {
 }
 
 func (s *Store) writeDocumentAt(entry collections.Entry, key []byte, id string, expectedRevision uint64, encoded []byte, object map[string]any) (Document, error) {
+	return s.writeDocumentWithReceipt(entry, key, id, expectedRevision, encoded, object, nil)
+}
+
+func (s *Store) writeDocumentWithReceipt(entry collections.Entry, key []byte, id string, expectedRevision uint64,
+	encoded []byte, object map[string]any, receipt *updateReceipt) (Document, error) {
 	policy, err := s.loadPolicy(entry)
 	if err != nil {
 		return Document{}, err
@@ -203,7 +208,12 @@ func (s *Store) writeDocumentAt(entry collections.Entry, key []byte, id string, 
 	if err != nil {
 		return Document{}, err
 	}
-	revision, err := s.commitDocument(entry, key, expectedRevision, encoded, &policy)
+	if receipt != nil {
+		receipt.image.JSON = encoded
+		receipt.image.Warnings = validation.Issues
+		receipt.image.Truncated = validation.Truncated
+	}
+	revision, err := s.commitDocuments(entry, []documentWrite{{key: key, revision: expectedRevision, value: encoded}}, &policy, receipt)
 	if err != nil {
 		return Document{}, err
 	}
@@ -213,7 +223,7 @@ func (s *Store) writeDocumentAt(entry collections.Entry, key []byte, id string, 
 
 // A nil document value stages deletion. An encoded JSON object is non-nil.
 func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevision uint64, value []byte, policy *schemaPolicy) (uint64, error) {
-	return s.commitDocuments(entry, []documentWrite{{key: key, revision: expectedRevision, value: value}}, policy)
+	return s.commitDocuments(entry, []documentWrite{{key: key, revision: expectedRevision, value: value}}, policy, nil)
 }
 
 type documentWrite struct {
@@ -222,7 +232,7 @@ type documentWrite struct {
 	value    []byte
 }
 
-func (s *Store) commitDocuments(entry collections.Entry, writes []documentWrite, policy *schemaPolicy) (uint64, error) {
+func (s *Store) commitDocuments(entry collections.Entry, writes []documentWrite, policy *schemaPolicy, receipt *updateReceipt) (uint64, error) {
 	batch, err := s.db.NewBatch()
 	if err != nil {
 		return 0, err
@@ -238,6 +248,11 @@ func (s *Store) commitDocuments(entry collections.Entry, writes []documentWrite,
 	}
 	if err := s.stageIndexUpdates(batch, entry, writes); err != nil {
 		return 0, err
+	}
+	if receipt != nil {
+		if err := receipt.stage(batch); err != nil {
+			return 0, err
+		}
 	}
 	// Keep the final mutation revisions consecutive for document callers.
 	for _, write := range writes {

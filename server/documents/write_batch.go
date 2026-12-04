@@ -86,7 +86,7 @@ func (s *Store) WriteBatch(collection string, mutations []DocumentMutation) ([]D
 		results[i].Warnings = validation.Issues
 		results[i].WarningsTruncated = validation.Truncated
 	}
-	lastRevision, err := s.commitDocuments(entry, writes, policy)
+	lastRevision, err := s.commitDocuments(entry, writes, policy, nil)
 	if err != nil {
 		return nil, err
 	}

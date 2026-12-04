@@ -3,48 +3,91 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/registry"
 )
 
-func (s *Server) maintain(w http.ResponseWriter, r *http.Request, action func(*fastdb.DB) error) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+func (s *Server) maintain(w http.ResponseWriter, r *http.Request, operation string) {
+	if !requirePost(w, r) {
 		return
 	}
 	if hasQuery(r) || hasBody(r) {
 		writeAPIError(w, r, fastdb.InvalidArgument)
 		return
 	}
-	if err := s.withDatabase(r, action); err != nil {
+	if r.Header.Get("Prefer") == "respond-async" {
+		s.submitMaintenance(w, r, operation)
+		return
+	}
+	if err := s.withDatabase(r, func(db *fastdb.DB) error {
+		return s.maintenanceAction(db, operation)
+	}); err != nil {
 		writeAPIError(w, r, err)
 		return
 	}
 	writeNoContent(w)
 }
 
+func (s *Server) submitMaintenance(w http.ResponseWriter, r *http.Request, operation string) {
+	if err := r.Context().Err(); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	name := r.PathValue("db")
+	if !registry.ValidName(name) {
+		writeAPIError(w, r, fastdb.InvalidArgument)
+		return
+	}
+	entry, err := s.registry.Lookup(name)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	if entry.Config.Mode == fastdb.Memory || (operation == "compact" && entry.Config.Mode != fastdb.LSM) {
+		writeAPIError(w, r, fastdb.Unsupported)
+		return
+	}
+	job, err := s.jobs.submit(entry, operation, principal(r))
+	if err != nil {
+		if errors.Is(err, queueFull) {
+			w.Header().Set("Retry-After", "1")
+		}
+		writeAPIError(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+	w.Header().Set("Preference-Applied", "respond-async")
+	writeJSON(w, r, http.StatusAccepted, job)
+}
+
+func runMaintenance(db *fastdb.DB, operation string) error {
+	if operation == "compact" {
+		return db.Compact()
+	}
+	config, err := db.Config()
+	if err != nil {
+		return err
+	}
+	switch config.Mode {
+	case fastdb.LSM:
+		return db.Flush()
+	case fastdb.MemoryPersistent:
+		return db.Checkpoint()
+	default:
+		return fastdb.Unsupported
+	}
+}
+
 func (s *Server) databaseFlush(w http.ResponseWriter, r *http.Request) {
-	s.maintain(w, r, func(db *fastdb.DB) error {
-		config, err := db.Config()
-		if err != nil {
-			return err
-		}
-		switch config.Mode {
-		case fastdb.LSM:
-			return db.Flush()
-		case fastdb.MemoryPersistent:
-			return db.Checkpoint()
-		default:
-			return fastdb.Unsupported
-		}
-	})
+	s.maintain(w, r, "flush")
 }
 
 func (s *Server) databaseCompact(w http.ResponseWriter, r *http.Request) {
-	s.maintain(w, r, (*fastdb.DB).Compact)
+	s.maintain(w, r, "compact")
 }
 
 type storageFileResponse struct {

@@ -198,14 +198,13 @@ The following paths are relative to `/api/v1/databases/{db}`.
 | `PATCH` | Persist `{"operation_metrics":true}` or false on a closed database, then return its metadata |
 | `DELETE` | Remove the registration and its owned data using `{"confirm_id":"<database ID>"}`, then return 204 |
 | `GET /storage` | Return a bounded page of manifest-referenced WAL, SSTable and checkpoint files |
-| `POST /flush` | Flush LSM data or checkpoint persistent memory, then return 204 |
-| `POST /compact` | Run native full LSM compaction, then return 204 |
+| `POST /flush` | Flush LSM data or checkpoint persistent memory. Returns `204` synchronously or `202` for a job. |
+| `POST /compact` | Run native full LSM compaction. Returns `204` synchronously or `202` for a job. |
 
 The database metadata includes the operation metrics setting. Close
 and reopen to change it. An active lease makes delete return 503
 busy. A confirmation from an earlier registration returns 409
-conflict. Maintenance runs synchronously. Unsupported modes return
-422 unsupported.
+conflict. Unsupported modes return `422 unsupported`.
 
 The storage catalog takes an optional limit from 1 to 256 (default
 64). To continue, send the returned decimal-string generation and
@@ -216,6 +215,34 @@ flag. WAL sequence begin is its preceding revision. The active
 WAL's byte count and end sequence can advance within a catalog
 generation. Memory mode returns an empty page with generation zero.
 Use continuation parameters within the same database incarnation.
+
+### Maintenance jobs
+
+Send `Prefer: respond-async` on flush or compact to queue a job. A
+`202` response includes the ID, initial state, `Location` and
+`Preference-Applied`. Requests without the preference perform maintenance
+synchronously.
+
+| Method and path | Contract |
+|---|---|
+| `GET /api/v1/jobs/{id}` | Read state, timestamps and the stable error code for a failed job. Also supports `HEAD`. |
+| `DELETE /api/v1/jobs/{id}` | Cancel a queued job with `204`. Running and terminal jobs return `409`. |
+
+A single worker runs up to 16 queued jobs in submission order. It
+retains at most 128 records, with terminal records expiring after ten
+minutes. Queue or history saturation returns `503 job_queue_full` with
+a retry hint. Job state lasts until server restart. Read and cancel
+require administrator access to the original database registration.
+Before dispatch, the worker rechecks the submitter's grant and acquires
+a native lease against that registration ID. A job targeting a retired
+registration fails with a conflict.
+
+Shutdown cancels queued work and drains the active native operation.
+Cancellation applies before dispatch. A dispatched native flush or
+compaction completes normally. Repeating an asynchronous submission
+after a missed response can enqueue another maintenance run. Poll the
+returned job ID for its result. The native manifest governs recovery
+of storage changes.
 
 ## Binary key-value routes
 
@@ -326,6 +353,30 @@ PATCH uses `application/json-patch+json` for a JSON Patch array and
 predicate returns `409 condition_failed`. Both leave the document
 unchanged. The store applies path, operation, schema and byte limits.
 [Patch and operator semantics](../documents/README.md)
+
+### Retry receipts for typed PATCH
+
+Send an optional `Idempotency-Key` with a typed `application/json`
+PATCH and its original `If-Match`. The key must contain 1 to 64 ASCII
+letters, digits, dots, underscores or hyphens. A replay under the same
+principal, collection incarnation, document ID, original ETag and exact
+request body returns the original JSON and ETag, including after WAL
+reopen. Reusing a live key for another request returns `409
+idempotency_conflict`.
+
+Success writes a receipt and document in one native batch. The receipt
+expires in ten minutes. Per database, 256 fixed slots hold at most
+64 KiB of receipt data each. A live slot collision returns `429
+idempotency_capacity` before any mutation. An oversized receipt returns
+`413` before committing. Other routes and JSON Patch return `400
+idempotency_unsupported` when sent this header.
+
+A missed response without a receipt can leave the caller uncertain.
+Use reads and the current revision to reconcile. Replaying an earlier
+conditional edit still requires its original ETag. A successful receipt
+lets the caller retrieve the original response during the receipt
+lifetime. After a `commit_uncertain` result, the caller can reconcile
+after reopen with the same receipt key and precondition.
 
 ## Document batches, schema, queries, and indexes
 
