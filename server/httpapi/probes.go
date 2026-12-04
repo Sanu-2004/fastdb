@@ -5,6 +5,8 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"path"
+	"strings"
 )
 
 type responseError struct {
@@ -21,10 +23,14 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, "server_busy", "request capacity is full")
 		return
 	}
-	if r.URL.Path != "/health" && r.URL.Path != "/ready" {
-		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
+	if r.URL.Path != "/" && path.Clean(r.URL.Path) != strings.TrimSuffix(r.URL.Path, "/") {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "request path is invalid")
 		return
 	}
+	s.routes.ServeHTTP(w, r)
+}
+
+func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET or HEAD")

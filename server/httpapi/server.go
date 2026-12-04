@@ -21,6 +21,8 @@ const (
 	defaultListenAddress = "127.0.0.1:8080"
 	defaultConcurrency   = 32
 	maxConcurrency       = 256
+	defaultRequestBytes  = 2 << 20
+	maxRequestBytes      = 32 << 20
 )
 
 // Config configures the loopback development server. DataRoot names an
@@ -30,6 +32,7 @@ type Config struct {
 	ListenAddress         string
 	LocalDevelopment      bool
 	MaxConcurrentRequests int
+	MaxRequestBytes       int64
 }
 
 type serverState uint8
@@ -43,26 +46,41 @@ const (
 
 // Server owns its listener and registry. It must not be copied.
 type Server struct {
-	mu       sync.Mutex
-	state    serverState
-	listener net.Listener
-	registry *registry.Registry
-	http     *http.Server
-	slots    chan struct{}
+	mu              sync.Mutex
+	state           serverState
+	listener        net.Listener
+	registry        *registry.Registry
+	http            *http.Server
+	slots           chan struct{}
+	routes          *http.ServeMux
+	maxRequestBytes int64
 }
 
-// Open validates local configuration, opens the native registry and binds
-// the listener. Requests begin when Serve runs.
-func Open(config Config) (*Server, error) {
+// ResolveConfig applies defaults and validates the effective server settings.
+func ResolveConfig(config Config) (Config, error) {
 	if config.ListenAddress == "" {
 		config.ListenAddress = defaultListenAddress
 	}
 	if config.MaxConcurrentRequests == 0 {
 		config.MaxConcurrentRequests = defaultConcurrency
 	}
+	if config.MaxRequestBytes == 0 {
+		config.MaxRequestBytes = defaultRequestBytes
+	}
 	if config.DataRoot == "" || !config.LocalDevelopment || !loopbackAddress(config.ListenAddress) ||
-		config.MaxConcurrentRequests < 1 || config.MaxConcurrentRequests > maxConcurrency {
-		return nil, fastdb.InvalidArgument
+		config.MaxConcurrentRequests < 1 || config.MaxConcurrentRequests > maxConcurrency ||
+		config.MaxRequestBytes < 1 || config.MaxRequestBytes > maxRequestBytes {
+		return Config{}, fastdb.InvalidArgument
+	}
+	return config, nil
+}
+
+// Open validates local configuration, opens the native registry and binds
+// the listener. Requests begin when Serve runs.
+func Open(config Config) (*Server, error) {
+	config, err := ResolveConfig(config)
+	if err != nil {
+		return nil, err
 	}
 	reg, err := registry.Open(config.DataRoot)
 	if err != nil {
@@ -73,10 +91,17 @@ func Open(config Config) (*Server, error) {
 		return nil, errors.Join(err, reg.Close())
 	}
 	s := &Server{
-		registry: reg,
-		listener: listener,
-		slots:    make(chan struct{}, config.MaxConcurrentRequests),
+		registry:        reg,
+		listener:        listener,
+		slots:           make(chan struct{}, config.MaxConcurrentRequests),
+		routes:          http.NewServeMux(),
+		maxRequestBytes: config.MaxRequestBytes,
 	}
+	s.routes.HandleFunc("/health", s.probe)
+	s.routes.HandleFunc("/ready", s.probe)
+	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
+	})
 	s.http = &http.Server{
 		Handler:           http.HandlerFunc(s.handle),
 		ReadHeaderTimeout: 5 * time.Second,

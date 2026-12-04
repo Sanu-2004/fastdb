@@ -1,0 +1,74 @@
+//go:build linux
+
+package httpapi
+
+import (
+	"bytes"
+	json "encoding/json/v2"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+
+	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/registry"
+)
+
+// withDatabase holds the native handle until the synchronous callback
+// returns. Callers must copy results and close native resources inside it.
+func (s *Server) withDatabase(r *http.Request, work func(*fastdb.DB) error) error {
+	ctx := r.Context()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name := r.PathValue("db")
+	if !registry.ValidName(name) || work == nil {
+		return fastdb.InvalidArgument
+	}
+	lease, err := s.registry.Acquire(name)
+	if err != nil {
+		return err
+	}
+	defer lease.Release()
+	return lease.WithDB(func(db *fastdb.DB) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return work(db)
+	})
+}
+
+func (s *Server) decodeJSON(w http.ResponseWriter, r *http.Request, output any) error {
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" ||
+		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		return &apiError{http.StatusUnsupportedMediaType, "unsupported_media_type", "use application/json with UTF-8"}
+	}
+	if err := r.Context().Err(); err != nil {
+		return err
+	}
+	if r.Body == nil {
+		return invalidJSON()
+	}
+	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxRequestBytes))
+	var overLimit *http.MaxBytesError
+	if errors.As(err, &overLimit) {
+		return &apiError{http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds the configured limit"}
+	}
+	if err := r.Context().Err(); err != nil {
+		return err
+	}
+	if err != nil {
+		return invalidJSON()
+	}
+	input = bytes.Trim(input, " \t\r\n")
+	if len(input) == 0 || input[0] != '{' || json.Unmarshal(input, output, json.RejectUnknownMembers(true)) != nil {
+		return invalidJSON()
+	}
+	return nil
+}
+
+func invalidJSON() error {
+	return &apiError{http.StatusBadRequest, "invalid_json", "expected one valid JSON object with known fields"}
+}

@@ -36,6 +36,48 @@ drain. Registry ownership is released after draining. Native close and
 its final durability work run synchronously. The embedded Go server
 can retry `Shutdown` after a timed-out drain.
 
-The initial routes expose process status only. Versioned data routes,
-production authentication and the YAML/environment configuration
-layer are part of the remaining P6 work.
+## Configuration
+
+Settings resolve in this order, with later sources taking precedence.
+Defaults are applied first, then YAML, environment variables, and
+explicit command-line flags. Use `-config` or `FASTDB_CONFIG` to select
+the YAML file. A flag can explicitly override an earlier true boolean
+with false. Relative paths are relative to the process working directory.
+Server settings take effect on restart.
+
+| YAML key | Environment variable | CLI flag | Default |
+|---|---|---|---|
+| `data_root` | `FASTDB_DATA_ROOT` | `-data-root` | Required |
+| `listen` | `FASTDB_LISTEN` | `-listen` | `127.0.0.1:8080` |
+| `dev_local` | `FASTDB_DEV_LOCAL` | `-dev-local` | `false` |
+| `max_requests` | `FASTDB_MAX_REQUESTS` | `-max-requests` | 32 |
+| `max_request_bytes` | `FASTDB_MAX_REQUEST_BYTES` | `-max-request-bytes` | 2 MiB |
+| `shutdown_timeout` | `FASTDB_SHUTDOWN_TIMEOUT` | `-shutdown-timeout` | `15s` |
+
+The YAML file is one flat mapping up to 32 KiB. Unknown and duplicate keys,
+aliases, invalid scalar types and additional documents are rejected.
+The request limit ranges from 1 byte to 32 MiB, with zero selecting the
+default. The shutdown timeout uses Go duration syntax and must be greater
+than zero and at most five minutes. [Pinned YAML parser](https://pkg.go.dev/go.yaml.in/yaml/v4@v4.0.0)
+
+```yaml
+data_root: ./fastdb-data
+listen: "127.0.0.1:8080"
+dev_local: true
+max_requests: 32
+max_request_bytes: 2097152
+shutdown_timeout: 15s
+```
+
+The JSON request decoder accepts one UTF-8 object with known,
+case-sensitive fields and rejects duplicate keys, invalid Unicode,
+trailing data and oversized bodies. The native request helper validates
+the database name and holds a registry lease for the synchronous native
+callback. It checks cancellation before calling native code. Once a
+native operation begins, its outcome can outlive the HTTP request.
+
+Native errors use a common JSON envelope. Unknown resources return
+`404`, conflicts `409`, request limits `413`, and unavailable handles `503`.
+Storage errors omit native details from responses. An uncertain commit
+returns `503 commit_uncertain` with no retry hint so clients can check the
+outcome before issuing another mutation.

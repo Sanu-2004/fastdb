@@ -2668,3 +2668,48 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p61-install/include CGO_LDFLAGS=-L/tmp/p61-install/lib \
   LD_LIBRARY_PATH=/tmp/p61-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.1 request leases, errors and configuration (V110)
+
+Reverified pushed `d5b49f6` on Docker Linux x86-64 with Go 1.27.4.
+The baseline passed 103 Go tests and 35/35 native CTests. Added five
+tests first. Their initial build failed on the missing config,
+request-scoped lease, JSON and error APIs.
+
+The final Docker target passed 108 Go tests, formatting, vet, five
+full race repetitions, cgo pointer checks and server compilation.
+Twenty-five additional HTTP and CLI configuration race repetitions
+passed. Go ASan passed all eight packages with a fresh native
+ASan/UBSan library and leak detection.
+
+Tests verified lease acquisition before native work, release after
+the callback, cancellation and invalid database name rejection,
+strict request limits and response redaction. Native uncertainty
+remained a distinct outcome even when joined with an I/O error.
+Configuration tests exercised defaults, YAML file selection, environment
+and CLI precedence, explicit false, malformed types, aliases, duplicate
+keys and multiple YAML documents.
+
+The layered executable smoke ran with
+`docker run --rm -i --network none fastdb-go-test:p61-complete python3 -`.
+It selected a temporary YAML file through `FASTDB_CONFIG`, supplied
+the private root and development opt-in via environment variables, and
+overrode the bind address and admission limit via CLI flags. It verified
+both probes, explicit false overriding the environment and a clean
+SIGTERM exit.
+
+```sh
+go mod tidy
+go mod verify
+go test -count=1 ./server/httpapi ./cmd/fastdb-server
+go test -race -count=25 ./server/httpapi ./cmd/fastdb-server
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p61-complete .
+cmake -S . -B /tmp/p61-complete-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p61-complete-asan --parallel 6
+cmake --install /tmp/p61-complete-asan --prefix /tmp/p61-complete-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p61-complete-install/include CGO_LDFLAGS=-L/tmp/p61-complete-install/lib \
+  LD_LIBRARY_PATH=/tmp/p61-complete-install/lib go test -asan -count=1 ./...
+```

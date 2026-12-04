@@ -27,6 +27,9 @@ var (
 	databaseID   = regexp.MustCompile(`^[a-f0-9]{32}$`)
 )
 
+// ValidName reports whether name can identify a registered database.
+func ValidName(name string) bool { return databaseName.MatchString(name) }
+
 // Entry is a durable registration. Config contains settings without a path.
 type Entry struct {
 	ID          string                `json:"id"`
@@ -110,7 +113,7 @@ func (r *Registry) register(name string, options fastdb.Options, state State) (E
 	if err := r.usable(); err != nil {
 		return Entry{}, err
 	}
-	if !databaseName.MatchString(name) || options.Path != "" {
+	if !ValidName(name) || options.Path != "" {
 		return Entry{}, fastdb.InvalidArgument
 	}
 	if _, exists := r.entries[name]; exists {
