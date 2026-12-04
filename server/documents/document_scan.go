@@ -8,7 +8,11 @@ import (
 )
 
 func (s *Store) scanDocumentPage(view *fastdb.Snapshot, scope namespace.Space, after []byte, limit uint) (*fastdb.Iterator, uint, error) {
-	bounds, err := scope.PrefixRange(nil, after, s.keyBytes)
+	return s.scanScopedPage(view, scope, nil, after, limit)
+}
+
+func (s *Store) scanScopedPage(view *fastdb.Snapshot, scope namespace.Space, prefix, after []byte, limit uint) (*fastdb.Iterator, uint, error) {
+	bounds, err := scope.PrefixRange(prefix, after, s.keyBytes)
 	if err != nil {
 		return nil, 0, err
 	}

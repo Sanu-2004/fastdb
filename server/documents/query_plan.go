@@ -9,12 +9,14 @@ import (
 const (
 	queryCollectionScan     = "collection_scan"
 	queryCollectionScanSort = "collection_scan_sort"
+	queryIndexScan          = "index_scan"
 )
 
 // QueryPlan describes the selected scan and its resource limits. It does
 // not include execution counters.
 type QueryPlan struct {
 	Strategy       string
+	Index          string
 	Order          []QueryOrder
 	Limit          int
 	MaxScanned     int
@@ -40,6 +42,18 @@ func (s *Store) ExplainQuery(ctx context.Context, collection string, input []byt
 	if err != nil {
 		return QueryPlan{}, err
 	}
+	if query.index != "" {
+		space, err := indexSpace(entry)
+		if err != nil {
+			return QueryPlan{}, err
+		}
+		if _, err := s.queryIndex(space, query, s.db.Get); err != nil {
+			return QueryPlan{}, err
+		}
+		if err := s.checkCollection(entry); err != nil {
+			return QueryPlan{}, err
+		}
+	}
 	if query.token != "" {
 		cursor, err := s.decodeQueryCursor(entry.ID, query.digest, query.token)
 		if err != nil {
@@ -57,7 +71,7 @@ func (s *Store) ExplainQuery(ctx context.Context, collection string, input []byt
 		return QueryPlan{}, err
 	}
 	plan := QueryPlan{
-		Strategy: query.strategy(), Limit: query.limit,
+		Strategy: query.strategy(), Index: query.index, Limit: query.limit,
 		MaxScanned: maxQueryScanned, MaxScanBytes: maxQueryScanBytes, MaxResultBytes: maxQueryResultBytes,
 		Order: make([]QueryOrder, 0, len(query.sort)+1),
 	}
@@ -69,13 +83,16 @@ func (s *Store) ExplainQuery(ctx context.Context, collection string, input []byt
 	if !hasID {
 		plan.Order = append(plan.Order, QueryOrder{Field: "/_id", Direction: "asc"})
 	}
-	if len(query.sort) != 0 {
+	if len(query.sort) != 0 && query.index == "" {
 		plan.MaxSortBytes = maxQuerySortBytes
 	}
 	return plan, nil
 }
 
 func (query collectionQuery) strategy() string {
+	if query.index != "" {
+		return queryIndexScan
+	}
 	if len(query.sort) == 0 {
 		return queryCollectionScan
 	}

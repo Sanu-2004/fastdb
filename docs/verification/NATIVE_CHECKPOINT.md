@@ -2512,3 +2512,38 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p59-install/include CGO_LDFLAGS=-L/tmp/p59-install/lib \
   LD_LIBRARY_PATH=/tmp/p59-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.9 managed secondary indexes (V106)
+
+Reverified pushed `1077985` in Docker Linux x86-64 with Go 1.27.4.
+The baseline passed 88 Go and 35/35 native tests. Four integration
+tests were added before production code. The first test build failed
+on the missing managed index API. Later regression cases verified the
+publication revision guard and reproduced a hinted query exceeding the
+native key cap for a long equality literal. The corrected indexed
+plan evaluated the same residual filter as the scan plan.
+
+The final Docker target passed 94 Go tests, formatting, vet, five full
+race repetitions and cgo pointer checks. Twenty-five extra managed
+index and document batch race runs passed. All six Go packages passed
+with Go ASan, a fresh ASan/UBSan native library and leak detection.
+
+Cases cover persistent compound index scan parity by ID, revision and
+projected JSON, continuation and explain, mutations relocating entries,
+rebuild and drop removal, fresh IDs, stale-writer conflict, duplicate
+and size refusal, atomic swaps and rollback, expiry and unique-claim
+reclamation. One of 12 concurrent equivalent-key inserts succeeded.
+
+```sh
+go test -count=1 -run 'Managed(Index|Unique)|DocumentWriteBatch' ./server/documents
+go test -race -count=25 -run 'Managed(Index|Unique)|DocumentWriteBatch' ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p59-complete .
+cmake -S . -B /tmp/p59-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p59-asan --parallel 6
+cmake --install /tmp/p59-asan --prefix /tmp/p59-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p59-install/include CGO_LDFLAGS=-L/tmp/p59-install/lib \
+  LD_LIBRARY_PATH=/tmp/p59-install/lib go test -asan -count=1 ./...
+```

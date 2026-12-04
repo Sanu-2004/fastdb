@@ -227,6 +227,19 @@ func (c *Catalog) Guard(batch *fastdb.Batch, entry Entry) error {
 	return batch.Expect(key, entry.Revision)
 }
 
+// StageMetadataChange advances the collection revision in the same batch
+// as a change to metadata that managed writes depend on.
+func (c *Catalog) StageMetadataChange(batch *fastdb.Batch, entry Entry) error {
+	if err := c.Guard(batch, entry); err != nil {
+		return err
+	}
+	key, err := c.nameKey(entry.Name)
+	if err != nil {
+		return err
+	}
+	return batch.Put(key, entry.ID[:])
+}
+
 // Drop atomically removes the live name and records retirement of its ID.
 func (c *Catalog) Drop(name string, id namespace.CollectionID) error {
 	entry, err := c.Get(name)

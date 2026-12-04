@@ -204,6 +204,16 @@ func (s *Store) writeDocumentAt(entry collections.Entry, key []byte, id string, 
 
 // A nil document value stages deletion. An encoded JSON object is non-nil.
 func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevision uint64, value []byte, policy *schemaPolicy) (uint64, error) {
+	return s.commitDocuments(entry, []documentWrite{{key: key, revision: expectedRevision, value: value}}, policy)
+}
+
+type documentWrite struct {
+	key      []byte
+	revision uint64
+	value    []byte
+}
+
+func (s *Store) commitDocuments(entry collections.Entry, writes []documentWrite, policy *schemaPolicy) (uint64, error) {
 	batch, err := s.db.NewBatch()
 	if err != nil {
 		return 0, err
@@ -212,21 +222,27 @@ func (s *Store) commitDocument(entry collections.Entry, key []byte, expectedRevi
 	if err := s.catalog.Guard(batch, entry); err != nil {
 		return 0, err
 	}
-	if err := batch.Expect(key, expectedRevision); err != nil {
-		return 0, err
-	}
 	if policy != nil {
 		if err := batch.Expect(policy.key, policy.revision); err != nil {
 			return 0, err
 		}
 	}
-	if value == nil {
-		err = batch.Delete(key)
-	} else {
-		err = batch.Put(key, value)
-	}
-	if err != nil {
+	if err := s.stageIndexUpdates(batch, entry, writes); err != nil {
 		return 0, err
+	}
+	// Keep the final mutation revisions consecutive for document callers.
+	for _, write := range writes {
+		if err := batch.Expect(write.key, write.revision); err != nil {
+			return 0, err
+		}
+		if write.value == nil {
+			err = batch.Delete(write.key)
+		} else {
+			err = batch.Put(write.key, write.value)
+		}
+		if err != nil {
+			return 0, err
+		}
 	}
 	return batch.CommitWithRevision()
 }

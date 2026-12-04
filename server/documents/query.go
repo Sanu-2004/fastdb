@@ -36,6 +36,7 @@ type QueryResult struct {
 // examined by the filter, including any lookahead match.
 type QueryStats struct {
 	Plan             string
+	Index            string
 	SnapshotRevision uint64
 	Pages            int
 	Examined         int
@@ -48,6 +49,7 @@ type collectionQuery struct {
 	limit      int
 	projection *projectionNode
 	sort       []querySortField
+	index      string
 	token      string
 	digest     [sha256.Size]byte
 }
@@ -94,7 +96,12 @@ func (s *Store) Query(ctx context.Context, collection string, input []byte) (Que
 	if cursor.anchor != "" && cursor.revision != revision {
 		return QueryResult{}, fastdb.Conflict
 	}
-	result, err := s.scanQuery(ctx, view, scope, query, cursor.anchor, revision)
+	var result QueryResult
+	if query.index == "" {
+		result, err = s.scanQuery(ctx, view, scope, query, cursor.anchor, revision)
+	} else {
+		result, err = s.scanIndexedQuery(ctx, view, entry, scope, query, cursor.anchor, revision)
+	}
 	if err != nil {
 		return QueryResult{}, err
 	}
@@ -158,6 +165,12 @@ func parseCollectionQuery(input []byte) (collectionQuery, error) {
 			if err != nil {
 				return collectionQuery{}, err
 			}
+		case "index":
+			name, ok := value.(string)
+			if !ok || !indexName.MatchString(name) {
+				return collectionQuery{}, fastdb.InvalidArgument
+			}
+			query.index = name
 		case "cursor":
 			token, ok := value.(string)
 			if !ok || token == "" || len(token) > maxQueryCursorToken {

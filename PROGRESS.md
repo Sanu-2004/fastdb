@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `9fd899c` / `main`. V105 verifies ordered index components and native ordering parity.
+**Last verified base commit / branch:** `1077985` / `main`. V106 verifies managed secondary indexes.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.9 — persistent index catalog and atomic index maintenance.
+**Next task:** P5.10 — document-layer integration and restart.
 
 ## 1. How to use this file
 
@@ -135,7 +135,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | DONE | V099–V100 verify all JSON Patch and typed operators, nested edits, exact decimals, conditions, rollback, revision and schema guards, bounded execution and WAL reopen. |
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | DONE | V100–V102 verify stock reservations, increments, mixed batches with typed predicates, guard and schema rollback, one winning reservation batch under contention, and complete versus torn batch recovery in both persistent modes. |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | DONE | V103–V104 verify bounded snapshot scans, nested filters and projection, exact scalar order with stable ID ties, signed revision-bound cursors, cancellation, execution statistics and explain. |
-| P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | IN_PROGRESS | V105 verifies prefix-free scalar and compound ordering, exact decimal normalization, binary string boundaries, and query/native tuple parity across reopen. Persistent index lifecycle, maintenance, uniqueness, planner and TTL remain. |
+| P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | DONE | V105–V106 verify ordered components, durable lifecycle, atomic maintenance and unique claims, explicit indexed query plans with scan parity, and expired-owner revalidation. Lifecycle operations are bounded by snapshot and native batch budgets. |
 | P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | TODO | — |
 
 **P5 exit gate:** Real document storage, optional schema and atomic partial updates work with no lost updates; indexed queries agree with scans.
@@ -207,7 +207,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 covers a deterministic multilevel merge larger than the engine budget. P8.3 tracks release-scale concurrent stress, RSS and FD measurements. |
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
-| G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | V105 verifies the key encoding against native fixture scans. Managed-index parity, uniqueness races and persistence remain open. |
+| G12 | Query/secondary-index consistency, unique races and persistence | NOT RUN | V106 verifies managed scan parity, a 12-writer uniqueness race and compound-index reopen. The indexed recovery and combined schema transition fixtures are next in P5.10. |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge against the native shared library. REST and HTTP client verification remains open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
@@ -328,6 +328,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V103 | 2026-12-04 / P5.8 initial query scan on `6898355` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused race repetitions, cgo pointer checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p58-bounded-snapshot-queries-v103). | PASS | All 81 Go tests passed. The unchanged native layer passed 35/35 in V102. Nested filters matched the expected IDs and exact numbers across native pages. Exceeding the scan ceiling returned an error and released the snapshot. |
 | V104 | 2026-12-04 / P5.8 projection, sort, cursor and explain on `d1ccd51` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused repetitions, cgo checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p58-projection-sort-and-stable-cursors-v104). | PASS | Baseline 81 Go and 35/35 native tests passed. Final 85 Go tests passed. Coverage includes nested projection, exact sort, stale and tampered cursors, full-page traversal and the sort budget. |
 | V105 | 2026-12-04 / P5.9 ordered index components on `9fd899c` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused repetitions, cgo checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-ordered-index-components-v105). | PASS | All 88 Go tests passed. The unchanged native layer passed 35/35 in V104. Exact rational comparisons agreed with ordered keys, and a native fixture scan matched query order after LSM reopen. |
+| V106 | 2026-12-04 / P5.9 managed indexes on `1077985` | Test-first compile, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-managed-secondary-indexes-v106). | PASS | Baseline 88 Go and 35/35 native passed. Final 94 Go tests passed. Compound query rows and revisions matched scans across reopen, and one of 12 equivalent-key contenders committed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -368,6 +369,7 @@ For stress/fuzz/benchmarks, log seed, operation counts, workload, duration, data
 | D016 | Versioned binary namespaces with fixed collection identities | Accepted in [ADR 0014](docs/adr/0014-managed-key-namespaces.md). Distinct tags isolate scopes. A durable monotonic allocator and atomic retirement protect collection incarnations. V093–V094. |
 | D017 | Authenticated revision-bound query cursors | Accepted in [ADR 0015](docs/adr/0015-document-query-cursors.md). One snapshot per request, five-minute wall-clock lifetime, an in-memory key per store and explicit invalidation after database mutations. V104. |
 | D018 | Shared unsigned-byte ordering for query sorts and index components | Accepted in [ADR 0016](docs/adr/0016-ordered-index-components.md). Prefix-free scalar components allow compound order, per-field direction and ascending document ID ties. V105. |
+| D019 | Bounded atomic index lifecycle and shared collection revision guard | Accepted in [ADR 0017](docs/adr/0017-managed-index-publication.md). The catalog and entries publish in one batch. Document writes check the same collection revision and atomically maintain claims. V106. |
 
 Add new ADR links (`docs/adr/NNNN-title.md`) for consequential changes. An agent may refine implementation details but may not silently reduce required guarantees.
 
@@ -813,14 +815,20 @@ These are deliberate boundaries, not completed features:
 - Implemented prefix-free scalar components with exact decimal normalization, NUL-safe ordered strings, per-component descending order and document ID ties. Query sorting uses the same bytes that the native engine compares.
 - V105 verified the encoder against exact rational comparisons and stored fixture tuples in the native index namespace across LSM flush and reopen. P5.9 remains IN_PROGRESS for managed index lifecycle and atomic maintenance.
 
+### Session 059 — 2026-12-04 — Complete managed secondary indexes
+
+- Reverified pushed `1077985`. Added lifecycle, maintenance, unique-race, refusal and expired-owner fixtures before implementation. The test build failed on missing managed index APIs.
+- Added a versioned catalog, bounded atomic create/rebuild/drop, shared collection revision guards and atomic document/index/claim writes. Added explicit hinted query plans with exact ordered keys, residual filters and source-document revalidation. A focused regression reproduced an oversized equality prefix incorrectly failing the hinted scan. It now uses the ordinary index interval and applies the full predicate.
+- V106 verified persistence, fresh IDs, physical entry removal, parity and atomic unique claims. A stale staged writer conflicted after index publication. Collection-scale lifecycle operations can refuse work beyond the supported batch budget. P5.9 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
-- **Next task ID:** P5.9.
-- **Next action:** Add tests for versioned index definitions, collection-scoped entry keys with distinct index IDs and native key-size limits, and index lifecycle reopen. Use the ordered components for tuple suffixes. Guard document writes and index publication with the same catalog revision, and test atomic mutation and uniqueness before making any build authoritative to the planner.
-- **Next commands:** Extend `server/documents/index_key_test.go` and inspect `index_key.go`, `schema_policy.go`, `store.go` and `write_batch.go`. Run `go test -count=1 -run 'IndexKey|DocumentQuery' ./server/documents` in `fastdb-go-test:p59-keys`.
-- **Last verified good checkpoint:** V105 ordered index components on base `9fd899c`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p59-ordered-index-components-v105) records commands and outcomes.
-- **Working-tree state:** V105 contains the codec, shared query sort, native ordering tests and ADR. Confirm with `git status --short --branch`.
+- **Next task ID:** P5.10.
+- **Next action:** Add document-layer integration tests for torn indexed batches in both persistent modes and stale schema policy across index-backed writes. Verify recovered entries, unique claims and document revisions against the scan.
+- **Next commands:** Start `server/documents/index_integration_test.go` and reuse the disposable WAL fixture from `conditional_batch_test.go`. Run `go test -count=1 -run 'ManagedIndex|ManagedUnique|DocumentIntegration' ./server/documents` in `fastdb-go-test:p59-complete`.
+- **Last verified good checkpoint:** V106 managed indexes on base `1077985`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p59-managed-secondary-indexes-v106) records commands and outcomes.
+- **Working-tree state:** V106 contains the managed index catalog, lifecycle, atomic maintenance, hinted scans, tests and ADR. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

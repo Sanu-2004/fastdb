@@ -39,47 +39,31 @@ func (s *Store) WriteBatch(collection string, mutations []DocumentMutation) ([]D
 	if err != nil {
 		return nil, err
 	}
-	batch, err := s.db.NewBatch()
-	if err != nil {
-		return nil, err
-	}
-	defer batch.Close()
-	if err := s.catalog.Guard(batch, entry); err != nil {
-		return nil, err
-	}
-	var policy schemaPolicy
+	var policy *schemaPolicy
 	var compiled *Schema
-	var policyLoaded bool
 	var storageBytes int
 	results := make([]Document, len(mutations))
+	writes := make([]documentWrite, len(mutations))
 	for i, mutation := range mutations {
 		key, err := s.documentKey(entry, mutation.ID)
 		if err != nil {
 			return nil, err
 		}
-		if err := batch.Expect(key, mutation.ExpectedRevision); err != nil {
-			return nil, err
-		}
 		results[i].ID = mutation.ID
+		writes[i] = documentWrite{key: key, revision: mutation.ExpectedRevision}
 		if mutation.Kind == MutationDelete {
-			if err := batch.Delete(key); err != nil {
-				return nil, err
-			}
 			continue
 		}
-		if !policyLoaded {
-			policy, err = s.loadPolicy(entry)
+		if policy == nil {
+			loaded, err := s.loadPolicy(entry)
 			if err != nil {
 				return nil, err
 			}
+			policy = &loaded
 			compiled, err = compileStoredPolicy(policy.SchemaSpec)
 			if err != nil {
 				return nil, err
 			}
-			if err := batch.Expect(policy.key, policy.revision); err != nil {
-				return nil, err
-			}
-			policyLoaded = true
 		}
 		object, err := s.batchDocumentObject(entry, key, mutation)
 		if err != nil {
@@ -97,14 +81,12 @@ func (s *Store) WriteBatch(collection string, mutations []DocumentMutation) ([]D
 		if err != nil {
 			return nil, err
 		}
-		if err := batch.Put(key, encoded); err != nil {
-			return nil, err
-		}
+		writes[i].value = encoded
 		results[i].JSON = encoded
 		results[i].Warnings = validation.Issues
 		results[i].WarningsTruncated = validation.Truncated
 	}
-	lastRevision, err := batch.CommitWithRevision()
+	lastRevision, err := s.commitDocuments(entry, writes, policy)
 	if err != nil {
 		return nil, err
 	}

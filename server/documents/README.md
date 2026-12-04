@@ -248,3 +248,41 @@ Custom sorting uses the same ordered scalar encoding planned for
 secondary-index keys. Exact decimal equivalents share one encoding
 and the document ID preserves distinct records when those values tie.
 [Ordered index components](../../docs/adr/0016-ordered-index-components.md)
+
+## Secondary indexes
+
+`Store.CreateIndex` takes a collection and an `IndexSpec` with a name,
+ordered fields, and an optional unique constraint. `ListIndexes` returns
+published definitions and IDs. `RebuildIndex` and `DropIndex` require the
+published ID. A rebuild or name reuse receives a fresh ID. Definitions,
+entries, and unique claims use the database's configured durability.
+Memory-mode indexes live for the lifetime of the open database.
+
+A collection supports up to eight indexes. Each index accepts up to four
+distinct scalar JSON Pointer fields. Array and object values at indexed
+paths return `Unsupported`. Missing and null are distinct values and
+each participates in uniqueness. Numerically equivalent JSON numbers
+share a unique claim. Index keys must fit the configured native key limit.
+
+To read an index, supply `"index":"name"` and the exact field order and
+directions from its definition. The `index_scan` plan can seek on a
+leading equality prefix and then evaluates the full filter. It re-reads
+each candidate from the same snapshot and checks its current index key.
+Expired or moved records are skipped. Explain reports the chosen index
+without reading document rows. Omitting the hint uses the scan plan.
+
+Every managed mutation commits its document, index entries and unique
+claims in one native batch. A batch may swap or transfer unique claims
+between documents. Competing claims fail with `Conflict`. Managed
+documents have no TTL option. If an underlying owner expires, its claim
+can be reused after the writer verifies the owner and guards the observed
+revision or absence. Rebuild removes stale entries.
+
+Create, rebuild and drop are bounded maintenance operations. Each scanned
+scope is limited to 4,096 records and 16 MiB of values. Native batch
+bytes, operation counts, memory and WAL limits also apply. Publication
+requires the scanned database revision and live collection incarnation.
+A conflicting write or a limit refusal leaves the prior index available.
+An index that outgrows the supported maintenance budget requires a
+smaller input set or sufficient native batch capacity before rebuild or
+drop. [Publication and concurrency design](../../docs/adr/0017-managed-index-publication.md)
