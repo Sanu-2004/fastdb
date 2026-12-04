@@ -3048,3 +3048,41 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p64-complete-install/include CGO_LDFLAGS=-L/tmp/p64-complete-install/lib \
   LD_LIBRARY_PATH=/tmp/p64-complete-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.5 versioned request rate limiting (V118)
+
+Started from pushed `0ea0ddf`. Four tests were added first. The
+pre-implementation build failed on the missing limiter and rate
+configuration. The final tests use a deterministic clock for refill,
+prove concurrent admission stays inside the burst, assert that a
+throttled create never reaches the registry, and check probe exemption
+and YAML, environment and CLI precedence.
+
+The `fastdb-go-test:p65-rate` image passed 140 top-level Go tests across
+eight packages, formatting, vet, five full race repetitions, cgocheck2
+and executable compilation. Twenty-five focused race repetitions passed
+in both HTTP and command packages. All eight Go packages passed Go ASan
+against a freshly built ASan/UBSan library. The native Release image
+layer is unchanged from V117, which passed 35/35 CTests.
+
+The executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p65-rate python3 -`.
+It started the compiled command with a one-request burst, received
+`429` and `Retry-After: 1` for an excess create, reached the health
+probe and created the database successfully once the bucket refilled.
+
+```sh
+go test -count=1 -v -run RequestRate ./server/httpapi ./cmd/fastdb-server
+go test -race -count=25 -run RequestRate ./server/httpapi ./cmd/fastdb-server
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p65-rate .
+cmake -S . -B /tmp/p65-rate-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p65-rate-install
+cmake --build /tmp/p65-rate-asan --parallel 6
+cmake --install /tmp/p65-rate-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p65-rate-install/include CGO_LDFLAGS=-L/tmp/p65-rate-install/lib \
+  LD_LIBRARY_PATH=/tmp/p65-rate-install/lib go test -asan -count=1 ./...
+```

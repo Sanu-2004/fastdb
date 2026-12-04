@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `262bfc4` / `main`. V117 verifies completed P6.4 authentication and authorization.
+**Last verified base commit / branch:** `0ea0ddf` / `main`. V118 verifies the initial P6.5 request limiter.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.5 — bounded request admission and operational jobs.
+**Next task:** P6.5 — bounded, authorized maintenance jobs and retry semantics.
 
 ## 1. How to use this file
 
@@ -148,7 +148,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P6.2 | Versioned database, KV CRUD/batch/scan/CAS and maintenance APIs; binary-safe encoding. | DONE | V111–V112 verify lifecycle, binary KV with WAL reopen, conditional batches and scans, confirmed deletion, reopen-required metrics configuration, flush/compaction and real paged storage inventory. |
 | P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | DONE | V113–V115 verify collection lifecycle, conditional CRUD and PATCH, atomic document batches, schema history, validation and compatibility, scoped query cursors and explain, index lifecycle and bounded retirement cleanup. |
 | P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | DONE | V116–V117 verify bootstrap and persistent service keys, revocation, scoped read/write/admin grants, filtered discovery, TLS-required remote configuration and same-origin restrictions for bearer-only browser access. |
-| P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | TODO | — |
+| P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | IN_PROGRESS | V118 verifies the configurable server-wide request rate and burst cap, `429` with retry guidance before dispatch, and probe exemption. Operational jobs, cancellation and safe retry/idempotency work remain. |
 | P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | TODO | — |
 | P6.7 | Consistent backup/checkpoint, restore to new DB, streaming import/export, verification and restore tests. | TODO | — |
 | P6.8 | OpenAPI 3.1, interactive docs and executable C/Go/Python/Java/JS integration examples. | TODO | — |
@@ -208,8 +208,8 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V116 verify HTTP probes, errors, request leases, database administration, binary KV, collections, document APIs and bootstrap authentication. Remaining route families, OpenAPI and client verification remain open. |
-| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. V116–V117 verify bootstrap, API key lifecycle, scoped roles, read-only discovery and verified HTTPS. Resource-limit verification for upcoming jobs and operational endpoints and the final security review remain open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V118 verify HTTP probes, errors, request leases, database administration, binary KV, collections, document APIs, authentication and request admission. Remaining route families, OpenAPI and client verification remain open. |
+| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. V116–V118 verify bearer access, revocation, scoped roles, HTTPS and bounded rate admission. Resource and access checks for upcoming jobs and operational endpoints and the final security review remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
@@ -340,6 +340,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V115 | 2026-12-04 / P6.3 completion on `8fddc91` | Test-first failures, pinned Docker Go build, five full and 15 focused race repetitions, vet, cgocheck2, Go ASan and executable HTTP smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p63-document-routes-and-cleanup-v115). | PASS | All 127 Go tests passed. Baseline native suite passed 35/35 and the C build inputs were unchanged. |
 | V116 | 2026-12-04 / P6.4 bootstrap on `f725cce` | Test-first build failure, pinned Docker Go build, five full and 25 focused race repetitions, vet, cgocheck2, Go ASan, native CTest and compiled-server smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p64-bootstrap-admin-authentication-v116). | PASS | All 130 Go tests and 35/35 native CTests passed. The executable rejected anonymous writes and accepted an authenticated database create. |
 | V117 | 2026-12-04 / P6.4 completion on `262bfc4` | Test-first build failures, pinned Docker Go build, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan, native CTest and certificate-verified executable HTTPS smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p64-named-keys-scoped-grants-and-tls-v117). | PASS | All 136 Go tests and 35/35 native CTests passed. Active credentials and grants survived restart, revocation removed both and ungranted routes denied access. |
+| V118 | 2026-12-04 / P6.5 rate admission on `0ea0ddf` | Test-first build failure, pinned Docker Go build, vet, five full and 25 focused race repetitions, cgocheck2, Go ASan and executable HTTP throttling smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p65-versioned-request-rate-limiting-v118). | PASS | All 140 Go tests passed. Rate-limit refusal has no mutation side effects and eligible requests succeed after refill. The verified native stage from V117 was reused. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -900,14 +901,20 @@ These are deliberate boundaries, not completed features:
 - Added random named bearer keys whose digests and per-database grants use the existing registry publication. Revocation removes the key and every grant in one edit. Scoped admissions pin their authorized registration and check the active key. An admitted request may finish after a policy change.
 - Added certificate-backed HTTPS, with TLS required for non-loopback binds. The API checks the actual Origin scheme, uses explicit bearer credentials and permits development bypass on cleartext loopback only. V117 verified all suites and the built HTTPS server. P6.4 is DONE.
 
+### Session 071 — 2026-12-04 — Start rate admission
+
+- Pushed the P6.4 completion as `0ea0ddf`. Four tests added first failed on the missing rate limiter and configuration.
+- Added an opt-in server-wide token bucket for versioned requests. The bucket has a bounded configurable burst, monotonic refill and serialized admission. A refusal returns `429` and `Retry-After: 1` before authentication or execution. Probes stay outside the rate budget.
+- V118 passed deterministic refill and concurrent admission tests, the complete Docker Go suite and an executable smoke. P6.5 remains IN_PROGRESS for jobs, cancellation and safe retry semantics.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
 - **Next task ID:** P6.5.
-- **Next action:** Test and implement a bounded server-wide request rate and burst before versioned route authentication. Verify `429` and `Retry-After`, that rejected writes never reach the engine, and that probes remain available. Then work on cancellation, retry semantics and authorized job handling.
-- **Next commands:** Add `server/httpapi/rate_limit_test.go` and run `go test -count=1 -run RequestRate ./server/httpapi ./cmd/fastdb-server` with a read-only checkout mount in `fastdb-go-test:p64-complete`.
-- **Last verified good checkpoint:** V117 completed P6.4. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p64-named-keys-scoped-grants-and-tls-v117) records commands and outcomes.
-- **Working-tree state:** V117 includes persistent named keys, scoped grants, revoke and TLS settings, request authorization and security documentation. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for bounded maintenance job admission, authenticated status and cancellation, queue backpressure and shutdown drain. Bind jobs to the original database registration and recheck access on status and cancellation. Keep a native lease during active work and define cancellation behavior before and after a native call starts. After job handling, verify safe retry and idempotency semantics.
+- **Next commands:** Add `server/httpapi/jobs_test.go` and run `go test -count=1 -run 'Job|RequestRate' ./server/httpapi` with a read-only checkout mount in `fastdb-go-test:p65-rate`. Use `server/httpapi/maintenance.go` for the existing flush and compact calls and `server/httpapi/auth.go` for access checks.
+- **Last verified good checkpoint:** V118 request rate admission. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p65-versioned-request-rate-limiting-v118) records commands and outcomes.
+- **Working-tree state:** V118 adds request-rate and burst configuration, deterministic limiter tests, HTTP 429 responses and updated endpoint documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

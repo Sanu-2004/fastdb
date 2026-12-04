@@ -38,6 +38,8 @@ type Config struct {
 	TLSKeyFile              string
 	MaxConcurrentRequests   int
 	MaxRequestBytes         int64
+	RequestsPerSecond       int
+	RequestBurst            int
 }
 
 type serverState uint8
@@ -62,6 +64,7 @@ type Server struct {
 	cursorSecret     [32]byte
 	localDevelopment bool
 	adminKeyHash     [32]byte
+	requestRate      *requestLimiter
 	cleanupCancel    context.CancelFunc
 	cleanupDone      chan struct{}
 }
@@ -76,6 +79,14 @@ func ResolveConfig(config Config) (Config, error) {
 	}
 	if config.MaxRequestBytes == 0 {
 		config.MaxRequestBytes = defaultRequestBytes
+	}
+	if config.RequestsPerSecond < 0 || config.RequestsPerSecond > maxRequestRate ||
+		config.RequestBurst < 0 || config.RequestBurst > maxRequestBurst ||
+		(config.RequestsPerSecond == 0 && config.RequestBurst != 0) {
+		return Config{}, fastdb.InvalidArgument
+	}
+	if config.RequestBurst == 0 {
+		config.RequestBurst = config.RequestsPerSecond
 	}
 	bootstrap := config.BootstrapAdminKeySHA256 != ""
 	tlsEnabled := config.TLSCertFile != "" && config.TLSKeyFile != ""
@@ -137,6 +148,9 @@ func Open(config Config) (*Server, error) {
 		cursorSecret:     cursorSecret,
 		localDevelopment: config.LocalDevelopment,
 		adminKeyHash:     adminKeyHash,
+	}
+	if config.RequestsPerSecond != 0 {
+		s.requestRate = newRequestLimiter(config.RequestsPerSecond, config.RequestBurst, time.Now)
 	}
 	s.routes.HandleFunc("/health", s.probe)
 	s.routes.HandleFunc("/ready", s.probe)

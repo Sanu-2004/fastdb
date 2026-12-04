@@ -28,6 +28,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		if s.requestRate != nil && !s.requestRate.allow() {
+			w.Header().Set("Retry-After", "1")
+			writeError(w, r, http.StatusTooManyRequests, "rate_limited", "the versioned API request rate limit is exhausted")
+			return
+		}
 		authorized, ok := s.authenticateVersioned(w, r)
 		if !ok {
 			return

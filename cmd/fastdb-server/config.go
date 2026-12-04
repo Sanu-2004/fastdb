@@ -27,7 +27,7 @@ type commandConfig struct {
 
 var configFields = []string{
 	"data_root", "listen", "dev_local", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file",
-	"max_requests", "max_request_bytes", "shutdown_timeout",
+	"max_requests", "max_request_bytes", "requests_per_second", "request_burst", "shutdown_timeout",
 }
 
 func loadConfiguration(args []string, lookupEnv func(string) (string, bool), output io.Writer) (commandConfig, error) {
@@ -43,6 +43,8 @@ func loadConfiguration(args []string, lookupEnv func(string) (string, bool), out
 	flags.String("tls-key-file", "", "PEM private key for HTTPS")
 	flags.Int("max-requests", 0, "concurrent HTTP request limit (0 uses the default)")
 	flags.Int64("max-request-bytes", 0, "JSON request byte limit (0 uses the default)")
+	flags.Int("requests-per-second", 0, "sustained versioned API request rate (0 disables limiting)")
+	flags.Int("request-burst", 0, "versioned API burst (0 uses the configured request rate)")
 	flags.Duration("shutdown-timeout", 15*time.Second, "deadline for draining active HTTP requests")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -143,7 +145,7 @@ func settingTag(field string) string {
 		return "!!str"
 	case "dev_local":
 		return "!!bool"
-	case "max_requests", "max_request_bytes":
+	case "max_requests", "max_request_bytes", "requests_per_second", "request_burst":
 		return "!!int"
 	default:
 		return ""
@@ -169,6 +171,10 @@ func (config *commandConfig) apply(field, value string) error {
 		config.MaxConcurrentRequests, err = strconv.Atoi(value)
 	case "max_request_bytes":
 		config.MaxRequestBytes, err = strconv.ParseInt(value, 10, 64)
+	case "requests_per_second":
+		config.RequestsPerSecond, err = strconv.Atoi(value)
+	case "request_burst":
+		config.RequestBurst, err = strconv.Atoi(value)
 	case "shutdown_timeout":
 		config.shutdownTimeout, err = time.ParseDuration(value)
 	default:

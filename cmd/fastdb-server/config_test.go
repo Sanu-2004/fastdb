@@ -132,3 +132,12 @@ func TestTLSConfigurationSources(t *testing.T) {
 		t.Fatalf("TLS paths were not resolved from the configured sources: %v", err)
 	}
 }
+
+func TestRequestRateConfigPrecedence(t *testing.T) {
+	file := fixtureConfig(t, "data_root: /test\ndev_local: true\nrequests_per_second: 5\nrequest_burst: 7\n")
+	env := map[string]string{"FASTDB_CONFIG": file, "FASTDB_REQUESTS_PER_SECOND": "11"}
+	got, err := resolveTestConfig([]string{"-request-burst=3"}, env)
+	if err != nil || got.RequestsPerSecond != 11 || got.RequestBurst != 3 {
+		t.Fatalf("rate overrides failed: %+v and %v", got, err)
+	}
+}

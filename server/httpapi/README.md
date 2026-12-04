@@ -38,6 +38,15 @@ drain. Registry ownership is released after draining. Native close and
 its final durability work run synchronously. The embedded Go server
 can retry `Shutdown` after a timed-out drain.
 
+Set `-requests-per-second` to enable a server-wide token bucket for
+`/api/v1/`. `-request-burst` controls its initial and maximum token count.
+A zero burst uses the sustained rate. Each versioned request consumes
+one token before authentication and route dispatch. An empty bucket
+returns `429 rate_limited` with `Retry-After: 1`. That response means
+the request never reached a handler or the storage engine. Health and
+readiness stay outside the rate budget. The concurrent handler limit
+applies independently.
+
 ## Configuration
 
 Settings resolve in this order, with later sources taking precedence.
@@ -57,6 +66,8 @@ Server settings take effect on restart.
 | `tls_key_file` | `FASTDB_TLS_KEY_FILE` | `-tls-key-file` | Unset |
 | `max_requests` | `FASTDB_MAX_REQUESTS` | `-max-requests` | 32 |
 | `max_request_bytes` | `FASTDB_MAX_REQUEST_BYTES` | `-max-request-bytes` | 2 MiB |
+| `requests_per_second` | `FASTDB_REQUESTS_PER_SECOND` | `-requests-per-second` | 0 (disabled) |
+| `request_burst` | `FASTDB_REQUEST_BURST` | `-request-burst` | Configured rate |
 | `shutdown_timeout` | `FASTDB_SHUTDOWN_TIMEOUT` | `-shutdown-timeout` | `15s` |
 
 The YAML file is one flat mapping up to 32 KiB. Unknown and duplicate keys,
@@ -64,6 +75,9 @@ aliases, invalid scalar types and additional documents are rejected.
 The request limit ranges from 1 byte to 32 MiB, with zero selecting the
 default. The shutdown timeout uses Go duration syntax and must be greater
 than zero and at most five minutes. [Pinned YAML parser](https://pkg.go.dev/go.yaml.in/yaml/v4@v4.0.0)
+
+When enabled, the sustained rate and burst each range from 1 to 10,000.
+A nonzero burst requires a nonzero sustained rate.
 
 ```yaml
 data_root: ./fastdb-data
