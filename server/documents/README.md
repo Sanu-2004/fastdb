@@ -243,3 +243,8 @@ bound for sort candidates. Query execution uses the earlier of the
 caller deadline and five seconds. It checks cancellation between native
 operations and rows. An in-flight native call runs to completion.
 A canceled query or one that exceeds a limit returns no partial results.
+
+Custom sorting uses the same ordered scalar encoding planned for
+secondary-index keys. Exact decimal equivalents share one encoding
+and the document ID preserves distinct records when those values tie.
+[Ordered index components](../../docs/adr/0016-ordered-index-components.md)

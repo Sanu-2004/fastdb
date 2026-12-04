@@ -1,7 +1,6 @@
 package documents
 
 import (
-	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -77,16 +76,7 @@ func orderedDecimal(number json.Number) decimalOrder {
 	}
 }
 
-func (a decimalOrder) compare(b decimalOrder) int {
-	if a.sign != b.sign {
-		return cmp.Compare(a.sign, b.sign)
-	}
-	if a.magnitude != b.magnitude {
-		return a.sign * cmp.Compare(a.magnitude, b.magnitude)
-	}
-	return a.sign * strings.Compare(a.digits, b.digits)
-}
-
+// These ranks are local to the current ordered atom format.
 const (
 	queryMissing = iota
 	queryNull
@@ -123,33 +113,7 @@ func rankQueryValue(value any, found bool) (queryRank, error) {
 	}
 }
 
-func (a queryRank) compare(b queryRank) int {
-	if a.kind != b.kind {
-		return cmp.Compare(a.kind, b.kind)
-	}
-	switch a.kind {
-	case queryNumber:
-		return a.decimal.compare(b.decimal)
-	case queryString:
-		return strings.Compare(a.text, b.text)
-	default:
-		return 0
-	}
-}
-
 type sortedQueryRow struct {
 	document Document
-	ranks    []queryRank
-}
-
-func compareQueryRows(order []querySortField, a, b sortedQueryRow) int {
-	for i, field := range order {
-		if result := a.ranks[i].compare(b.ranks[i]); result != 0 {
-			if field.Direction == "desc" {
-				return -result
-			}
-			return result
-		}
-	}
-	return strings.Compare(a.document.ID, b.document.ID)
+	orderKey []byte
 }

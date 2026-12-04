@@ -1,6 +1,7 @@
 package documents
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -40,17 +41,18 @@ func (scan *queryScan) add(doc Document, object map[string]any) error {
 	if cost > maxQuerySortBytes-scan.sortBytes {
 		return fastdb.LimitExceeded
 	}
-	ranks := make([]queryRank, 0, len(scan.query.sort))
+	var orderKey []byte
 	for _, field := range scan.query.sort {
 		key, present := patchLookup(object, field.path)
 		rank, err := rankQueryValue(key, present)
 		if err != nil {
 			return err
 		}
-		ranks = append(ranks, rank)
+		orderKey = appendIndexAtom(orderKey, rank, field.Direction == "desc")
 	}
+	orderKey = appendIndexAtom(orderKey, queryRank{kind: queryString, text: doc.ID}, false)
 	scan.sortBytes += cost
-	scan.sorted = append(scan.sorted, sortedQueryRow{document: doc, ranks: ranks})
+	scan.sorted = append(scan.sorted, sortedQueryRow{document: doc, orderKey: orderKey})
 	return nil
 }
 
@@ -67,7 +69,7 @@ func (scan *queryScan) finish(ctx context.Context, anchor string) (QueryResult, 
 	if len(scan.query.sort) == 0 {
 		return scan.result, nil
 	}
-	slices.SortFunc(scan.sorted, func(a, b sortedQueryRow) int { return compareQueryRows(scan.query.sort, a, b) })
+	slices.SortFunc(scan.sorted, func(a, b sortedQueryRow) int { return bytes.Compare(a.orderKey, b.orderKey) })
 	if err := ctx.Err(); err != nil {
 		return QueryResult{}, err
 	}

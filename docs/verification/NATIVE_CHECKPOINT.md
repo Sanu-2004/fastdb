@@ -2477,3 +2477,38 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p58-install/include CGO_LDFLAGS=-L/tmp/p58-install/lib \
   LD_LIBRARY_PATH=/tmp/p58-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.9 ordered index components (V105)
+
+Started from pushed `9fd899c` on Docker Linux x86-64 with Go 1.27.4.
+Three tests preceded the implementation. The initial build failed on the
+missing ordered scalar encoder. The focused suite passed after adding
+the encoder and reusing it in query sorting.
+
+Differential tests compared ascending and descending encoded decimal
+order with exact rational comparisons, including equivalent decimals,
+exponent limits and values beyond float64 precision. String and
+compound tests cover embedded NULs, prefix boundaries and per-field
+direction. A native index-namespace fixture matched query order across
+an LSM flush and reopen, including ties on equivalent decimals and
+distinct IDs.
+
+The final Docker Go target passed 88 tests, formatting, vet, five full
+race repetitions and cgo pointer checks. Twenty additional codec and
+query race repetitions passed. All six Go packages passed with Go ASan,
+a fresh native ASan/UBSan build and leak detection. The native Release
+stage was unchanged from V104.
+
+```sh
+go test -count=1 -v -run 'IndexKey|DocumentQuery' ./server/documents
+go test -race -count=20 -run 'IndexKey|DocumentQuery' ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p59-keys .
+cmake -S . -B /tmp/p59-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p59-asan --parallel 6
+cmake --install /tmp/p59-asan --prefix /tmp/p59-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p59-install/include CGO_LDFLAGS=-L/tmp/p59-install/lib \
+  LD_LIBRARY_PATH=/tmp/p59-install/lib go test -asan -count=1 ./...
+```
