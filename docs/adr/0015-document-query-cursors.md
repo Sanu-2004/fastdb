@@ -24,6 +24,9 @@ unchanged. A restart or a newly opened Go store requires a new query.
 Natural ID order resumes with a range seek. Custom sorting scans the
 same collection and locates the previous anchor among bounded candidates.
 
-The Go server can retain a store for a managed database handle and must
-keep its API-level authorization checks on every page. The cursor
-authenticates continuation data and grants no collection access.
+The HTTP server derives one signing key per database incarnation from a
+random process secret. Request-scoped stores receive that key through
+`OpenWithCursorKey`, so a new request can continue a page without keeping
+a native lease or snapshot between requests. An HTTP server restart
+creates a new secret. A cursor authenticates continuation data. Each
+request still needs authorization for its own database and collection.

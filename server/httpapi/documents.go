@@ -3,6 +3,8 @@
 package httpapi
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -41,6 +43,10 @@ func documentViolations(issues []documents.Violation, truncated bool) ([]documen
 }
 
 func writeDocumentError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, documents.ErrConditionFailed) {
+		writeError(w, r, http.StatusConflict, "condition_failed", "the document condition did not match")
+		return
+	}
 	var violation *documents.SchemaViolationError
 	if !errors.As(err, &violation) {
 		writeAPIError(w, r, err)
@@ -62,17 +68,30 @@ func writeDocumentError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func writeDocument(w http.ResponseWriter, r *http.Request, status int, incarnation string, doc documents.Document) {
+	w.Header().Set("ETag", documentETag(incarnation, doc.Revision))
+	writeJSON(w, r, status, documentResult(doc))
+}
+
+func documentETag(incarnation string, revision uint64) string {
+	return strconv.Quote(incarnationRevision(incarnation, revision))
+}
+
+func incarnationRevision(incarnation string, revision uint64) string {
+	return incarnation + "." + decimal(revision)
+}
+
+func documentResult(doc documents.Document) documentResponse {
 	warnings, truncated := documentViolations(doc.Warnings, doc.WarningsTruncated)
-	revision := decimal(doc.Revision)
-	w.Header().Set("ETag", strconv.Quote(incarnation+"."+revision))
-	writeJSON(w, r, status, documentResponse{
-		Document: doc.JSON, Revision: revision, Warnings: warnings, WarningsTruncated: truncated,
-	})
+	return documentResponse{
+		Document: doc.JSON, Revision: decimal(doc.Revision), Warnings: warnings, WarningsTruncated: truncated,
+	}
 }
 
 func (s *Server) withDocuments(r *http.Request, work func(*documents.Store, string) error) error {
 	return s.withDatabaseIncarnation(r, func(db *fastdb.DB, incarnation string) error {
-		store, err := documents.Open(db)
+		digest := hmac.New(sha256.New, s.cursorSecret[:])
+		digest.Write([]byte(incarnation))
+		store, err := documents.OpenWithCursorKey(db, [32]byte(digest.Sum(nil)))
 		if err != nil {
 			return err
 		}
@@ -114,20 +133,20 @@ func (s *Server) insertDocument(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) document(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
-	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete:
+	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
-		w.Header().Set("Allow", "GET, HEAD, PUT, DELETE")
-		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET, HEAD, PUT or DELETE")
+		w.Header().Set("Allow", "GET, HEAD, PUT, PATCH, DELETE")
+		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET, HEAD, PUT, PATCH or DELETE")
 		return
 	}
 	encodedID := r.PathValue("id")
 	id, err := decodeBinary(encodedID, false)
 	if err != nil || !strings.HasSuffix(r.URL.EscapedPath(), "/"+encodedID) ||
-		hasQuery(r) || (r.Method != http.MethodPut && hasBody(r)) {
+		hasQuery(r) || (r.Method != http.MethodPut && r.Method != http.MethodPatch && hasBody(r)) {
 		writeAPIError(w, r, fastdb.InvalidArgument)
 		return
 	}
-	if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		s.editDocument(w, r, string(id))
 		return
 	}
@@ -145,32 +164,40 @@ func (s *Server) document(w http.ResponseWriter, r *http.Request) {
 	writeDocument(w, r, http.StatusOK, incarnation, doc)
 }
 
-type documentMatch struct {
+type scopedRevision struct {
 	incarnation string
 	revision    uint64
 }
 
-func parseDocumentMatch(r *http.Request) (documentMatch, error) {
+func parseDocumentMatch(r *http.Request) (scopedRevision, error) {
 	values := r.Header.Values("If-Match")
 	if len(values) == 0 {
-		return documentMatch{}, &apiError{http.StatusPreconditionRequired, "precondition_required", "supply the document ETag in If-Match"}
+		return scopedRevision{}, &apiError{http.StatusPreconditionRequired, "precondition_required", "supply the document ETag in If-Match"}
 	}
 	if len(values) != 1 {
-		return documentMatch{}, fastdb.InvalidArgument
+		return scopedRevision{}, fastdb.InvalidArgument
 	}
-	tag := strings.Trim(values[0], " \t")
+	return decodeDocumentMatch(values[0])
+}
+
+func decodeDocumentMatch(value string) (scopedRevision, error) {
+	tag := strings.Trim(value, " \t")
 	if len(tag) < 2 || tag[0] != '"' || tag[len(tag)-1] != '"' {
-		return documentMatch{}, fastdb.InvalidArgument
+		return scopedRevision{}, fastdb.InvalidArgument
 	}
-	incarnation, encoded, ok := strings.Cut(tag[1:len(tag)-1], ".")
+	return parseScopedRevision(tag[1 : len(tag)-1])
+}
+
+func parseScopedRevision(value string) (scopedRevision, error) {
+	incarnation, encoded, ok := strings.Cut(value, ".")
 	if !ok || !registry.ValidID(incarnation) {
-		return documentMatch{}, fastdb.InvalidArgument
+		return scopedRevision{}, fastdb.InvalidArgument
 	}
 	revision, err := parseDecimal(encoded)
 	if err != nil || revision == fastdb.ExpectAbsent {
-		return documentMatch{}, fastdb.InvalidArgument
+		return scopedRevision{}, fastdb.InvalidArgument
 	}
-	return documentMatch{incarnation: incarnation, revision: revision}, nil
+	return scopedRevision{incarnation: incarnation, revision: revision}, nil
 }
 
 func staleDocument() error {
@@ -192,12 +219,20 @@ func (s *Server) editDocument(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 	var input []byte
-	if r.Method == http.MethodPut {
+	media := jsonMediaType(r)
+	switch r.Method {
+	case http.MethodPut:
 		input, err = s.readJSONBody(w, r)
-		if err != nil {
-			writeAPIError(w, r, err)
+	case http.MethodPatch:
+		if media != "application/json-patch+json" && media != "application/json" {
+			writeError(w, r, http.StatusUnsupportedMediaType, "unsupported_media_type", "use application/json-patch+json or application/json with UTF-8")
 			return
 		}
+		input, err = s.readRequestBody(w, r)
+	}
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
 	}
 	collection := r.PathValue("collection")
 	var doc documents.Document
@@ -212,9 +247,16 @@ func (s *Server) editDocument(w http.ResponseWriter, r *http.Request, id string)
 			return err
 		}
 		var editErr error
-		if r.Method == http.MethodPut {
+		switch r.Method {
+		case http.MethodPut:
 			doc, editErr = store.Replace(collection, id, match.revision, input)
-		} else {
+		case http.MethodPatch:
+			if media == "application/json-patch+json" {
+				doc, editErr = store.Patch(collection, id, match.revision, input)
+			} else {
+				doc, editErr = store.Update(collection, id, match.revision, input)
+			}
+		case http.MethodDelete:
 			editErr = store.Delete(collection, id, match.revision)
 		}
 		// The native batch checks the revision again at commit. A conflict

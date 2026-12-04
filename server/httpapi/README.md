@@ -199,8 +199,10 @@ within its database, and its native metadata revision as a decimal string.
 Recreating a name allocates a new ID within the database incarnation.
 Confirmation for the retired ID returns 409 against the new collection.
 Drop commits the catalog removal and retirement marker atomically.
-Physical reclamation runs through the bounded collection cleanup API.
-The HTTP server still needs worker scheduling for cleanup.
+One server worker makes a bounded cleanup pass once a second. It leases
+each open database for one step and resumes persisted retirements when
+the database is opened after restart. Shutdown cancels and drains the
+worker before closing the registry.
 
 ## Document routes
 
@@ -215,6 +217,7 @@ IDs contain 1 to 256 UTF-8 bytes.
 | `GET /documents/{id}` | Return `200` and the current ETag, or `404` if absent. |
 | `HEAD /documents/{id}` | Return the same status and ETag as GET with an empty body. |
 | `PUT /documents/{id}` | Replace the complete document with one JSON object and its current ETag in `If-Match`. Returns `200` and the new ETag. An omitted `_id` keeps the original ID. |
+| `PATCH /documents/{id}` | Apply JSON Patch or a typed conditional update with the current ETag in `If-Match`. Returns `200` and the resulting document and ETag. |
 | `DELETE /documents/{id}` | Delete with the current ETag in `If-Match`, returning `204`. |
 
 POST and PUT accept `application/json` with UTF-8. The document store
@@ -239,3 +242,60 @@ Strict schema violations return `422 schema_violation` with
 `warnings`. Both report `instance_path` and `keyword_path` as JSON
 Pointers. The response signals truncation when the validator's issue cap
 is reached or a pointer exceeds the HTTP diagnostic limit of 512 bytes.
+
+PATCH uses `application/json-patch+json` for a JSON Patch array and
+`application/json` for a typed update object with `update` and optional
+`condition`. A failed patch test returns `409 conflict`. A failed typed
+predicate returns `409 condition_failed`. Both leave the document
+unchanged. The store applies path, operation, schema and byte limits.
+[Patch and operator semantics](../documents/README.md)
+
+## Document batches, schema, queries, and indexes
+
+Paths are relative to `/api/v1/databases/{db}/collections/{collection}`.
+These routes accept UTF-8 `application/json` when they take a body.
+
+| Method and path | Contract |
+|---|---|
+| `POST /batch` | Apply up to 128 document mutations in one atomic native batch. Returns `200` with ordered `results`. |
+| `GET /schema` | Read the active policy or a positive historical `?version=1`. New collections start schemaless at version `"0"`. |
+| `PUT /schema` | Publish `mode` and `schema` with the decimal-string `expected_version`. Use `allow_incompatible:true` for an explicit override. Returns the published policy and compatibility report. |
+| `POST /schema/validate` | Dry-run a JSON document against the active policy. Returns `valid`, `violations` and a truncation flag when applicable. |
+| `POST /schema/compatibility` | Review a proposed `mode` and `schema` against a bounded stable view. Returns counts, the snapshot revision and bounded examples. |
+| `POST /query` | Run a bounded filter, projection, sort or index scan. Returns `documents`, `more` and execution `stats`. |
+| `POST /query/explain` | Return strategy, effective ordering and limits for a query without executing its scan. |
+| `GET /indexes` | List the published index definitions and IDs. |
+| `POST /indexes` | Create an index from `name`, ordered `fields` and optional `unique`. Returns `201` and its Location. |
+| `POST /indexes/{id}/rebuild` | Rebuild the current index by ID, returning `200` and the new ID and Location. |
+| `DELETE /indexes/{id}` | Drop the current index by ID, returning `204`. |
+
+Batch requests contain an `operations` array. Each operation includes a
+distinct JSON string `id` and an `op` of `insert`, `replace`, `update` or
+`delete`. For insert and replace, `body` is the document. For update,
+`body` follows the typed PATCH format. Replace, update and delete require
+the quoted ETag string in `if_match`. Insert checks absence and takes
+no `if_match`. Delete takes no `body`. Each result includes `id` and a
+decimal-string `revision`. Nondeleted rows also include `document` and
+`etag`. A failed condition or revision conflict rolls back the batch
+and returns `409`. The store caps aggregate document bytes at 1 MiB.
+
+Schema modes are `schemaless`, `strict` and `warn`. Omit `schema` in
+schemaless mode and supply an object or boolean JSON Schema for strict
+or warn. Compatibility refusals return `409 incompatible_schema` with
+`error.compatibility`. An explicit override preserves existing documents.
+The validator resolves local references and embedded meta-schemas.
+
+Query responses include `next_cursor` when another match exists. Send
+the same query with that token in its `cursor` field. Tokens expire after
+five minutes and are bound to the server process, database incarnation,
+collection, query and database revision. A database write can invalidate
+a token with `409`, including writes made during retirement cleanup.
+Restart pagination after server restart. Returned rows expose the
+full document's revision and ETag even when projected.
+
+Each index field specifies a JSON Pointer `field` and an `asc` or
+`desc` direction. To select an index, pass its name in a query's
+`index` field together with the matching sort order. Index rebuild
+and drop are synchronous and use the store's bounded atomic lifecycle.
+An old index ID returns `409` even if a new index uses the same name.
+[Document store limits and query syntax](../documents/README.md)

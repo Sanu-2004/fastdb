@@ -2900,3 +2900,56 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p63-doc-install/include CGO_LDFLAGS=-L/tmp/p63-doc-install/lib \
   LD_LIBRARY_PATH=/tmp/p63-doc-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.3 document routes and cleanup (V115)
+
+Reverified pushed `8fddc91` in the Linux x86-64 Docker image with Go
+1.27.4. The prior image passed 122 top-level Go tests and 35/35 native
+CTests. Four new integration tests first returned 405 for PATCH and
+404 for schema, query and index routes. The cleanup test timed out before
+a worker was installed. During implementation the HTTP index-create test
+uncovered a cgo pointer ownership failure in collection metadata staging.
+Copying the collection ID to a standalone byte array resolved the failure.
+The focused cgocheck2 run passed in 6.449 seconds.
+
+The completed Docker target reused the unchanged native Release library
+with LZ4 and Zstd. All 127 top-level Go tests across eight packages,
+gofmt, vet, five full race repetitions, cgocheck2 and server compilation
+passed. Fifteen focused race repetitions passed in 34.779 seconds.
+All eight Go packages passed Go ASan against a fresh native ASan/UBSan
+build with leak detection.
+
+The tests verify PATCH rollback, stale ETags, typed predicate failure,
+mixed batch rollback, schema dry runs and historical version reopen,
+incompatible schema reporting, exact query numbers, index/scan parity,
+cursor scope across databases and staleness after writes, index rebuild
+and drop after reopen, and bounded cleanup of a retired collection
+without modifying the new incarnation.
+
+The executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p63-complete python3 -`.
+It created a strict schema, inserted and patched a document, applied
+an atomic batch, built an index, paged across separate requests, dropped
+the index and verified invalidation of the index selection.
+
+```sh
+docker run --rm --network none fastdb-go-test:p63-documents sh -ec \
+  'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+go test -count=1 -v -run \
+  'Versioned(DocumentPatch|Schema|Query|Index)|TestServerResumesRetiredCollectionCleanup' ./server/httpapi
+GOEXPERIMENT=cgocheck2 go test -count=1 -run \
+  'VersionedIndex|TestServerResumesRetiredCollectionCleanup' ./server/httpapi
+go test -race -count=15 -run \
+  'Versioned(DocumentPatch|Schema|Query|Index)|TestServerResumesRetiredCollectionCleanup' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p63-complete .
+cmake -S . -B /tmp/p63-complete-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p63-complete-install
+cmake --build /tmp/p63-complete-asan --parallel 6
+cmake --install /tmp/p63-complete-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p63-complete-install/include CGO_LDFLAGS=-L/tmp/p63-complete-install/lib \
+  LD_LIBRARY_PATH=/tmp/p63-complete-install/lib go test -asan -count=1 ./...
+```

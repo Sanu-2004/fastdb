@@ -21,6 +21,14 @@ cannot commit. A conflicting or oversized build exposes no partial index.
 Rebuild publishes a fresh ID alongside removal of the earlier entries.
 Drop atomically removes the definition and its live entries.
 
+New index IDs advance past the guarded database snapshot revision as
+well as the collection catalog's ID high-water mark. Publication
+consumes native revisions, so a new collection or rebuilt index cannot
+reuse an earlier published ID in the same database. Existing catalog
+records and on-disk encodings stay valid. HTTP index IDs include the
+database incarnation, which changes on volatile reopen and database
+recreation.
+
 All document, entry and claim mutations in a write share one WAL frame.
 Check unique claims at the native commit point. A mixed batch resolves
 each claim's departing and arriving owners before staging the changes

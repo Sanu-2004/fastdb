@@ -28,17 +28,34 @@ func (s *Store) CreateIndex(ctx context.Context, collection string, spec IndexSp
 
 // RebuildIndex replaces the specified incarnation with a fresh index.
 func (s *Store) RebuildIndex(ctx context.Context, collection, name string, expectedID uint64) (Index, error) {
+	if name == "" {
+		return Index{}, fastdb.InvalidArgument
+	}
 	return s.changeIndex(ctx, collection, name, IndexSpec{}, expectedID, indexRebuild)
 }
 
 // DropIndex removes the specified incarnation and its live entries.
 func (s *Store) DropIndex(ctx context.Context, collection, name string, expectedID uint64) error {
+	if name == "" {
+		return fastdb.InvalidArgument
+	}
 	_, err := s.changeIndex(ctx, collection, name, IndexSpec{}, expectedID, indexDrop)
 	return err
 }
 
+// RebuildIndexByID selects the index in the same snapshot used for the rebuild.
+func (s *Store) RebuildIndexByID(ctx context.Context, collection string, expectedID uint64) (Index, error) {
+	return s.changeIndex(ctx, collection, "", IndexSpec{}, expectedID, indexRebuild)
+}
+
+// DropIndexByID selects the index in the same snapshot used for the removal.
+func (s *Store) DropIndexByID(ctx context.Context, collection string, expectedID uint64) error {
+	_, err := s.changeIndex(ctx, collection, "", IndexSpec{}, expectedID, indexDrop)
+	return err
+}
+
 func (s *Store) changeIndex(ctx context.Context, collection, name string, spec IndexSpec, expected uint64, change indexChange) (Index, error) {
-	if ctx == nil || !indexName.MatchString(name) || (change != indexCreate && expected == 0) {
+	if ctx == nil || (name != "" && !indexName.MatchString(name)) || (change != indexCreate && expected == 0) {
 		return Index{}, fastdb.InvalidArgument
 	}
 	if change == indexCreate {
@@ -72,7 +89,7 @@ func (s *Store) changeIndex(ctx context.Context, collection, name string, spec I
 	if err != nil {
 		return Index{}, err
 	}
-	old, next, err := catalog.change(name, spec, expected, change)
+	old, next, err := catalog.change(name, spec, expected, revision, change)
 	if err != nil {
 		return Index{}, err
 	}
@@ -131,8 +148,13 @@ func (s *Store) changeIndex(ctx context.Context, collection, name string, spec I
 	return next, nil
 }
 
-func (catalog *indexCatalog) change(name string, spec IndexSpec, expected uint64, change indexChange) (Index, Index, error) {
-	pos := slices.IndexFunc(catalog.Indexes, func(index Index) bool { return index.Name == name })
+func (catalog *indexCatalog) change(name string, spec IndexSpec, expected, revision uint64, change indexChange) (Index, Index, error) {
+	pos := slices.IndexFunc(catalog.Indexes, func(index Index) bool {
+		if name == "" {
+			return index.ID == expected
+		}
+		return index.Name == name
+	})
 	var old Index
 	if change == indexCreate {
 		if pos >= 0 {
@@ -152,6 +174,9 @@ func (catalog *indexCatalog) change(name string, spec IndexSpec, expected uint64
 	if change == indexDrop {
 		return old, Index{}, nil
 	}
+	// The batch guards the snapshot revision and consumes revisions on
+	// publication. A new collection cannot reuse any published index ID.
+	catalog.HighWater = max(catalog.HighWater, revision)
 	if catalog.HighWater == math.MaxUint64 {
 		return Index{}, Index{}, fastdb.LimitExceeded
 	}

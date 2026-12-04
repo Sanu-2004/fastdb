@@ -61,12 +61,18 @@ func (s *Server) decodeJSON(w http.ResponseWriter, r *http.Request, output any) 
 }
 
 func (s *Server) readJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
-	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" ||
-		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+	if jsonMediaType(r) != "application/json" {
 		return nil, &apiError{http.StatusUnsupportedMediaType, "unsupported_media_type", "use application/json with UTF-8"}
 	}
 	return s.readRequestBody(w, r)
+}
+
+func jsonMediaType(r *http.Request) string {
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || (params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		return ""
+	}
+	return media
 }
 
 func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
@@ -92,4 +98,29 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte
 
 func invalidJSON() error {
 	return &apiError{http.StatusBadRequest, "invalid_json", "expected one valid JSON object with known fields"}
+}
+
+func requirePost(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodPost {
+		return true
+	}
+	w.Header().Set("Allow", "POST")
+	writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+	return false
+}
+
+func (s *Server) readCollectionPost(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if !requirePost(w, r) {
+		return nil, false
+	}
+	if hasQuery(r) {
+		writeAPIError(w, r, fastdb.InvalidArgument)
+		return nil, false
+	}
+	input, err := s.readJSONBody(w, r)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return nil, false
+	}
+	return input, true
 }

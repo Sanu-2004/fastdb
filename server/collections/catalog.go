@@ -237,7 +237,10 @@ func (c *Catalog) StageMetadataChange(batch *fastdb.Batch, entry Entry) error {
 	if err != nil {
 		return err
 	}
-	return batch.Put(key, entry.ID[:])
+	// Keep the value in a byte array independent of Entry, which also
+	// contains a Go string pointer.
+	id := entry.ID
+	return batch.Put(key, id[:])
 }
 
 // Drop atomically removes the live name and records retirement of its ID.

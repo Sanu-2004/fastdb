@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
 	"net/http"
@@ -54,6 +55,9 @@ type Server struct {
 	slots           chan struct{}
 	routes          *http.ServeMux
 	maxRequestBytes int64
+	cursorSecret    [32]byte
+	cleanupCancel   context.CancelFunc
+	cleanupDone     chan struct{}
 }
 
 // ResolveConfig applies defaults and validates the effective server settings.
@@ -82,6 +86,10 @@ func Open(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	var cursorSecret [32]byte
+	if _, err := rand.Read(cursorSecret[:]); err != nil {
+		return nil, err
+	}
 	reg, err := registry.Open(config.DataRoot)
 	if err != nil {
 		return nil, err
@@ -96,6 +104,7 @@ func Open(config Config) (*Server, error) {
 		slots:           make(chan struct{}, config.MaxConcurrentRequests),
 		routes:          http.NewServeMux(),
 		maxRequestBytes: config.MaxRequestBytes,
+		cursorSecret:    cursorSecret,
 	}
 	s.routes.HandleFunc("/health", s.probe)
 	s.routes.HandleFunc("/ready", s.probe)
@@ -115,6 +124,16 @@ func Open(config Config) (*Server, error) {
 	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}", s.collection)
 	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}/documents", s.insertDocument)
 	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}/documents/{id}", s.document)
+	const collection = "/api/v1/databases/{db}/collections/{collection}"
+	s.routes.HandleFunc(collection+"/batch", s.documentBatch)
+	s.routes.HandleFunc(collection+"/schema", s.schema)
+	s.routes.HandleFunc(collection+"/schema/validate", s.validateSchema)
+	s.routes.HandleFunc(collection+"/schema/compatibility", s.schemaCompatibility)
+	s.routes.HandleFunc(collection+"/query", s.queryDocuments)
+	s.routes.HandleFunc(collection+"/query/explain", s.explainQuery)
+	s.routes.HandleFunc(collection+"/indexes", s.indexes)
+	s.routes.HandleFunc(collection+"/indexes/{index}", s.dropIndex)
+	s.routes.HandleFunc(collection+"/indexes/{index}/rebuild", s.rebuildIndex)
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})
@@ -151,6 +170,13 @@ func (s *Server) Serve() error {
 	s.mu.Lock()
 	switch s.state {
 	case serverPending:
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		s.cleanupCancel, s.cleanupDone = cancel, done
+		go func() {
+			defer close(done)
+			s.cleanupRetired(ctx)
+		}()
 		s.state = serverServing
 	case serverServing:
 		s.mu.Unlock()
@@ -165,6 +191,7 @@ func (s *Server) Serve() error {
 	if s.state == serverServing {
 		s.state = serverDraining
 	}
+	s.cleanupCancel()
 	s.mu.Unlock()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
@@ -184,9 +211,20 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	s.state = serverDraining
+	if s.cleanupCancel != nil {
+		s.cleanupCancel()
+	}
+	cleanupDone := s.cleanupDone
 	s.mu.Unlock()
 	if err := s.http.Shutdown(ctx); err != nil {
 		return err
+	}
+	if cleanupDone != nil {
+		select {
+		case <-cleanupDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	listenerErr := s.listener.Close()
 	if errors.Is(listenerErr, net.ErrClosed) {
