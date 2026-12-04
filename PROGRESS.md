@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `8fddc91` / `main`. V115 verifies the completed P6.3 routes.
+**Last verified base commit / branch:** `f725cce` / `main`. V116 verifies P6.4 bootstrap authentication.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.4 — authentication and database-scoped access.
+**Next task:** P6.4 — persistent named API keys, revocation and database-scoped authorization.
 
 ## 1. How to use this file
 
@@ -147,7 +147,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P6.1 | HTTP server lifecycle/config/shutdown, native handle pinning, validated requests and consistent errors. | DONE | V109–V110 verify local HTTP lifecycle, graceful native lease drain, request-scoped lease acquisition and cancellation, bounded strict JSON, redacted native error mapping and YAML/environment/CLI startup config. |
 | P6.2 | Versioned database, KV CRUD/batch/scan/CAS and maintenance APIs; binary-safe encoding. | DONE | V111–V112 verify lifecycle, binary KV with WAL reopen, conditional batches and scans, confirmed deletion, reopen-required metrics configuration, flush/compaction and real paged storage inventory. |
 | P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | DONE | V113–V115 verify collection lifecycle, conditional CRUD and PATCH, atomic document batches, schema history, validation and compatibility, scoped query cursors and explain, index lifecycle and bounded retirement cleanup. |
-| P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | TODO | — |
+| P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | IN_PROGRESS | V116 verifies configured bootstrap bearer authentication on all versioned routes, rejection before execution, and exclusive loopback access modes. Named key issuance and revocation, scoped authorization and secure remote/browser deployment remain. |
 | P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | TODO | — |
 | P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | TODO | — |
 | P6.7 | Consistent backup/checkpoint, restore to new DB, streaming import/export, verification and restore tests. | TODO | — |
@@ -208,8 +208,8 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V115 verify HTTP probes, errors, request leases, database administration, binary KV, collections and document, schema, query and index routes. Remaining route families, OpenAPI and client verification remain open. |
-| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V116 verify HTTP probes, errors, request leases, database administration, binary KV, collections, document APIs and bootstrap authentication. Remaining route families, OpenAPI and client verification remain open. |
+| G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. V116 verifies bootstrap bearer access and denial on versioned routes. API key lifecycle, scoped authorization and secure remote/browser access remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
@@ -338,6 +338,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V113 | 2026-12-04 / P6.3 collection catalog on `edb2780` | Test-first HTTP failures, Docker Go target reusing V112's native stage, vet, five full and 25 focused race repetitions, cgocheck2, Go ASan and executable REST smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p63-collection-catalog-routes-v113). | PASS | All 117 Go tests passed. Collection IDs retire atomically and new registrations survive restart. |
 | V114 | 2026-12-04 / P6.3 document CRUD on `520ae69` | Test-first failures, Go test Docker target, five full and 25 focused race repetitions, vet, cgocheck2, Go ASan, native CTest and executable WAL recovery after SIGKILL. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p63-document-crud-and-if-match-v114). | PASS | All 122 Go tests and 35 native CTests passed. LSM and persistent memory recovered the replacement revision and deletion from WAL, and rejected stale ETags. |
 | V115 | 2026-12-04 / P6.3 completion on `8fddc91` | Test-first failures, pinned Docker Go build, five full and 15 focused race repetitions, vet, cgocheck2, Go ASan and executable HTTP smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p63-document-routes-and-cleanup-v115). | PASS | All 127 Go tests passed. Baseline native suite passed 35/35 and the C build inputs were unchanged. |
+| V116 | 2026-12-04 / P6.4 bootstrap on `f725cce` | Test-first build failure, pinned Docker Go build, five full and 25 focused race repetitions, vet, cgocheck2, Go ASan, native CTest and compiled-server smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p64-bootstrap-admin-authentication-v116). | PASS | All 130 Go tests and 35/35 native CTests passed. The executable rejected anonymous writes and accepted an authenticated database create. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -886,14 +887,20 @@ These are deliberate boundaries, not completed features:
 - Creating an index over HTTP exposed a cgo ownership error when passing an array embedded beside a Go string. The catalog now passes a standalone byte array. Strict cgo checks passed. New index IDs advance past the guarded database revision, preventing reuse on collection recreation.
 - Added one leased retirement worker and verified it removes an old incarnation after reopen while preserving data in the new incarnation. V115 passed and P6.3 is DONE.
 
+### Session 069 — 2026-12-04 — Start bootstrap administrator authentication
+
+- Pushed P6.3 as `f725cce`. Added three authentication and startup configuration tests first. The test build failed on the missing bootstrap setting.
+- Added a configured SHA-256 digest of a random 32-byte bootstrap administrator key. The HTTP listener checks bearer credentials before versioned route dispatch and keeps loopback Host and same-origin requirements. The development bypass remains explicit and mutually exclusive with authentication.
+- V116 passed the complete Go and native suites, sanitizer and race checks and built-server smoke. P6.4 remains IN_PROGRESS for named keys, revocation, database-scoped roles and secure remote and browser access.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
 - **Next task ID:** P6.4.
-- **Next action:** Add tests for authenticated loopback startup with a pre-provisioned admin key hash. Cover missing and bad credentials, explicit development bypass, wrong Origin and successful authenticated operations. Then add persisted API keys and database-scoped authorization.
-- **Next commands:** Add `server/httpapi/auth_test.go` and run `go test -count=1 -run BootstrapAdmin ./server/httpapi ./cmd/fastdb-server` with a read-only checkout mount in `fastdb-go-test:p63-complete`.
-- **Last verified good checkpoint:** V115 complete P6.3. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p63-document-routes-and-cleanup-v115) records commands and outcomes.
-- **Working-tree state:** V115 includes all P6.3 routes, managed index identifiers, request-scoped query continuations and retirement scheduling. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for named random API keys issued by the bootstrap admin, key validation across registry reopen and revocation. Store only digests with versioned atomic publication. Then test endpoint-level database authorization using the existing registry grants. Include read-only query POST, forbidden writes and cross-database isolation before adding transport and browser authentication.
+- **Next commands:** Extend `server/httpapi/auth_test.go` and the registry tests. Run `go test -count=1 ./server/registry ./server/httpapi ./cmd/fastdb-server` with a read-only checkout mount in `fastdb-go-test:p64-bootstrap`. See `server/httpapi/auth.go` for bootstrap dispatch and `server/registry/lifecycle.go` for grant persistence.
+- **Last verified good checkpoint:** V116 bootstrap authentication. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p64-bootstrap-admin-authentication-v116) records commands and outcomes.
+- **Working-tree state:** V116 adds bootstrap bearer authentication, exclusive startup modes, CLI/YAML/environment settings and tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

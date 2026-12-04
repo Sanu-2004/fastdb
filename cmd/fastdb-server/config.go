@@ -26,7 +26,7 @@ type commandConfig struct {
 }
 
 var configFields = []string{
-	"data_root", "listen", "dev_local", "max_requests", "max_request_bytes", "shutdown_timeout",
+	"data_root", "listen", "dev_local", "bootstrap_admin_key_sha256", "max_requests", "max_request_bytes", "shutdown_timeout",
 }
 
 func loadConfiguration(args []string, lookupEnv func(string) (string, bool), output io.Writer) (commandConfig, error) {
@@ -37,6 +37,7 @@ func loadConfiguration(args []string, lookupEnv func(string) (string, bool), out
 	flags.String("data-root", "", "existing private FastDB registry directory")
 	flags.String("listen", "127.0.0.1:8080", "numeric loopback address and port")
 	flags.Bool("dev-local", false, "enable loopback-only unauthenticated development mode")
+	flags.String("bootstrap-admin-key-sha256", "", "SHA-256 hex digest of a random 32-byte administrator key")
 	flags.Int("max-requests", 0, "concurrent HTTP request limit (0 uses the default)")
 	flags.Int64("max-request-bytes", 0, "JSON request byte limit (0 uses the default)")
 	flags.Duration("shutdown-timeout", 15*time.Second, "deadline for draining active HTTP requests")
@@ -135,7 +136,7 @@ func (config *commandConfig) readYAML(path string) error {
 
 func settingTag(field string) string {
 	switch field {
-	case "data_root", "listen", "shutdown_timeout":
+	case "data_root", "listen", "shutdown_timeout", "bootstrap_admin_key_sha256":
 		return "!!str"
 	case "dev_local":
 		return "!!bool"
@@ -155,6 +156,8 @@ func (config *commandConfig) apply(field, value string) error {
 		config.ListenAddress = value
 	case "dev_local":
 		config.LocalDevelopment, err = strconv.ParseBool(value)
+	case "bootstrap_admin_key_sha256":
+		config.BootstrapAdminKeySHA256 = value
 	case "max_requests":
 		config.MaxConcurrentRequests, err = strconv.Atoi(value)
 	case "max_request_bytes":

@@ -99,3 +99,26 @@ func TestServerConfigurationRejectsInvalidSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestBootstrapAdminConfigurationSources(t *testing.T) {
+	yamlHash := strings.Repeat("a", 64)
+	envHash := strings.Repeat("b", 64)
+	flagHash := strings.Repeat("c", 64)
+	file := fixtureConfig(t, "data_root: /test\nbootstrap_admin_key_sha256: "+yamlHash+"\n")
+	env := map[string]string{"FASTDB_CONFIG": file}
+	require := func(args []string, expected string) {
+		t.Helper()
+		config, err := resolveTestConfig(args, env)
+		if err != nil || config.BootstrapAdminKeySHA256 != expected || config.LocalDevelopment {
+			t.Fatalf("bootstrap settings not resolved as expected: %v", err)
+		}
+	}
+	require(nil, yamlHash)
+	env["FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256"] = envHash
+	require(nil, envHash)
+	require([]string{"-bootstrap-admin-key-sha256=" + flagHash}, flagHash)
+	_, err := resolveTestConfig([]string{"-dev-local"}, env)
+	if !errors.Is(err, fastdb.InvalidArgument) {
+		t.Fatalf("bootstrap credentials and development bypass must be mutually exclusive: %v", err)
+	}
+}

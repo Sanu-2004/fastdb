@@ -1,8 +1,9 @@
-# FastDB HTTP development server
+# FastDB HTTP server
 
 The Linux `fastdb-server` command opens a private FastDB registry and
-serves local HTTP probes and versioned storage routes. Enable it explicitly with `-dev-local`. The
-default listener is `127.0.0.1:8080`. `-listen` accepts a numeric loopback
+serves local HTTP probes and versioned storage routes. Choose bootstrap
+authentication or enable unauthenticated development with `-dev-local`.
+The default listener is `127.0.0.1:8080`. `-listen` accepts a numeric loopback
 address and port, including port zero for an ephemeral port. The startup
 log reports the actual address. `-data-root` takes an existing directory
 owned by the process user with mode `0700`.
@@ -50,6 +51,7 @@ Server settings take effect on restart.
 | `data_root` | `FASTDB_DATA_ROOT` | `-data-root` | Required |
 | `listen` | `FASTDB_LISTEN` | `-listen` | `127.0.0.1:8080` |
 | `dev_local` | `FASTDB_DEV_LOCAL` | `-dev-local` | `false` |
+| `bootstrap_admin_key_sha256` | `FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256` | `-bootstrap-admin-key-sha256` | Unset |
 | `max_requests` | `FASTDB_MAX_REQUESTS` | `-max-requests` | 32 |
 | `max_request_bytes` | `FASTDB_MAX_REQUEST_BYTES` | `-max-request-bytes` | 2 MiB |
 | `shutdown_timeout` | `FASTDB_SHUTDOWN_TIMEOUT` | `-shutdown-timeout` | `15s` |
@@ -82,10 +84,39 @@ Storage errors omit native details from responses. An uncertain commit
 returns `503 commit_uncertain` with no retry hint so clients can check the
 outcome before issuing another mutation.
 
-## Versioned database routes
+## Bootstrap administrator access
 
-Development API requests require a loopback `Host`. If an `Origin`
-header is present, it must match the HTTP origin of the request.
+Provision one 32-byte random key and keep its unpadded base64url form
+for client requests. Configure only the lowercase hexadecimal SHA-256
+digest of the original random bytes. For example, generate both values
+locally with Python.
+
+```sh
+python3 - <<'PY'
+import base64
+import hashlib
+import secrets
+key = secrets.token_bytes(32)
+print("Bearer key", base64.urlsafe_b64encode(key).decode().rstrip("="))
+print("SHA-256 hex digest", hashlib.sha256(key).hexdigest())
+PY
+```
+
+Set `FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256` to the digest, leave `dev_local`
+false, and start the server with its private data root. Send the encoded
+key in `Authorization: Bearer <key>` for every `/api/v1/` request.
+Missing or invalid credentials receive `401 unauthorized` with a bearer
+challenge. Startup requires exactly one access mode. Supplying both
+a bootstrap digest and development bypass causes startup to fail.
+
+Both modes bind to numeric loopback only and require a loopback
+`Host`. An `Origin` header must match the request origin. The health and
+readiness probes are available without a key on that listener. The
+bootstrap key grants administrator access to all versioned routes.
+Change the configured digest and restart to rotate it. Per-principal API
+keys, revocation, scoped roles and non-loopback TLS remain part of P6.4.
+
+## Versioned database routes
 
 | Method and path | Result |
 |---|---|

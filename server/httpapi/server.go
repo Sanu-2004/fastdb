@@ -26,14 +26,15 @@ const (
 	maxRequestBytes      = 32 << 20
 )
 
-// Config configures the loopback development server. DataRoot names an
-// existing private registry directory. Zero request concurrency uses 32.
+// Config configures a loopback server with bootstrap bearer authentication
+// or explicit development access. DataRoot names a private registry directory.
 type Config struct {
-	DataRoot              string
-	ListenAddress         string
-	LocalDevelopment      bool
-	MaxConcurrentRequests int
-	MaxRequestBytes       int64
+	DataRoot                string
+	ListenAddress           string
+	LocalDevelopment        bool
+	BootstrapAdminKeySHA256 string
+	MaxConcurrentRequests   int
+	MaxRequestBytes         int64
 }
 
 type serverState uint8
@@ -47,17 +48,19 @@ const (
 
 // Server owns its listener and registry. It must not be copied.
 type Server struct {
-	mu              sync.Mutex
-	state           serverState
-	listener        net.Listener
-	registry        *registry.Registry
-	http            *http.Server
-	slots           chan struct{}
-	routes          *http.ServeMux
-	maxRequestBytes int64
-	cursorSecret    [32]byte
-	cleanupCancel   context.CancelFunc
-	cleanupDone     chan struct{}
+	mu               sync.Mutex
+	state            serverState
+	listener         net.Listener
+	registry         *registry.Registry
+	http             *http.Server
+	slots            chan struct{}
+	routes           *http.ServeMux
+	maxRequestBytes  int64
+	cursorSecret     [32]byte
+	localDevelopment bool
+	adminKeyHash     [32]byte
+	cleanupCancel    context.CancelFunc
+	cleanupDone      chan struct{}
 }
 
 // ResolveConfig applies defaults and validates the effective server settings.
@@ -71,10 +74,16 @@ func ResolveConfig(config Config) (Config, error) {
 	if config.MaxRequestBytes == 0 {
 		config.MaxRequestBytes = defaultRequestBytes
 	}
-	if config.DataRoot == "" || !config.LocalDevelopment || !loopbackAddress(config.ListenAddress) ||
+	bootstrap := config.BootstrapAdminKeySHA256 != ""
+	if config.DataRoot == "" || config.LocalDevelopment == bootstrap || !loopbackAddress(config.ListenAddress) ||
 		config.MaxConcurrentRequests < 1 || config.MaxConcurrentRequests > maxConcurrency ||
 		config.MaxRequestBytes < 1 || config.MaxRequestBytes > maxRequestBytes {
 		return Config{}, fastdb.InvalidArgument
+	}
+	if bootstrap {
+		if _, err := bootstrapAdminHash(config.BootstrapAdminKeySHA256); err != nil {
+			return Config{}, err
+		}
 	}
 	return config, nil
 }
@@ -85,6 +94,13 @@ func Open(config Config) (*Server, error) {
 	config, err := ResolveConfig(config)
 	if err != nil {
 		return nil, err
+	}
+	var adminKeyHash [32]byte
+	if !config.LocalDevelopment {
+		adminKeyHash, err = bootstrapAdminHash(config.BootstrapAdminKeySHA256)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var cursorSecret [32]byte
 	if _, err := rand.Read(cursorSecret[:]); err != nil {
@@ -99,12 +115,14 @@ func Open(config Config) (*Server, error) {
 		return nil, errors.Join(err, reg.Close())
 	}
 	s := &Server{
-		registry:        reg,
-		listener:        listener,
-		slots:           make(chan struct{}, config.MaxConcurrentRequests),
-		routes:          http.NewServeMux(),
-		maxRequestBytes: config.MaxRequestBytes,
-		cursorSecret:    cursorSecret,
+		registry:         reg,
+		listener:         listener,
+		slots:            make(chan struct{}, config.MaxConcurrentRequests),
+		routes:           http.NewServeMux(),
+		maxRequestBytes:  config.MaxRequestBytes,
+		cursorSecret:     cursorSecret,
+		localDevelopment: config.LocalDevelopment,
+		adminKeyHash:     adminKeyHash,
 	}
 	s.routes.HandleFunc("/health", s.probe)
 	s.routes.HandleFunc("/ready", s.probe)

@@ -27,8 +27,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "request path is invalid")
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/api/v1/") && !localAPIRequest(r) {
-		writeError(w, r, http.StatusForbidden, "forbidden", "the local API requires a loopback host and same-origin requests")
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") && !s.allowVersionedRequest(w, r) {
 		return
 	}
 	s.routes.ServeHTTP(w, r)

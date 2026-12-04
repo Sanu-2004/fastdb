@@ -39,7 +39,11 @@ func serve(logger *slog.Logger) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
-	logger.Info("FastDB listening", "address", server.Addr().String(), "mode", "local-development")
+	mode := "authenticated-loopback"
+	if config.LocalDevelopment {
+		mode = "local-development"
+	}
+	logger.Info("FastDB listening", "address", server.Addr().String(), "mode", mode)
 	var serveErr error
 	var serveExited bool
 	select {

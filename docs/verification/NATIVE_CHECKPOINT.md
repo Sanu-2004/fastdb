@@ -2953,3 +2953,50 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p63-complete-install/include CGO_LDFLAGS=-L/tmp/p63-complete-install/lib \
   LD_LIBRARY_PATH=/tmp/p63-complete-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.4 bootstrap admin authentication (V116)
+
+Started from pushed `f725cce` and its verified V115 Docker checkpoint.
+Two new HTTP tests and one command configuration test were added
+first. Compilation failed on the missing bootstrap configuration field.
+
+The final `fastdb-go-test:p64-bootstrap` image ran all 130 top-level Go
+tests in eight packages, formatting, vet, five full Go race repetitions,
+cgocheck2 and server compilation. The separate 25-repetition focused
+race check passed for the HTTP and command packages. Native CTest passed
+35/35 in 14.27 seconds. All eight Go packages passed Go ASan against a
+fresh ASan/UBSan native library with leak detection.
+
+HTTP tests check missing, malformed, duplicate and mismatching
+credentials, accepted bearer authentication, anonymous mutation denial,
+loopback configuration and origin checks. The configuration tests check
+YAML, environment and CLI precedence, including rejection when both
+bootstrap credentials and the development bypass are selected.
+
+The compiled-server smoke ran with
+`docker run --rm -i --network none fastdb-go-test:p64-bootstrap python3 -`.
+It generated a disposable random key, passed only its digest to the
+executable through its environment, verified the conflicting-mode startup
+failure, observed an anonymous 401 challenge, created a database with the
+valid key and checked that the raw key was absent from the captured logs.
+The service exited cleanly on SIGTERM.
+
+```sh
+go test -count=1 -v -run 'BootstrapAdmin|ServerConfiguration' \
+  ./server/httpapi ./cmd/fastdb-server
+go test -race -count=25 -run 'BootstrapAdmin|ServerConfiguration' \
+  ./server/httpapi ./cmd/fastdb-server
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p64-bootstrap .
+docker run --rm --network none fastdb-go-test:p64-bootstrap \
+  ctest --test-dir /build --output-on-failure
+cmake -S . -B /tmp/p64-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p64-install
+cmake --build /tmp/p64-asan --parallel 6
+cmake --install /tmp/p64-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p64-install/include CGO_LDFLAGS=-L/tmp/p64-install/lib \
+  LD_LIBRARY_PATH=/tmp/p64-install/lib go test -asan -count=1 ./...
+```
