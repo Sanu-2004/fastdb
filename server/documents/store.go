@@ -35,6 +35,7 @@ type Store struct {
 	keyBytes    uint
 	docBytes    uint
 	scanRecords uint
+	cursorKey   [32]byte
 }
 
 // Open binds the document API to an open native database.
@@ -47,9 +48,13 @@ func Open(db *fastdb.DB) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, catalog: catalog, keyBytes: config.Limits.MaxKeyBytes,
+	store := &Store{db: db, catalog: catalog, keyBytes: config.Limits.MaxKeyBytes,
 		docBytes:    min(maxDocumentBytes, config.Limits.MaxValueBytes),
-		scanRecords: config.Limits.MaxScanRecords}, nil
+		scanRecords: config.Limits.MaxScanRecords}
+	if _, err := rand.Read(store.cursorKey[:]); err != nil {
+		return nil, err
+	}
+	return store, nil
 }
 
 func validID(id string) bool {

@@ -2444,3 +2444,36 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p58-install/include CGO_LDFLAGS=-L/tmp/p58-install/lib \
   LD_LIBRARY_PATH=/tmp/p58-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.8 projection, sort and stable cursors (V104)
+
+Reverified pushed `d1ccd51` in Docker Linux x86-64 with pinned Go 1.27.4.
+Baseline results were 81 Go and 35/35 native tests. Four new tests first
+failed to compile against the previous query API. After implementation,
+an additional assertion reproduced a continuation exceeding the query byte
+limit. The focused regression passed after reserving bounded token space.
+
+The final Go Docker target passed 85 tests, formatting, vet, five full
+Go race repetitions and cgo pointer checks. Twenty additional query and
+schema compatibility race repetitions passed. All six Go packages also
+passed with Go ASan against a fresh native ASan/UBSan build and leak
+detection.
+
+Tests verified nested and sparse array projection, exact scalar ordering,
+compound sort directions, ID ties, both continuation plans, expiry,
+revision changes, store and collection binding, tampering, sort budget
+refusal and explain with the snapshot slot occupied.
+
+```sh
+go test -count=1 -v -run 'DocumentQuery|SchemaCompatibility' ./server/documents
+go test -race -count=20 -run 'DocumentQuery|SchemaCompatibility' ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p58-complete .
+cmake -S . -B /tmp/p58-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p58-asan --parallel 6
+cmake --install /tmp/p58-asan --prefix /tmp/p58-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p58-install/include CGO_LDFLAGS=-L/tmp/p58-install/lib \
+  LD_LIBRARY_PATH=/tmp/p58-install/lib go test -asan -count=1 ./...
+```

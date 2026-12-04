@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `6898355` / `main`. V103 verifies the initial bounded document query.
+**Last verified base commit / branch:** `d1ccd51` / `main`. V104 verifies projection, sorting, stable cursors and explain.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.8 — projection, sort, stable cursors and explain.
+**Next task:** P5.9 — ordered secondary-index keys.
 
 ## 1. How to use this file
 
@@ -134,7 +134,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | DONE | V097–V098 verify Draft 2020-12 dry runs, durable policy history, strict rejection and warn results, stable compatibility reports, explicit override and native revision guards. |
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | DONE | V099–V100 verify all JSON Patch and typed operators, nested edits, exact decimals, conditions, rollback, revision and schema guards, bounded execution and WAL reopen. |
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | DONE | V100–V102 verify stock reservations, increments, mixed batches with typed predicates, guard and schema rollback, one winning reservation batch under contention, and complete versus torn batch recovery in both persistent modes. |
-| P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | IN_PROGRESS | V103 verifies bounded snapshot scans, nested comparisons, AND/OR, result limits, ID order, cancellation and execution statistics. Projection, custom sorting, stable cursors and an explain entry point remain. |
+| P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | DONE | V103–V104 verify bounded snapshot scans, nested filters and projection, exact scalar order with stable ID ties, signed revision-bound cursors, cancellation, execution statistics and explain. |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | TODO | — |
 | P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | TODO | — |
 
@@ -326,6 +326,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V101 | 2026-12-03 / P5.7 mixed document batches on `6e45936` | Test-first compile, Docker Go target, formatting, vet, five full Go race repetitions, twenty focused batch race repetitions, cgo checks and Go ASan against a fresh native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p57-atomic-document-batches-v101). | PASS | All 75 Go tests passed. The unchanged native layer passed 35/35 in V100. Conflicting batches committed nothing. A successful mixed batch replayed in both persistent modes. |
 | V102 | 2026-12-04 / P5.7 predicates and torn WAL on `6f1ce01` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused race repetitions, cgo pointer checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p57-predicate-bearing-batches-and-torn-wal-v102). | PASS | Baseline 75 Go tests and 35/35 native CTests passed. Final 78 Go tests passed. Both persistent modes kept the complete batch, discarded all three mutations in the torn tail, and recovered a retry. |
 | V103 | 2026-12-04 / P5.8 initial query scan on `6898355` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused race repetitions, cgo pointer checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p58-bounded-snapshot-queries-v103). | PASS | All 81 Go tests passed. The unchanged native layer passed 35/35 in V102. Nested filters matched the expected IDs and exact numbers across native pages. Exceeding the scan ceiling returned an error and released the snapshot. |
+| V104 | 2026-12-04 / P5.8 projection, sort, cursor and explain on `d1ccd51` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused repetitions, cgo checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p58-projection-sort-and-stable-cursors-v104). | PASS | Baseline 81 Go and 35/35 native tests passed. Final 85 Go tests passed. Coverage includes nested projection, exact sort, stale and tampered cursors, full-page traversal and the sort budget. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -364,6 +365,7 @@ For stress/fuzz/benchmarks, log seed, operation counts, workload, duration, data
 | D014 | Memory cache live capacity is separate from transient commit headroom | Accepted in [ADR 0009](docs/adr/0009-memory-eviction-admission.md). Optional metadata is charged only for enabled caches. Victims are removed after staging succeeds under the commit mutex. V070. |
 | D015 | Versioned registration catalog under an exclusively held private root | Accepted in [ADR 0013](docs/adr/0013-registry-catalog.md). Stable IDs and native settings publish through a file sync, rename and directory sync. V091. |
 | D016 | Versioned binary namespaces with fixed collection identities | Accepted in [ADR 0014](docs/adr/0014-managed-key-namespaces.md). Distinct tags isolate scopes. A durable monotonic allocator and atomic retirement protect collection incarnations. V093–V094. |
+| D017 | Authenticated revision-bound query cursors | Accepted in [ADR 0015](docs/adr/0015-document-query-cursors.md). One snapshot per request, five-minute wall-clock lifetime, an in-memory key per store and explicit invalidation after database mutations. V104. |
 
 Add new ADR links (`docs/adr/NNNN-title.md`) for consequential changes. An agent may refine implementation details but may not silently reduce required guarantees.
 
@@ -797,14 +799,20 @@ These are deliberate boundaries, not completed features:
 - Added a bounded query API with nested JSON Pointer filters, exact predicate semantics, AND/OR, deterministic ID order and scan statistics. Shared scoped native snapshot pagination with schema review. Query execution limits live documents, examined and returned bytes, result count and duration. It releases its snapshot on error.
 - V103 passed the full Go verification and focused repetitions. P5.8 remains IN_PROGRESS for projection, custom sorting, continuation cursors and a separate explain entry point.
 
+### Session 057 — 2026-12-04 — Complete document queries
+
+- Reverified pushed `d1ccd51`. Added four query integration tests before implementation. The first test build also found an incorrect collection-drop signature. The corrected test build failed on the missing cursor and explain APIs.
+- Added nested inclusion projection, bounded exact scalar sorting, stable ID ties, authenticated cursors and a plan-only explain API. Continuations are stateless between calls and reject a new database revision. A focused regression exposed a continuation exceeding the request-size limit at the maximum first-page size. Continuations now reserve room for the cursor while bounding the normalized request.
+- V104 passed the Docker profiles, including snapshot-free explain, sort budget refusal, expired and tampered cursor rejection and stable traversal in both sort plans. P5.8 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
-- **Next task ID:** P5.8.
-- **Next action:** Add query projection and custom sort tests, including absent fields, exact numbers, type ordering, stable ID tie-breaks and sort memory limits. Then test continuation cursors bound to the collection incarnation and normalized query, with explicit consistency and expiration behavior and cross-query or drop/recreate rejection. Finish the explain API and verify it reports the actual executed plan.
-- **Next commands:** Extend `server/documents/query_test.go`. Use `query.go`, `query_filter.go` and `document_scan.go` as entry points. Run `go test -count=1 -run 'DocumentQuery|SchemaCompatibility' ./server/documents` from a read-only mount in `fastdb-go-test:p58-scan`.
-- **Last verified good checkpoint:** V103 bounded query scan on base `6898355`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p58-bounded-snapshot-queries-v103) records commands and outcomes.
-- **Working-tree state:** V103 contains the initial query API, shared native scan helpers, query tests and API documentation. Confirm with `git status --short --branch`.
+- **Next task ID:** P5.9.
+- **Next action:** Add differential tests for ordered scalar and compound key encoding, including exact numeric equivalence, binary string boundaries and document IDs. Verify ordering inside the native index namespace after reopen.
+- **Next commands:** Add `server/documents/index_key_test.go`. Run `go test -count=1 -run 'IndexKey|DocumentQuery' ./server/documents` in `fastdb-go-test:p58-complete`.
+- **Last verified good checkpoint:** V104 complete queries on base `d1ccd51`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p58-projection-sort-and-stable-cursors-v104) records commands and outcomes.
+- **Working-tree state:** V104 contains projection, sorting, cursor and explain code, tests and documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

@@ -182,7 +182,6 @@ and native batch operation, memory and WAL limits still apply.
 ## Bounded document queries
 
 `Store.Query` takes a context, a collection name and a JSON request.
-This checkpoint supports `filter` and `limit`.
 
 ```json
 {
@@ -190,6 +189,8 @@ This checkpoint supports `filter` and `limit`.
     "/age": {"$gte": 18},
     "$or": [{"/address/city": {"$eq": "Pune"}}, {"/remote": {"$eq": true}}]
   },
+  "projection": ["/name", "/address/city"],
+  "sort": [{"field": "/age", "direction": "desc"}],
   "limit": 20
 }
 ```
@@ -202,20 +203,43 @@ empty top-level filter matches all documents. A filter can contain up
 to 128 filter objects and predicate terms combined, at up to eight
 filter-object levels. Each `$in` list holds up to 128 values.
 
-The scan reads one native snapshot scoped to the collection incarnation.
-Results are full documents ordered by ID in UTF-8 byte order. The default
-limit is 50 and the maximum is 100. `HasMore` means the scan found an
-additional match in that snapshot. Query statistics report the
-`collection_scan` plan, the snapshot revision, native pages read, live
-documents examined and JSON bytes examined and returned. Lookahead
-counts toward the work limits.
+Omit `projection` for full documents. An inclusion projection accepts
+up to 32 JSON Pointers, keeps `_id` and the native revision, and omits
+missing fields. Selecting only some array elements preserves original
+indices and length, with null filling unselected slots. Empty projection
+returns only `_id` in the JSON. Duplicate or overlapping paths are rejected.
 
-Requests fit within 64 KiB. A scan examines at most 4,096 live documents
-or 16 MiB of their JSON and returns up to 4 MiB of JSON. The query uses
-the earlier of the caller's deadline and a five-second timeout.
-Cancellation is checked between native operations and rows. An in-flight
-native call runs to completion. A canceled query or one that exceeds a
-limit returns an error with no partial results.
+Rows default to ascending ID order in UTF-8 bytes. Custom sort uses up
+to eight distinct JSON Pointers with explicit `asc` or `desc` directions.
+Ascending scalar order is missing, null, false, true, number, string.
+Numbers compare exactly and strings use UTF-8 byte order. Descending
+reverses the field order. The document ID breaks ties in ascending
+order. Array and object sort values return `Unsupported`. Array filter
+equality compares elements in order.
 
-Projection, custom sort, continuation cursors and a separate explain
-entry point are pending in P5.8.
+One native snapshot serves each page. `HasMore` and `NextCursor` indicate
+another match at that revision. Send the same request with the returned
+`cursor` field to continue. The token binds the query, collection
+incarnation and revision to the open `Store`. It expires five minutes
+after the first page. A revision change or expiration returns `Conflict`.
+Changing the request or collection, reopening the store, and tampering
+with the token return `InvalidArgument`. The ID-order plan seeks beyond
+the last returned ID. The custom sort plan scans and sorts again under
+the same limits. [Cursor design](../../docs/adr/0015-document-query-cursors.md)
+
+`Store.ExplainQuery` reports the selected plan, effective order and
+limits without reading documents or acquiring a snapshot. Query
+statistics report the same plan along with the snapshot revision,
+native pages, documents examined and JSON bytes examined and returned.
+Lookahead contributes to the work limits. The default result limit is
+50 and the maximum is 100.
+
+Requests and their normalized query shape fit within 64 KiB, with room
+for a cursor on continuation. A scan examines up to 4,096 live
+documents and 16 MiB of JSON. Results contain at most 4 MiB of JSON.
+Custom sort charges source and projected JSON plus per-row and per-key
+overhead against a separate 4 MiB budget. This charge is a working-set
+bound for sort candidates. Query execution uses the earlier of the
+caller deadline and five seconds. It checks cancellation between native
+operations and rows. An in-flight native call runs to completion.
+A canceled query or one that exceeds a limit returns no partial results.

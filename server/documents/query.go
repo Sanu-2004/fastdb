@@ -2,6 +2,7 @@ package documents
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,12 +23,13 @@ const (
 	maxQueryDuration    = 5 * time.Second
 )
 
-// QueryResult owns the matching documents in ID order. HasMore indicates
+// QueryResult owns the matching documents in the requested order. HasMore indicates
 // that at least one more document matched the filter in the same snapshot.
 type QueryResult struct {
-	Documents []Document
-	HasMore   bool
-	Stats     QueryStats
+	Documents  []Document
+	HasMore    bool
+	NextCursor string
+	Stats      QueryStats
 }
 
 // QueryStats counts the successfully read native pages and the live documents
@@ -42,12 +44,16 @@ type QueryStats struct {
 }
 
 type collectionQuery struct {
-	filter queryFilter
-	limit  int
+	filter     queryFilter
+	limit      int
+	projection *projectionNode
+	sort       []querySortField
+	token      string
+	digest     [sha256.Size]byte
 }
 
-// Query runs a bounded collection scan against one native snapshot. Only
-// filter and limit are accepted. Failed or canceled queries return no rows.
+// Query runs a bounded collection scan against one native snapshot.
+// Failed or canceled queries return no rows.
 func (s *Store) Query(ctx context.Context, collection string, input []byte) (QueryResult, error) {
 	if ctx == nil {
 		return QueryResult{}, fastdb.InvalidArgument
@@ -65,6 +71,13 @@ func (s *Store) Query(ctx context.Context, collection string, input []byte) (Que
 	if err != nil {
 		return QueryResult{}, err
 	}
+	var cursor queryCursor
+	if query.token != "" {
+		cursor, err = s.decodeQueryCursor(entry.ID, query.digest, query.token)
+		if err != nil {
+			return QueryResult{}, err
+		}
+	}
 	scope, err := namespace.Collection(namespace.Documents, entry.ID)
 	if err != nil {
 		return QueryResult{}, err
@@ -78,7 +91,10 @@ func (s *Store) Query(ctx context.Context, collection string, input []byte) (Que
 	if err != nil {
 		return QueryResult{}, err
 	}
-	result, err := s.scanQuery(ctx, view, scope, query, revision)
+	if cursor.anchor != "" && cursor.revision != revision {
+		return QueryResult{}, fastdb.Conflict
+	}
+	result, err := s.scanQuery(ctx, view, scope, query, cursor.anchor, revision)
 	if err != nil {
 		return QueryResult{}, err
 	}
@@ -88,11 +104,23 @@ func (s *Store) Query(ctx context.Context, collection string, input []byte) (Que
 	if err := ctx.Err(); err != nil {
 		return QueryResult{}, err
 	}
+	now := time.Now()
+	if cursor.anchor != "" && now.Unix() >= cursor.expires {
+		return QueryResult{}, fastdb.Conflict
+	}
+	if result.HasMore {
+		if cursor.anchor == "" {
+			cursor = queryCursor{revision: revision, expires: now.Add(queryCursorLifetime).Unix()}
+		}
+		cursor.anchor = result.Documents[len(result.Documents)-1].ID
+		result.NextCursor = s.encodeQueryCursor(entry.ID, query.digest, cursor)
+	}
 	return result, nil
 }
 
 func parseCollectionQuery(input []byte) (collectionQuery, error) {
-	if len(input) > maxQueryInputBytes {
+	// A continuation adds its token and JSON field to the original request.
+	if len(input) > maxQueryInputBytes+maxQueryCursorToken+16 {
 		return collectionQuery{}, fastdb.LimitExceeded
 	}
 	request, err := decodeObject(input)
@@ -120,46 +148,81 @@ func parseCollectionQuery(input []byte) (collectionQuery, error) {
 			if query.limit > maxQueryLimit {
 				return collectionQuery{}, fastdb.LimitExceeded
 			}
+		case "projection":
+			query.projection, err = parseProjection(value)
+			if err != nil {
+				return collectionQuery{}, err
+			}
+		case "sort":
+			query.sort, err = parseQuerySort(value)
+			if err != nil {
+				return collectionQuery{}, err
+			}
+		case "cursor":
+			token, ok := value.(string)
+			if !ok || token == "" || len(token) > maxQueryCursorToken {
+				return collectionQuery{}, fastdb.InvalidArgument
+			}
+			query.token = token
 		default:
 			return collectionQuery{}, fastdb.InvalidArgument
 		}
 	}
+	if query.token == "" && len(input) > maxQueryInputBytes {
+		return collectionQuery{}, fastdb.LimitExceeded
+	}
+	delete(request, "cursor")
+	request["limit"] = query.limit
+	normalized, err := json.Marshal(request)
+	if err != nil {
+		return collectionQuery{}, err
+	}
+	if len(normalized) > maxQueryInputBytes {
+		return collectionQuery{}, fastdb.LimitExceeded
+	}
+	query.digest = sha256.Sum256(normalized)
 	return query, nil
 }
 
-func (s *Store) scanQuery(ctx context.Context, view *fastdb.Snapshot, scope namespace.Space, query collectionQuery, revision uint64) (QueryResult, error) {
-	result := QueryResult{
-		Documents: make([]Document, 0, query.limit),
-		Stats:     QueryStats{Plan: "collection_scan", SnapshotRevision: revision},
+func (s *Store) scanQuery(ctx context.Context, view *fastdb.Snapshot, scope namespace.Space, query collectionQuery, anchor string, revision uint64) (QueryResult, error) {
+	scan := queryScan{
+		query: query,
+		result: QueryResult{
+			Documents: make([]Document, 0, query.limit),
+			Stats:     QueryStats{Plan: query.strategy(), SnapshotRevision: revision},
+		},
 	}
 	var after []byte
+	if len(query.sort) == 0 && anchor != "" {
+		after = []byte(anchor)
+	}
 	pageLimit := min(64, s.scanRecords)
 	for {
 		if err := ctx.Err(); err != nil {
 			return QueryResult{}, err
 		}
-		if result.Stats.Examined == maxQueryScanned {
+		if scan.result.Stats.Examined == maxQueryScanned {
 			return QueryResult{}, fastdb.LimitExceeded
 		}
-		pageLimit = min(pageLimit, uint(maxQueryScanned-result.Stats.Examined))
+		pageLimit = min(pageLimit, uint(maxQueryScanned-scan.result.Stats.Examined))
 		page, usedLimit, err := s.scanDocumentPage(view, scope, after, pageLimit)
 		if err != nil {
 			return QueryResult{}, err
 		}
 		pageLimit = usedLimit
-		result.Stats.Pages++
-		after, err = s.collectQueryPage(ctx, page, scope, query, &result)
+		scan.result.Stats.Pages++
+		after, err = s.collectQueryPage(ctx, page, scope, &scan)
 		page.Close()
 		if err != nil {
 			return QueryResult{}, err
 		}
 		if after == nil {
-			return result, nil
+			return scan.finish(ctx, anchor)
 		}
 	}
 }
 
-func (s *Store) collectQueryPage(ctx context.Context, page *fastdb.Iterator, scope namespace.Space, query collectionQuery, result *QueryResult) ([]byte, error) {
+func (s *Store) collectQueryPage(ctx context.Context, page *fastdb.Iterator, scope namespace.Space, scan *queryScan) ([]byte, error) {
 	var last []byte
 	for {
 		if err := ctx.Err(); err != nil {
@@ -172,27 +235,24 @@ func (s *Store) collectQueryPage(ctx context.Context, page *fastdb.Iterator, sco
 		if err != nil {
 			return nil, err
 		}
-		if len(row.Value) > maxQueryScanBytes-result.Stats.ScannedBytes {
+		if len(row.Value) > maxQueryScanBytes-scan.result.Stats.ScannedBytes {
 			return nil, fastdb.LimitExceeded
 		}
-		result.Stats.ScannedBytes += len(row.Value)
-		result.Stats.Examined++
+		scan.result.Stats.ScannedBytes += len(row.Value)
+		scan.result.Stats.Examined++
 		id, object, err := s.scanDocumentObject(scope, row)
 		if err != nil {
 			return nil, err
 		}
 		last = id
-		if !query.filter.matches(object) {
+		if !scan.query.filter.matches(object) {
 			continue
 		}
-		if len(result.Documents) == query.limit {
-			result.HasMore = true
+		if err := scan.add(Document{ID: string(id), Revision: row.Revision, JSON: row.Value}, object); err != nil {
+			return nil, err
+		}
+		if scan.result.HasMore {
 			return nil, nil
 		}
-		if len(row.Value) > maxQueryResultBytes-result.Stats.ReturnedBytes {
-			return nil, fastdb.LimitExceeded
-		}
-		result.Stats.ReturnedBytes += len(row.Value)
-		result.Documents = append(result.Documents, Document{ID: string(id), Revision: row.Revision, JSON: row.Value})
 	}
 }
