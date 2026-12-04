@@ -158,6 +158,7 @@ func Open(config Config) (*Server, error) {
 	}
 	s.routes.HandleFunc("/health", s.probe)
 	s.routes.HandleFunc("/ready", s.probe)
+	s.routes.HandleFunc("/metrics", s.metrics)
 	s.routes.HandleFunc("/api/v1/auth/keys", s.apiKeys)
 	s.routes.HandleFunc("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
 	s.routes.HandleFunc("/api/v1/jobs/{job}", s.maintenanceJob)

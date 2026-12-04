@@ -35,7 +35,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusTooManyRequests, "rate_limited", "the versioned API request rate limit is exhausted")
 			return
 		}
-		authorized, ok := s.authenticateVersioned(w, r)
+		authorized, ok := s.authenticateRequest(w, r)
 		if !ok {
 			return
 		}

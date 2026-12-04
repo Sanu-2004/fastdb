@@ -39,7 +39,7 @@ func principal(r *http.Request) requestPrincipal {
 	return current
 }
 
-func (s *Server) authenticateVersioned(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+func (s *Server) authenticateRequest(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 	if !sameOrigin(r) || (r.TLS == nil && !loopbackHost(r.Host)) {

@@ -3130,3 +3130,44 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p65-complete-install/include CGO_LDFLAGS=-L/tmp/p65-complete-install/lib \
   LD_LIBRARY_PATH=/tmp/p65-complete-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.6 native Prometheus scrape (V120)
+
+Started from pushed `2d1d95d` and its complete V119 test checkpoint.
+Added two scrape tests before implementation. After correcting an
+unused test import, both tests received 404 on the absent route.
+
+The final `fastdb-go-test:p66-metrics` image passed all 146 top-level
+Go tests, formatting, vet, five full race repetitions, cgocheck2 and
+executable compilation. Twenty-five focused metrics race repetitions
+passed in 5.121 seconds. Go ASan passed all eight packages against an
+ASan/UBSan native build. The cached native Release inputs were
+unchanged from V119's 35-test native baseline.
+
+HTTP tests check 401 for anonymous requests, 403 for a database-scoped
+administrator and successful server administrator HEAD. They compare
+native revision, memory, actual SSTable bytes and completed job count
+with independent API observations. Closed registrations expose the
+open gauge only. Database names, document values and job IDs are absent
+from the exposition.
+
+The executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p66-metrics python3 -`.
+It wrote and flushed binary data, compared the sampled SSTable bytes to
+the real catalog and confirmed the closed-handle gauge after close.
+
+```sh
+go test -count=1 -v -run '^TestMetrics' ./server/httpapi
+go test -race -count=25 -run '^TestMetrics' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p66-metrics .
+cmake -S . -B /tmp/p66-metrics-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p66-metrics-install
+cmake --build /tmp/p66-metrics-asan --parallel 6
+cmake --install /tmp/p66-metrics-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p66-metrics-install/include CGO_LDFLAGS=-L/tmp/p66-metrics-install/lib \
+  LD_LIBRARY_PATH=/tmp/p66-metrics-install/lib go test -asan -count=1 ./...
+```

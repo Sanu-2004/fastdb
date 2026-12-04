@@ -38,6 +38,30 @@ drain. Registry ownership is released after draining. Native close and
 its final durability work run synchronously. The embedded Go server
 can retry `Shutdown` after a timed-out drain.
 
+### Prometheus scrape
+
+`GET /metrics` returns Prometheus text exposition version 0.0.4.
+`HEAD` returns the same media type and status without a body. Use a
+bootstrap administrator bearer key in authenticated deployments.
+The explicit loopback development mode admits a local scrape.
+
+Native series are labeled with a stable opaque `database_id`. The
+registration cap bounds the number of IDs in a scrape. Open databases
+expose revision, active and frozen memtable record count, charged
+engine memory, referenced WAL, SSTable and checkpoint bytes, and
+flush and compaction counters. A closed registration exposes the open
+gauge at zero. Native counters start fresh when the handle opens.
+The memtable count reflects native records in memory. It can include
+tombstones and excludes on-disk records.
+
+Retained maintenance jobs are counted by their five possible states.
+The scrape omits database names, job IDs, values and credentials.
+It samples each native database under a lease and completes collection
+before sending samples. Measurements can reflect different instants
+during a concurrent workload.
+
+### Request rate
+
 Set `-requests-per-second` to enable a server-wide token bucket for
 `/api/v1/`. `-request-burst` controls its initial and maximum token count.
 A zero burst uses the sustained rate. Each versioned request consumes
@@ -368,7 +392,7 @@ Success writes a receipt and document in one native batch. The receipt
 expires in ten minutes. Per database, 256 fixed slots hold at most
 64 KiB of receipt data each. A live slot collision returns `429
 idempotency_capacity` before any mutation. An oversized receipt returns
-`413` before committing. Other routes and JSON Patch return `400
+`413` before committing. Other versioned routes and JSON Patch return `400
 idempotency_unsupported` when sent this header.
 
 A missed response without a receipt can leave the caller uncertain.
