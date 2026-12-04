@@ -201,3 +201,41 @@ Confirmation for the retired ID returns 409 against the new collection.
 Drop commits the catalog removal and retirement marker atomically.
 Physical reclamation runs through the bounded collection cleanup API.
 The HTTP server still needs worker scheduling for cleanup.
+
+## Document routes
+
+These paths are relative to `/api/v1/databases/{db}/collections/{collection}`.
+Use the `Location` from insert to address a document. To construct the
+path directly, encode the UTF-8 `_id` as canonical unpadded base64url.
+IDs contain 1 to 256 UTF-8 bytes.
+
+| Method and path | Request and result |
+|---|---|
+| `POST /documents` | Insert one JSON object. Supply an `_id` string or let FastDB generate it. Returns `201`, `Location`, and the new ETag. A duplicate ID returns `409`. |
+| `GET /documents/{id}` | Return `200` and the current ETag, or `404` if absent. |
+| `HEAD /documents/{id}` | Return the same status and ETag as GET with an empty body. |
+| `PUT /documents/{id}` | Replace the complete document with one JSON object and its current ETag in `If-Match`. Returns `200` and the new ETag. An omitted `_id` keeps the original ID. |
+| `DELETE /documents/{id}` | Delete with the current ETag in `If-Match`, returning `204`. |
+
+POST and PUT accept `application/json` with UTF-8. The document store
+checks the object, nesting, number limits and unique fields. An input
+`_rev` or a changed `_id` returns `400`. Successful insert, read and
+replace responses contain a `document` object and a decimal-string
+`revision`. Integers are emitted at their stored precision. Clients
+that use binary floating-point JSON parsers need a lossless parser to
+work with integers beyond their exact range.
+
+Send one quoted strong ETag exactly as returned. A missing `If-Match`
+returns `428 precondition_required`. Wildcards, weak tags, lists and
+malformed tags return `400`. A revision or database incarnation
+mismatch returns `412 precondition_failed`. GET the latest version to
+resolve an edit conflict. Unique-index conflicts return `409`.
+The revision check and the document and index mutations commit together.
+Persistent reopen preserves a document's ETag. Opening a new volatile
+handle creates a new ETag scope because native revisions can start over.
+
+Strict schema violations return `422 schema_violation` with
+`error.violations`. A successful write under a warn policy can include
+`warnings`. Both report `instance_path` and `keyword_path` as JSON
+Pointers. The response signals truncation when the validator's issue cap
+is reached or a pointer exceeds the HTTP diagnostic limit of 512 bytes.

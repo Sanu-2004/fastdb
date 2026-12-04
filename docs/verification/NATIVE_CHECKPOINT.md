@@ -2844,3 +2844,59 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p63-asan-install/include CGO_LDFLAGS=-L/tmp/p63-asan-install/lib \
   LD_LIBRARY_PATH=/tmp/p63-asan-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.3 document CRUD and If-Match (V114)
+
+Reverified pushed `520ae69` in Linux x86-64 with Go 1.27.4. The
+`fastdb-go-test:p63-collections` image passed 117 top-level Go tests
+and 35/35 CTests. Added five HTTP tests before implementation. They
+first failed at the absent document routes with 404. After insert and
+GET passed, the conditional edit tests still received 405. An index
+fixture initially used a plain field name and returned invalid argument.
+Using the index API's JSON Pointer `/email` made the fixture test the
+intended unique-key conflict.
+
+The final `fastdb-go-test:p63-documents` image reused the unchanged
+native Release build with LZ4 and Zstd. It passed all 122 top-level Go
+tests in eight packages, gofmt, vet, five complete race repetitions,
+cgocheck2 and server compilation. A separate run of all 35 native
+CTests passed in 14.44 seconds. The 25 focused Go race repetitions
+passed in 10.331 seconds. All eight Go packages passed Go ASan
+against a freshly built native ASan/UBSan library with leak detection.
+
+The HTTP tests cover exact large JSON integers, generated and
+caller-supplied IDs, invalid encodings, bounds, strict and warn schema
+responses, unique-key conflicts and concurrent replacements. They
+reopen WAL-only LSM and persistent-memory databases, preserving the
+replacement ETag and deletion. The volatile reopen test deliberately
+reuses a native revision and confirms the earlier ETag returns 412.
+
+The executable smoke ran with
+`docker run --rm -i --network none fastdb-go-test:p63-documents python3 -`.
+It replaced and deleted documents in both persistent modes with only
+WAL files in each manifest, killed the server with SIGKILL and opened
+the same disposable registry in a fresh process. The new server read
+the exact integer and replacement ETag, returned 404 for the deleted
+document, rejected the stale ETag and accepted the current one. The
+second process shut down cleanly on SIGTERM.
+
+```sh
+docker run --rm --network none fastdb-go-test:p63-collections sh -ec \
+  'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+go test -count=1 -v -run VersionedDocument ./server/httpapi
+go test -race -count=25 \
+  -run 'VersionedDocument(CompetingReplacements|IfMatchAndWALReopen|ETagIncarnation)' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p63-documents .
+docker run --rm --network none fastdb-go-test:p63-documents \
+  ctest --test-dir /build --output-on-failure
+cmake -S . -B /tmp/p63-doc-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p63-doc-install
+cmake --build /tmp/p63-doc-asan --parallel 6
+cmake --install /tmp/p63-doc-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p63-doc-install/include CGO_LDFLAGS=-L/tmp/p63-doc-install/lib \
+  LD_LIBRARY_PATH=/tmp/p63-doc-install/lib go test -asan -count=1 ./...
+```

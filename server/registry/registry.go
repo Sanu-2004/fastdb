@@ -129,11 +129,11 @@ func (r *Registry) register(name string, options fastdb.Options, state State) (E
 	if err != nil {
 		return Entry{}, err
 	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return Entry{}, fmt.Errorf("generate database ID: %w", err)
+	id, err := newDatabaseID()
+	if err != nil {
+		return Entry{}, err
 	}
-	entry := Entry{ID: hex.EncodeToString(random[:]), Name: name, Config: config, State: state}
+	entry := Entry{ID: id, Name: name, Config: config, State: state}
 	for _, existing := range r.entries {
 		if existing.ID == entry.ID {
 			return Entry{}, fastdb.Conflict
@@ -144,6 +144,14 @@ func (r *Registry) register(name string, options fastdb.Options, state State) (E
 		return Entry{}, err
 	}
 	return entry, nil
+}
+
+func newDatabaseID() (string, error) {
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", fmt.Errorf("generate database ID: %w", err)
+	}
+	return hex.EncodeToString(random[:]), nil
 }
 
 func (r *Registry) replace(entry Entry) error {

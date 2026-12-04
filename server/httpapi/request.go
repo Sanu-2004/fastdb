@@ -18,6 +18,15 @@ import (
 // withDatabase holds the native handle until the synchronous callback
 // returns. Callers must copy results and close native resources inside it.
 func (s *Server) withDatabase(r *http.Request, work func(*fastdb.DB) error) error {
+	if work == nil {
+		return s.withDatabaseIncarnation(r, nil)
+	}
+	return s.withDatabaseIncarnation(r, func(db *fastdb.DB, _ string) error {
+		return work(db)
+	})
+}
+
+func (s *Server) withDatabaseIncarnation(r *http.Request, work func(*fastdb.DB, string) error) error {
 	ctx := r.Context()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -35,17 +44,12 @@ func (s *Server) withDatabase(r *http.Request, work func(*fastdb.DB) error) erro
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return work(db)
+		return work(db, lease.IncarnationID())
 	})
 }
 
 func (s *Server) decodeJSON(w http.ResponseWriter, r *http.Request, output any) error {
-	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" ||
-		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
-		return &apiError{http.StatusUnsupportedMediaType, "unsupported_media_type", "use application/json with UTF-8"}
-	}
-	input, err := s.readRequestBody(w, r)
+	input, err := s.readJSONBody(w, r)
 	if err != nil {
 		return err
 	}
@@ -54,6 +58,15 @@ func (s *Server) decodeJSON(w http.ResponseWriter, r *http.Request, output any) 
 		return invalidJSON()
 	}
 	return nil
+}
+
+func (s *Server) readJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" ||
+		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		return nil, &apiError{http.StatusUnsupportedMediaType, "unsupported_media_type", "use application/json with UTF-8"}
+	}
+	return s.readRequestBody(w, r)
 }
 
 func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {

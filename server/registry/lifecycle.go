@@ -80,8 +80,9 @@ func (r *Registry) SetPermissions(name string, permissions map[string]Permission
 }
 
 type liveDatabase struct {
-	db     *fastdb.DB
-	leases uint
+	db          *fastdb.DB
+	incarnation string
+	leases      uint
 }
 
 // Create durably registers a database and opens its native handle.
@@ -126,11 +127,20 @@ func (r *Registry) OpenDatabase(name string) error {
 }
 
 func (r *Registry) openHandle(entry Entry) error {
+	incarnation := entry.ID
+	if entry.Config.Mode == fastdb.Memory {
+		// An empty reopened database can reuse native revisions.
+		id, err := newDatabaseID()
+		if err != nil {
+			return err
+		}
+		incarnation = id
+	}
 	db, err := r.openNative(entry)
 	if err != nil {
 		return err
 	}
-	r.live[entry.ID] = &liveDatabase{db: db}
+	r.live[entry.ID] = &liveDatabase{db: db, incarnation: incarnation}
 	if entry.State == Creating {
 		entry.State = Ready
 		if err := r.replace(entry); err != nil {
@@ -266,9 +276,10 @@ func (r *Registry) closeHandle(id string) error {
 
 // Lease pins one open database until Release. A lease must not be copied.
 type Lease struct {
-	mu       sync.RWMutex
-	registry *Registry
-	handle   *liveDatabase
+	mu          sync.RWMutex
+	registry    *Registry
+	handle      *liveDatabase
+	incarnation string
 }
 
 // Acquire pins an already-open database.
@@ -290,8 +301,12 @@ func (r *Registry) Acquire(name string) (*Lease, error) {
 		return nil, fastdb.LimitExceeded
 	}
 	handle.leases++
-	return &Lease{registry: r, handle: handle}, nil
+	return &Lease{registry: r, handle: handle, incarnation: handle.incarnation}, nil
 }
+
+// IncarnationID identifies the database whose revisions this lease observes.
+// It is stable across persistent reopen and changes on each volatile open.
+func (l *Lease) IncarnationID() string { return l.incarnation }
 
 // WithDB runs work while the lease is held. The callback must keep the native
 // handle and resources it opens within the call and leave close to the registry.
