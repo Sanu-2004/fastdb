@@ -2585,3 +2585,41 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p510-install/include CGO_LDFLAGS=-L/tmp/p510-install/lib \
   LD_LIBRARY_PATH=/tmp/p510-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.10 registry restart and collection retirement (V108)
+
+Reverified pushed `779c61b` in Docker Linux x86-64 with Go 1.27.4.
+The unchanged checkpoint passed 96 Go tests and 35/35 native CTests.
+Two new integration tests passed without production changes.
+
+Independent registry-held stores used the same collection and document
+names with isolated data. Restart preserved both persistent stores,
+their native revisions, strict schemas and unique claims. The memory
+registration reopened with an empty store and its canary was absent
+from the registry root files. A held lease blocked registry and
+database close.
+
+Retirement resumed after the registry restarted. Each cleanup step
+deleted at most one record. The fixture removed nine stored records
+across the document, schema and index namespaces. The recreated
+collection kept its fresh identity and document, reused a previously
+claimed value in its own namespace, and rejected the old query cursor.
+
+The completed Docker Go stage passed all 98 Go tests, formatting, vet,
+five full race repetitions and cgo pointer checks. Twenty additional
+integration and uniqueness race repetitions passed. Go ASan passed all
+six packages with a fresh ASan/UBSan native library and leak detection.
+
+```sh
+go test -count=1 -v -run 'DocumentIntegration(Registry|Retirement)' ./server/documents
+go test -race -count=20 -run 'DocumentIntegration|ManagedUnique' ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p510-complete .
+cmake -S . -B /tmp/p510-final-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p510-final-asan --parallel 6
+cmake --install /tmp/p510-final-asan --prefix /tmp/p510-final-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p510-final-install/include CGO_LDFLAGS=-L/tmp/p510-final-install/lib \
+  LD_LIBRARY_PATH=/tmp/p510-final-install/lib go test -asan -count=1 ./...
+```

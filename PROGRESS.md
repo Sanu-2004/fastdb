@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `066b60c` / `main`. V107 verifies indexed batch recovery and schema integration.
-**Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.10 — registry lifecycle and collection retirement integration.
+**Last verified base commit / branch:** `779c61b` / `main`. V108 verifies registry restart and collection retirement.
+**Current milestone:** P6 — REST server, security and operations.\
+**Next task:** P6.1 — HTTP server lifecycle and local health probes.
 
 ## 1. How to use this file
 
@@ -136,7 +136,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | DONE | V100–V102 verify stock reservations, increments, mixed batches with typed predicates, guard and schema rollback, one winning reservation batch under contention, and complete versus torn batch recovery in both persistent modes. |
 | P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | DONE | V103–V104 verify bounded snapshot scans, nested filters and projection, exact scalar order with stable ID ties, signed revision-bound cursors, cancellation, execution statistics and explain. |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | DONE | V105–V106 verify ordered components, durable lifecycle, atomic maintenance and unique claims, explicit indexed query plans with scan parity, and expired-owner revalidation. Lifecycle operations are bounded by snapshot and native batch budgets. |
-| P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | IN_PROGRESS | V107 verifies indexed torn-batch recovery in both persistent modes, stale-policy rejection and uniqueness under strict validation. Managed registry lifecycle and collection retirement/recreation integration remain. |
+| P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | DONE | V107–V108 verify indexed torn-batch recovery, stale-policy rejection, uniqueness under strict validation, registry restart in all modes and bounded retirement across restart without collection resurrection. |
 
 **P5 exit gate:** Real document storage, optional schema and atomic partial updates work with no lost updates; indexed queries agree with scans.
 
@@ -330,6 +330,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V105 | 2026-12-04 / P5.9 ordered index components on `9fd899c` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused repetitions, cgo checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-ordered-index-components-v105). | PASS | All 88 Go tests passed. The unchanged native layer passed 35/35 in V104. Exact rational comparisons agreed with ordered keys, and a native fixture scan matched query order after LSM reopen. |
 | V106 | 2026-12-04 / P5.9 managed indexes on `1077985` | Test-first compile, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p59-managed-secondary-indexes-v106). | PASS | Baseline 88 Go and 35/35 native passed. Final 94 Go tests passed. Compound query rows and revisions matched scans across reopen, and one of 12 equivalent-key contenders committed. |
 | V107 | 2026-12-04 / P5.10 indexed recovery on `066b60c` | Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p510-indexed-batch-and-schema-integration-v107). | PASS | All 96 Go tests passed. Both persistent modes recovered the prior indexed batch with consistent document revisions and unique claims. One of eight strict-schema writers won after the stale-policy abort. |
+| V108 | 2026-12-04 / P5.10 registry restart and retirement on `779c61b` | Docker Go target, vet, five full Go race repetitions, 20 focused repetitions, cgo checks and Go ASan with a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p510-registry-restart-and-collection-retirement-v108). | PASS | Baseline 96 Go and 35/35 native tests passed. Final 98 Go tests passed. Registry restart preserved both persistent document stores. Bounded retirement deleted the nine old records and preserved the recreated collection. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -828,14 +829,20 @@ These are deliberate boundaries, not completed features:
 - Added a torn-tail fixture with live index entries, unique claims, conditional edits and strict schema in LSM and persistent memory. Reopen preserved the prior complete batch and its revisions and claims. The retry committed and survived a second reopen.
 - Verified that an indexed write staged under warn mode cannot publish a document or claim after strict policy activates. Eight valid writers then competed for the same claim and exactly one committed. V107 updates G12 to PASS. P5.10 remains IN_PROGRESS.
 
+### Session 061 — 2026-12-04 — Complete registry and collection integration
+
+- Reverified pushed `779c61b`. Added two integration fixtures covering registry-owned leases across all storage modes and interrupted collection retirement. Both passed against the existing production implementation.
+- Managed LSM and checkpointed stores reopened with matching document revisions, strict schema and unique claims. The memory registration reopened empty and its document/schema canary was absent from the registry root files.
+- Restart resumed collection cleanup in one-record steps and removed both documents, both schema records, the index catalog and both entries and claims. Same-name recreation used a fresh collection ID, accepted the previously claimed value, rejected the old cursor and survived cleanup intact. V108 passed. P5.10 and P5 are DONE.
+
 ## 9. Current handoff
 
-- **Current milestone:** P5 — multi-database and document functionality.
-- **Next task ID:** P5.10.
-- **Next action:** Exercise document, schema and index operations through multiple registry-held database leases and a registry restart. Verify collection drop, bounded cleanup and same-name recreation do not expose an earlier document, schema or claim. Verify memory-only registrations reopen empty alongside preserved persistent instances.
-- **Next commands:** Extend `server/documents/index_integration_test.go` or add a registry/document integration fixture using `server/registry/lifecycle_test.go` and `server/collections/cleanup.go`. Run `go test -count=1 -run 'DocumentIntegration|ManagedIndex|ManagedUnique' ./server/documents` in `fastdb-go-test:p510-index-integration`.
-- **Last verified good checkpoint:** V107 indexed recovery on base `066b60c`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p510-indexed-batch-and-schema-integration-v107) records commands and outcomes.
-- **Working-tree state:** V107 contains combined indexed recovery and stale-policy race tests. Confirm with `git status --short --branch`.
+- **Current milestone:** P6 — REST server, security and operations.
+- **Next task ID:** P6.1.
+- **Next action:** Add HTTP lifecycle tests for an explicitly enabled loopback development server, real liveness and readiness, bounded request admission and drain before releasing registry ownership. Implement the initial runnable server against the Linux registry.
+- **Next commands:** Add `server/httpapi/server_test.go` and use `server/registry/lifecycle.go` as the native ownership contract. Run `go test -count=1 ./server/httpapi` in `fastdb-go-test:p510-complete`.
+- **Last verified good checkpoint:** V108 registry restart and retirement on base `779c61b`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p510-registry-restart-and-collection-retirement-v108) records commands and outcomes.
+- **Working-tree state:** V108 adds registry-owned document and retirement integration tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
