@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/collections"
 )
 
 const maxDocumentBatchOperations = 128
@@ -14,11 +15,13 @@ type DocumentMutationKind string
 const (
 	MutationInsert  DocumentMutationKind = "insert"
 	MutationReplace DocumentMutationKind = "replace"
+	MutationUpdate  DocumentMutationKind = "update"
 	MutationDelete  DocumentMutationKind = "delete"
 )
 
 // DocumentMutation targets one explicit ID. Inserts require absence;
-// replacements and deletes require a nonzero expected revision.
+// every other kind requires a nonzero expected revision. An update uses
+// the same JSON request as Store.Update.
 type DocumentMutation struct {
 	Kind             DocumentMutationKind
 	ID               string
@@ -78,11 +81,8 @@ func (s *Store) WriteBatch(collection string, mutations []DocumentMutation) ([]D
 			}
 			policyLoaded = true
 		}
-		object, err := s.parseInput(mutation.JSON)
+		object, err := s.batchDocumentObject(entry, key, mutation)
 		if err != nil {
-			return nil, err
-		}
-		if err := setDocumentID(object, mutation.ID); err != nil {
 			return nil, err
 		}
 		encoded, err := s.encodeDocument(object)
@@ -117,6 +117,25 @@ func (s *Store) WriteBatch(collection string, mutations []DocumentMutation) ([]D
 	return results, nil
 }
 
+func (s *Store) batchDocumentObject(entry collections.Entry, key []byte, mutation DocumentMutation) (map[string]any, error) {
+	if mutation.Kind == MutationUpdate {
+		edits, conditions, err := s.decodeUpdate(mutation.JSON)
+		if err != nil {
+			return nil, err
+		}
+		object, _, err := s.prepareTypedUpdate(entry, key, mutation.ID, mutation.ExpectedRevision, edits, conditions)
+		return object, err
+	}
+	object, err := s.parseInput(mutation.JSON)
+	if err != nil {
+		return nil, err
+	}
+	if err := setDocumentID(object, mutation.ID); err != nil {
+		return nil, err
+	}
+	return object, nil
+}
+
 func checkDocumentMutations(mutations []DocumentMutation) error {
 	if len(mutations) == 0 {
 		return fastdb.InvalidArgument
@@ -140,7 +159,7 @@ func checkDocumentMutations(mutations []DocumentMutation) error {
 			if mutation.ExpectedRevision != fastdb.ExpectAbsent {
 				return fastdb.InvalidArgument
 			}
-		case MutationReplace:
+		case MutationReplace, MutationUpdate:
 			if mutation.ExpectedRevision == fastdb.ExpectAbsent {
 				return fastdb.InvalidArgument
 			}

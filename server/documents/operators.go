@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/collections"
 )
 
 const (
@@ -30,10 +31,7 @@ func (s *Store) Update(collection, id string, expectedRevision uint64, input []b
 	if !validID(id) {
 		return Document{}, fastdb.InvalidArgument
 	}
-	if uint(len(input)) > s.docBytes {
-		return Document{}, fastdb.LimitExceeded
-	}
-	edits, conditions, err := decodeUpdate(input)
+	edits, conditions, err := s.decodeUpdate(input)
 	if err != nil {
 		return Document{}, err
 	}
@@ -46,34 +44,15 @@ func (s *Store) Update(collection, id string, expectedRevision uint64, input []b
 		return Document{}, err
 	}
 	for range maxUpdateAttempts {
-		doc, object, err := s.readDocumentObject(entry, key, id)
-		if errors.Is(err, fastdb.NotFound) && expectedRevision != 0 {
-			return Document{}, fastdb.Conflict
-		}
+		object, revision, err := s.prepareTypedUpdate(entry, key, id, expectedRevision, edits, conditions)
 		if err != nil {
 			return Document{}, err
-		}
-		if expectedRevision != 0 && doc.Revision != expectedRevision {
-			return Document{}, fastdb.Conflict
-		}
-		for _, condition := range conditions {
-			if !condition.matches(object) {
-				return Document{}, ErrConditionFailed
-			}
-		}
-		for _, edit := range edits {
-			if err := edit.apply(object); err != nil {
-				return Document{}, fmt.Errorf("update %s: %w", edit.name, err)
-			}
-		}
-		if !withinDocumentDepth(object, 1) {
-			return Document{}, fastdb.LimitExceeded
 		}
 		encoded, err := s.encodeDocument(object)
 		if err != nil {
 			return Document{}, err
 		}
-		result, err := s.writeDocumentAt(entry, key, id, doc.Revision, encoded, object)
+		result, err := s.writeDocumentAt(entry, key, id, revision, encoded, object)
 		if expectedRevision != 0 || !errors.Is(err, fastdb.Conflict) {
 			return result, err
 		}
@@ -81,7 +60,37 @@ func (s *Store) Update(collection, id string, expectedRevision uint64, input []b
 	return Document{}, fastdb.Conflict
 }
 
-func decodeUpdate(input []byte) ([]typedEdit, []updateCondition, error) {
+func (s *Store) prepareTypedUpdate(entry collections.Entry, key []byte, id string, expectedRevision uint64, edits []typedEdit, conditions []updateCondition) (map[string]any, uint64, error) {
+	doc, object, err := s.readDocumentObject(entry, key, id)
+	if errors.Is(err, fastdb.NotFound) && expectedRevision != 0 {
+		return nil, 0, fastdb.Conflict
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	if expectedRevision != 0 && doc.Revision != expectedRevision {
+		return nil, 0, fastdb.Conflict
+	}
+	for _, condition := range conditions {
+		if !condition.matches(object) {
+			return nil, 0, ErrConditionFailed
+		}
+	}
+	for _, edit := range edits {
+		if err := edit.apply(object); err != nil {
+			return nil, 0, fmt.Errorf("update %s: %w", edit.name, err)
+		}
+	}
+	if !withinDocumentDepth(object, 1) {
+		return nil, 0, fastdb.LimitExceeded
+	}
+	return object, doc.Revision, nil
+}
+
+func (s *Store) decodeUpdate(input []byte) ([]typedEdit, []updateCondition, error) {
+	if uint(len(input)) > s.docBytes {
+		return nil, nil, fastdb.LimitExceeded
+	}
 	request, err := decodeObject(input)
 	if err != nil {
 		return nil, nil, err

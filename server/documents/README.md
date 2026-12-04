@@ -153,16 +153,23 @@ including when the operators leave the JSON unchanged.
 
 ## Atomic document batches
 
-`Store.WriteBatch` applies inserts, full replacements and deletes in
-one collection. Each mutation supplies an explicit, distinct document
-ID. Inserts require expected revision zero, which checks absence.
-Replacements and deletes require the current nonzero revision.
+`Store.WriteBatch` applies inserts, full replacements, typed updates and
+deletes in one collection. Each mutation supplies an explicit, distinct
+document ID. Inserts require expected revision zero, which checks absence.
+Other mutations require the current nonzero revision.
 An insert or replacement body may omit `_id`. A supplied `_id` must
 match the selected ID. Deletes take an empty body.
 
+`MutationUpdate` takes the same JSON request as `Store.Update`. Its
+predicates are evaluated against the document at the supplied revision.
+The batch checks that exact revision at commit alongside all other
+preconditions. Failed predicates wrap `Conflict` as `ErrConditionFailed`.
+Any conflict aborts the entire batch. The caller can read fresh revisions
+and decide whether to retry.
+
 The batch checks all preconditions against the pre-commit state. It
 also checks the collection incarnation and the active policy for any
-insert or replacement. Strict validation and revision conflicts reject
+insert, replacement or update. Strict validation and revision conflicts reject
 the entire batch. Successful results follow input order and return
 each committed revision and any warn-mode diagnostics. Deleted
 documents have nil result JSON. An uncertain commit outcome is returned

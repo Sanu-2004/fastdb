@@ -2372,3 +2372,39 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p57-install/include CGO_LDFLAGS=-L/tmp/p57-install/lib \
   LD_LIBRARY_PATH=/tmp/p57-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.7 predicate-bearing batches and torn WAL (V102)
+
+Reverified pushed `6f1ce01` on Docker Linux x86-64 with Go 1.27.4.
+The baseline passed 75 Go tests and 35/35 native CTests. The three new
+tests initially failed to compile because the batch lacked `MutationUpdate`.
+
+The final Docker target passed all 78 Go tests, formatting, vet, five
+full race repetitions and cgo pointer checks. Twenty focused repetitions
+of the batch and typed update cases passed under the Go race detector.
+All six Go packages passed with Go ASan, a fresh ASan/UBSan native
+build and leak detection.
+
+The conditional batch tests cover rollback after a false predicate, a
+stale revision or strict schema rejection. Ten competing batches that
+each paired a receipt with a reservation committed exactly one pair.
+In each persistent mode, the recovery fixture first flushed or
+checkpointed the base record, then appended two batches to the active
+WAL. Truncating the final byte after close discarded all three
+mutations in the last frame and preserved the complete preceding
+batch. Recovery restored the prior WAL length and a new successful
+batch survived another reopen.
+
+```sh
+go test -count=1 -run 'DocumentWriteBatch|TypedUpdate' ./server/documents
+go test -race -count=20 -run 'DocumentWriteBatch|TypedUpdate' ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p57-complete .
+cmake -S . -B /tmp/p57-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p57-asan --parallel 6
+cmake --install /tmp/p57-asan --prefix /tmp/p57-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p57-install/include CGO_LDFLAGS=-L/tmp/p57-install/lib \
+  LD_LIBRARY_PATH=/tmp/p57-install/lib go test -asan -count=1 ./...
+```
