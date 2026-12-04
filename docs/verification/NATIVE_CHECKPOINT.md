@@ -2408,3 +2408,39 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p57-install/include CGO_LDFLAGS=-L/tmp/p57-install/lib \
   LD_LIBRARY_PATH=/tmp/p57-install/lib go test -asan -count=1 ./...
 ```
+
+## P5.8 bounded snapshot queries (V103)
+
+Started from pushed `6898355` on Docker Linux x86-64 with Go 1.27.4.
+Added three query tests before implementation. The test-first build
+failed on the missing query API. The first focused implementation run
+found a fixture expected `Busy` when the single native snapshot slot
+was occupied. The native API returns `LimitExceeded` in that case.
+The corrected fixture and focused suite passed.
+
+The query tests verified nested AND/OR, escaped pointer paths, exact
+comparisons beyond float64 precision, distinction between null and
+missing, match counts with one native row per page, collection isolation
+and tombstone masking. A 4,097-document fixture verified the scan
+ceiling, snapshot release after rejection and early stop on a match.
+Invalid queries and pre-cancellation returned no partial data.
+
+The final dual-codec Docker target passed all 81 Go tests, formatting,
+vet, five full race repetitions and cgo pointer checks. Twenty extra
+query and schema compatibility race repetitions passed. All six Go
+packages passed with Go ASan, a fresh native ASan/UBSan build and leak
+detection. The native Release layer reused the unchanged V102 build.
+
+```sh
+go test -count=1 -v -run 'DocumentQuery|SchemaCompatibility' ./server/documents
+go test -race -count=20 -run 'DocumentQuery|SchemaCompatibility' ./server/documents
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p58-scan .
+cmake -S . -B /tmp/p58-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p58-asan --parallel 6
+cmake --install /tmp/p58-asan --prefix /tmp/p58-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p58-install/include CGO_LDFLAGS=-L/tmp/p58-install/lib \
+  LD_LIBRARY_PATH=/tmp/p58-install/lib go test -asan -count=1 ./...
+```

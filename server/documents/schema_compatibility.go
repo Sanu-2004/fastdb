@@ -68,21 +68,11 @@ func (s *Store) reviewSchema(entry collections.Entry, compiled *Schema) (Compati
 	var size uint
 	limit := min(128, s.scanRecords)
 	for {
-		bounds, err := scope.PrefixRange(nil, after, s.keyBytes)
+		page, usedLimit, err := s.scanDocumentPage(view, scope, after, limit)
 		if err != nil {
 			return Compatibility{}, err
 		}
-		var page *fastdb.Iterator
-		for {
-			page, err = view.ScanRange(bounds, limit)
-			if !errors.Is(err, fastdb.LimitExceeded) || limit == 1 {
-				break
-			}
-			limit /= 2
-		}
-		if err != nil {
-			return Compatibility{}, err
-		}
+		limit = usedLimit
 		after, err = s.reviewSchemaPage(page, scope, compiled, &report, &size)
 		page.Close()
 		if err != nil {
@@ -99,14 +89,7 @@ func (s *Store) reviewSchemaPage(page *fastdb.Iterator, scope namespace.Space, c
 	for {
 		row, err := page.Next()
 		if errors.Is(err, io.EOF) {
-			more, err := page.HasMore()
-			if !more || err != nil {
-				return nil, err
-			}
-			if last == nil {
-				return nil, fastdb.Corruption
-			}
-			return last, nil
+			return nextDocumentPage(page, last)
 		}
 		if err != nil {
 			return nil, err
@@ -114,14 +97,11 @@ func (s *Store) reviewSchemaPage(page *fastdb.Iterator, scope namespace.Space, c
 		if report.Checked == maxCompatibilityDocuments || uint(len(row.Value)) > maxCompatibilityBytes-*size {
 			return nil, fastdb.LimitExceeded
 		}
-		last, err = scope.DecodeKey(row.Key)
-		if err != nil || !validID(string(last)) || row.Revision == 0 {
-			return nil, fastdb.Corruption
-		}
-		object, err := s.storedObject(row.Value, string(last))
+		id, object, err := s.scanDocumentObject(scope, row)
 		if err != nil {
 			return nil, err
 		}
+		last = id
 		validation, err := compiled.validateObject(object)
 		if err != nil {
 			return nil, err

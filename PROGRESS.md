@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `6f1ce01` / `main`. V102 verifies predicate-bearing batches and torn-WAL recovery.
+**Last verified base commit / branch:** `6898355` / `main`. V103 verifies the initial bounded document query.
 **Current milestone:** P5 — multi-database and document functionality.\
-**Next task:** P5.8 — bounded document queries.
+**Next task:** P5.8 — projection, sort, stable cursors and explain.
 
 ## 1. How to use this file
 
@@ -134,7 +134,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P5.5 | Optional schemaless/strict/warn JSON Schema, persistent versions, dry-run and coordinated schema migration. | DONE | V097–V098 verify Draft 2020-12 dry runs, durable policy history, strict rejection and warn results, stable compatibility reports, explicit override and native revision guards. |
 | P5.6 | Atomic JSON Patch and typed operators; nested/array edits, schema validation and conditional native batches. Depends P1.5/P5.5. | DONE | V099–V100 verify all JSON Patch and typed operators, nested edits, exact decimals, conditions, rollback, revision and schema guards, bounded execution and WAL reopen. |
 | P5.7 | Atomic conditional updates and document batches, concurrent increments and stock reservation tests. | DONE | V100–V102 verify stock reservations, increments, mixed batches with typed predicates, guard and schema rollback, one winning reservation batch under contention, and complete versus torn batch recovery in both persistent modes. |
-| P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | TODO | — |
+| P5.8 | Query DSL, bounded scans, filter/projection/sort, stable cursors and explain. | IN_PROGRESS | V103 verifies bounded snapshot scans, nested comparisons, AND/OR, result limits, ID order, cancellation and execution statistics. Projection, custom sorting, stable cursors and an explain entry point remain. |
 | P5.9 | Single-field/unique/compound indexes, atomic document/index updates, lifecycle/rebuild/TTL and scan parity tests. | TODO | — |
 | P5.10 | Document-layer integration, concurrent index uniqueness and schema transition tests, restart verification. | TODO | — |
 
@@ -325,6 +325,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V100 | 2026-12-03 / P5.6 typed updates on `6cb66d7` | Test-first compile, Docker Go target, formatting, vet, five full Go race repetitions, thirty typed-update race repetitions, cgo checks and Go ASan against a fresh native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p56-typed-and-conditional-updates-v100). | PASS | Baseline 68 Go and 35/35 native passed. Final 72 Go tests passed. Twenty-four competing reservations yielded nine commits and fifteen predicate rejections. All sixteen exact increments committed. |
 | V101 | 2026-12-03 / P5.7 mixed document batches on `6e45936` | Test-first compile, Docker Go target, formatting, vet, five full Go race repetitions, twenty focused batch race repetitions, cgo checks and Go ASan against a fresh native sanitized library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p57-atomic-document-batches-v101). | PASS | All 75 Go tests passed. The unchanged native layer passed 35/35 in V100. Conflicting batches committed nothing. A successful mixed batch replayed in both persistent modes. |
 | V102 | 2026-12-04 / P5.7 predicates and torn WAL on `6f1ce01` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused race repetitions, cgo pointer checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p57-predicate-bearing-batches-and-torn-wal-v102). | PASS | Baseline 75 Go tests and 35/35 native CTests passed. Final 78 Go tests passed. Both persistent modes kept the complete batch, discarded all three mutations in the torn tail, and recovered a retry. |
+| V103 | 2026-12-04 / P5.8 initial query scan on `6898355` | Test-first compile, Docker Go target, vet, five full Go race repetitions, twenty focused race repetitions, cgo pointer checks and Go ASan against a sanitized native library. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p58-bounded-snapshot-queries-v103). | PASS | All 81 Go tests passed. The unchanged native layer passed 35/35 in V102. Nested filters matched the expected IDs and exact numbers across native pages. Exceeding the scan ceiling returned an error and released the snapshot. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -790,14 +791,20 @@ These are deliberate boundaries, not completed features:
 - Added typed batch edits using the same parser and evaluator as single-document updates. A batch stages each mutation with its explicit expected revision and checks the same collection and schema guards in one native commit. A predicate failure or stale revision aborts the batch.
 - V102 passed with one reservation and one receipt under contention. In both persistent modes, recovery kept the preceding complete batch, discarded the incomplete insert, update and delete together, and persisted a successful retry across another reopen. P5.7 is DONE.
 
+### Session 056 — 2026-12-04 — Start bounded snapshot queries
+
+- Started from pushed `6898355`. Added three query tests first. The test build failed on the missing query method and result type. The first focused implementation run found that the snapshot-limit fixture expected `Busy`. The corrected fixture asserts the documented native `LimitExceeded` status.
+- Added a bounded query API with nested JSON Pointer filters, exact predicate semantics, AND/OR, deterministic ID order and scan statistics. Shared scoped native snapshot pagination with schema review. Query execution limits live documents, examined and returned bytes, result count and duration. It releases its snapshot on error.
+- V103 passed the full Go verification and focused repetitions. P5.8 remains IN_PROGRESS for projection, custom sorting, continuation cursors and a separate explain entry point.
+
 ## 9. Current handoff
 
 - **Current milestone:** P5 — multi-database and document functionality.
 - **Next task ID:** P5.8.
-- **Next action:** Add tests for a bounded query over a stable, collection-scoped document scan, with nested exact comparisons, AND/OR, deterministic ID ordering, cancellation and resource ceilings.
-- **Next commands:** Add `server/documents/query_test.go` and use the condition parser and native snapshot pagination. Run `go test -count=1 -run DocumentQuery ./server/documents` in `fastdb-go-test:p57-complete`.
-- **Last verified good checkpoint:** V102 predicate-bearing batches on base `6f1ce01`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p57-predicate-bearing-batches-and-torn-wal-v102) records commands and outcomes.
-- **Working-tree state:** V102 contains typed batch edits and conditional, concurrency and WAL recovery tests. Confirm with `git status --short --branch`.
+- **Next action:** Add query projection and custom sort tests, including absent fields, exact numbers, type ordering, stable ID tie-breaks and sort memory limits. Then test continuation cursors bound to the collection incarnation and normalized query, with explicit consistency and expiration behavior and cross-query or drop/recreate rejection. Finish the explain API and verify it reports the actual executed plan.
+- **Next commands:** Extend `server/documents/query_test.go`. Use `query.go`, `query_filter.go` and `document_scan.go` as entry points. Run `go test -count=1 -run 'DocumentQuery|SchemaCompatibility' ./server/documents` from a read-only mount in `fastdb-go-test:p58-scan`.
+- **Last verified good checkpoint:** V103 bounded query scan on base `6898355`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p58-bounded-snapshot-queries-v103) records commands and outcomes.
+- **Working-tree state:** V103 contains the initial query API, shared native scan helpers, query tests and API documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

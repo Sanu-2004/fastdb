@@ -178,3 +178,44 @@ to the caller for reconciliation.
 A batch accepts up to 128 mutations and 1 MiB each of input and
 serialized document bytes in aggregate. Individual document limits
 and native batch operation, memory and WAL limits still apply.
+
+## Bounded document queries
+
+`Store.Query` takes a context, a collection name and a JSON request.
+This checkpoint supports `filter` and `limit`.
+
+```json
+{
+  "filter": {
+    "/age": {"$gte": 18},
+    "$or": [{"/address/city": {"$eq": "Pune"}}, {"/remote": {"$eq": true}}]
+  },
+  "limit": 20
+}
+```
+
+Filter fields use JSON Pointer and share the predicate semantics of
+typed updates. Ordinary fields and `$and` children must all match.
+At least one `$or` child must match when that group is supplied.
+Groups contain a nonempty array of filter objects. An omitted or
+empty top-level filter matches all documents. A filter can contain up
+to 128 filter objects and predicate terms combined, at up to eight
+filter-object levels. Each `$in` list holds up to 128 values.
+
+The scan reads one native snapshot scoped to the collection incarnation.
+Results are full documents ordered by ID in UTF-8 byte order. The default
+limit is 50 and the maximum is 100. `HasMore` means the scan found an
+additional match in that snapshot. Query statistics report the
+`collection_scan` plan, the snapshot revision, native pages read, live
+documents examined and JSON bytes examined and returned. Lookahead
+counts toward the work limits.
+
+Requests fit within 64 KiB. A scan examines at most 4,096 live documents
+or 16 MiB of their JSON and returns up to 4 MiB of JSON. The query uses
+the earlier of the caller's deadline and a five-second timeout.
+Cancellation is checked between native operations and rows. An in-flight
+native call runs to completion. A canceled query or one that exceeds a
+limit returns an error with no partial results.
+
+Projection, custom sort, continuation cursors and a separate explain
+entry point are pending in P5.8.
