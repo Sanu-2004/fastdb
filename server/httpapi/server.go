@@ -99,6 +99,11 @@ func Open(config Config) (*Server, error) {
 	}
 	s.routes.HandleFunc("/health", s.probe)
 	s.routes.HandleFunc("/ready", s.probe)
+	s.routes.HandleFunc("/api/v1/databases", s.databases)
+	s.routes.HandleFunc("/api/v1/databases/{db}", s.database)
+	s.routes.HandleFunc("/api/v1/databases/{db}/stats", s.databaseStats)
+	s.routes.HandleFunc("/api/v1/databases/{db}/open", databaseLifecycle(s.registry.OpenDatabase))
+	s.routes.HandleFunc("/api/v1/databases/{db}/close", databaseLifecycle(s.registry.CloseDatabase))
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})

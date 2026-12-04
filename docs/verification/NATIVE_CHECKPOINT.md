@@ -2713,3 +2713,44 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p61-complete-install/include CGO_LDFLAGS=-L/tmp/p61-complete-install/lib \
   LD_LIBRARY_PATH=/tmp/p61-complete-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.2 versioned database routes (V111)
+
+Started from pushed `55a3bba` on Docker Linux x86-64 with Go 1.27.4.
+The two new integration tests initially received `404` for missing
+routes. Lifecycle assertions reproduced the missing open/close
+handlers before those handlers were added.
+
+Tests covered creation and listing of all three database modes,
+leased native statistics isolated by instance, decimal-string
+counters, rejection of caller storage paths and cross-origin
+requests, registry reopen, and explicit open and close. An active
+lease blocked close. After restart the persistent database kept its
+ID and exposed the same revision and record count after open.
+
+The final Docker target passed 110 Go tests, formatting, vet, five
+full race repetitions, cgo pointer checking and server compilation.
+Twenty-five additional database and request-lease race repetitions
+passed. All eight Go packages also passed with Go ASan against a
+fresh native ASan/UBSan library and leak detection.
+
+The executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p62-databases python3 -`.
+It used a disposable registry, created and listed an LSM database,
+read stats, closed it, and stopped the command via SIGTERM. After a
+second startup it verified the closed status, reopened the database,
+and checked its previous registration and native statistics over HTTP.
+
+```sh
+go test -count=1 -v -run VersionedDatabase ./server/httpapi
+go test -race -count=25 -run 'VersionedDatabase|RequestScopedNativeLease' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p62-databases .
+cmake -S . -B /tmp/p62-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/p62-asan --parallel 6
+cmake --install /tmp/p62-asan --prefix /tmp/p62-install
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p62-install/include CGO_LDFLAGS=-L/tmp/p62-install/lib \
+  LD_LIBRARY_PATH=/tmp/p62-install/lib go test -asan -count=1 ./...
+```

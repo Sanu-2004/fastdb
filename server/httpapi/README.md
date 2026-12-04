@@ -81,3 +81,33 @@ Native errors use a common JSON envelope. Unknown resources return
 Storage errors omit native details from responses. An uncertain commit
 returns `503 commit_uncertain` with no retry hint so clients can check the
 outcome before issuing another mutation.
+
+## Versioned database routes
+
+Development API requests require a loopback `Host`. If an `Origin`
+header is present, it must match the HTTP origin of the request.
+
+| Method and path | Result |
+|---|---|
+| `GET /api/v1/databases` | Name-sorted registrations in a `databases` array |
+| `POST /api/v1/databases` | Create and open a database, with status `201` and a `Location` header |
+| `GET /api/v1/databases/{db}` | Registration ID, name, mode and durable lifecycle state |
+| `GET /api/v1/databases/{db}/stats` | Leased native revision, record count, and memory and iterator counters |
+| `POST /api/v1/databases/{db}/open` | Open a registered database and return `204` |
+| `POST /api/v1/databases/{db}/close` | Close its native handle and return `204` |
+
+Create accepts a JSON object containing `name` and `mode`. Supported
+modes are `memory`, `memory_persistent` and `lsm`. The server chooses the
+storage path under the private registry root. Statistics encode counters
+as decimal strings to preserve integer precision. The registration remains
+available after close and server restart. Statistics on a closed handle
+return `503 closed`. An active lease makes close return `503 busy`.
+
+```sh
+curl -X POST -H 'Content-Type: application/json' \
+  --data '{"name":"example","mode":"lsm"}' \
+  http://127.0.0.1:8080/api/v1/databases
+curl http://127.0.0.1:8080/api/v1/databases/example/stats
+curl -X POST http://127.0.0.1:8080/api/v1/databases/example/close
+curl -X POST http://127.0.0.1:8080/api/v1/databases/example/open
+```

@@ -27,6 +27,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "request path is invalid")
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") && !localAPIRequest(r) {
+		writeError(w, r, http.StatusForbidden, "forbidden", "the local API requires a loopback host and same-origin requests")
+		return
+	}
 	s.routes.ServeHTTP(w, r)
 }
 
@@ -36,7 +40,7 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET or HEAD")
 		return
 	}
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+	if hasQuery(r) || hasBody(r) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "probes accept no query parameters or body")
 		return
 	}
@@ -47,6 +51,14 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, struct {
 		Status string `json:"status"`
 	}{Status: "ok"})
+}
+
+func hasQuery(r *http.Request) bool {
+	return r.URL.RawQuery != "" || r.URL.ForceQuery
+}
+
+func hasBody(r *http.Request) bool {
+	return r.ContentLength != 0 || len(r.TransferEncoding) != 0
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
