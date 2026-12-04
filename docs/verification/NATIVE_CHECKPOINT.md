@@ -2754,3 +2754,53 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p62-install/include CGO_LDFLAGS=-L/tmp/p62-install/lib \
   LD_LIBRARY_PATH=/tmp/p62-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.2 binary KV and maintenance (V112)
+
+Started from pushed `772eb3c` on Docker Linux x86-64 with Go 1.27.4.
+The prior `fastdb-go-test:p62-databases` image passed all eight Go
+packages (110 top-level tests) and 35/35 CTests. Four new HTTP tests
+ran against the prior native library before production changes.
+KV CRUD and batch and database flush expected success but got 404.
+Database configuration expected an open-handle conflict but got 405.
+
+The completed Release image with LZ4 and Zstd passed 35/35 CTests and
+115 top-level Go tests across eight packages. Formatting, vet, five
+full race repetitions, cgo pointer checks and server compilation
+passed. Twenty additional focused HTTP race repetitions passed in
+24.230 seconds. A fresh native ASan/UBSan build with both codecs and
+leak detection passed 35/35 CTests. Go ASan passed all eight packages
+against that installed library.
+
+The real HTTP tests verify exact binary bodies and ETags, empty values,
+noncanonical keys, conditional failure atomicity, scoped pagination,
+HTTP byte limits, registry leases, stale delete confirmations and
+recreation. Storage tests check current WAL sequence progress, paged
+manifest reads, generation conflicts on compaction, a persistent-memory
+checkpoint and an empty volatile catalog. The executable smoke in
+`docker run --rm -i --network none fastdb-go-test:p62-complete python3 -`
+used a disposable registry. It created an LSM database, PUT a binary
+value, flushed and read the published table, performed CAS, restarted
+the process and reopened the database, verified the CAS bytes, and
+removed the database with its stable ID. Both SIGTERM exits were zero.
+
+```sh
+docker run --rm --network none fastdb-go-test:p62-databases sh -ec \
+  'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+go test -count=1 -run 'VersionedKV|VersionedDatabase(Config|Maintenance)' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p62-complete .
+docker run --rm --network none fastdb-go-test:p62-complete go test -race \
+  -count=20 -run 'Versioned(KV|Database)' ./server/httpapi
+cmake -S . -B /tmp/p62-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p62-asan-install
+cmake --build /tmp/p62-asan --parallel 6
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  ctest --test-dir /tmp/p62-asan --output-on-failure
+cmake --install /tmp/p62-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p62-asan-install/include CGO_LDFLAGS=-L/tmp/p62-asan-install/lib \
+  LD_LIBRARY_PATH=/tmp/p62-asan-install/lib go test -asan -count=1 ./...
+```

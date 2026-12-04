@@ -45,28 +45,36 @@ func (s *Server) decodeJSON(w http.ResponseWriter, r *http.Request, output any) 
 		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
 		return &apiError{http.StatusUnsupportedMediaType, "unsupported_media_type", "use application/json with UTF-8"}
 	}
-	if err := r.Context().Err(); err != nil {
-		return err
-	}
-	if r.Body == nil {
-		return invalidJSON()
-	}
-	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxRequestBytes))
-	var overLimit *http.MaxBytesError
-	if errors.As(err, &overLimit) {
-		return &apiError{http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds the configured limit"}
-	}
-	if err := r.Context().Err(); err != nil {
-		return err
-	}
+	input, err := s.readRequestBody(w, r)
 	if err != nil {
-		return invalidJSON()
+		return err
 	}
 	input = bytes.Trim(input, " \t\r\n")
 	if len(input) == 0 || input[0] != '{' || json.Unmarshal(input, output, json.RejectUnknownMembers(true)) != nil {
 		return invalidJSON()
 	}
 	return nil
+}
+
+func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	if r.Body == nil {
+		return nil, nil
+	}
+	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxRequestBytes))
+	var overLimit *http.MaxBytesError
+	if errors.As(err, &overLimit) {
+		return nil, &apiError{http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds the configured limit"}
+	}
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	if err != nil {
+		return nil, &apiError{http.StatusBadRequest, "invalid_request", "could not read request body"}
+	}
+	return input, nil
 }
 
 func invalidJSON() error {

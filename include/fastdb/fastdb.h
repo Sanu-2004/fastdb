@@ -214,6 +214,30 @@ typedef struct FastDBStorageStats {
     FastDBStorageActivity activity;
 } FastDBStorageStats;
 
+#define FASTDB_STORAGE_PAGE_MAX 256
+
+typedef enum FastDBStorageFileKind {
+    FASTDB_STORAGE_WAL = 1,
+    FASTDB_STORAGE_SSTABLE,
+    FASTDB_STORAGE_CHECKPOINT
+} FastDBStorageFileKind;
+
+typedef struct FastDBStorageFile {
+    uint64_t id;
+    uint64_t bytes;
+    uint64_t sequence_begin;
+    uint64_t sequence_end;
+    FastDBStorageFileKind kind;
+    uint32_t level;
+    bool active;
+} FastDBStorageFile;
+
+typedef struct FastDBStoragePage {
+    uint64_t generation;
+    size_t count;
+    size_t next_offset;
+} FastDBStoragePage;
+
 enum { FASTDB_LATENCY_BUCKETS = 16 };
 
 typedef struct FastDBOperationStats {
@@ -314,6 +338,15 @@ FASTDB_API FastDBStatus fastdb_close(FastDB *db);
 FASTDB_API FastDBStatus fastdb_stats(FastDB *db, FastDBStats *out);
 /* Capture charged storage memory, catalog inventory and maintenance activity under one lock. */
 FASTDB_API FastDBStatus fastdb_storage_stats(FastDB *db, FastDBStorageStats *out);
+/* Copies at most capacity entries of the authoritative catalog. Use generation=0
+ * and offset=0 for the first page, then pass the returned generation and
+ * next_offset (zero at end). A changed generation returns CONFLICT. Capacity
+ * must be in [1, FASTDB_STORAGE_PAGE_MAX]. A volatile catalog is empty with
+ * generation zero. Active WAL size and end sequence can advance within a
+ * generation. The caller owns files and may use entries after closing db. */
+FASTDB_API FastDBStatus fastdb_storage_catalog(FastDB *db, uint64_t generation, size_t offset,
+                                              FastDBStorageFile *files, size_t capacity,
+                                              FastDBStoragePage *out);
 /* Diagnostic counters remain readable when the persistent handle is poisoned. */
 FASTDB_API FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out);
 /* Reports zero fields when the cache is disabled. Counters reset on open. */

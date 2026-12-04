@@ -30,6 +30,9 @@ var (
 // ValidName reports whether name can identify a registered database.
 func ValidName(name string) bool { return databaseName.MatchString(name) }
 
+// ValidID reports whether id has the canonical registration ID format.
+func ValidID(id string) bool { return databaseID.MatchString(id) }
+
 // Entry is a durable registration. Config contains settings without a path.
 type Entry struct {
 	ID          string                `json:"id"`
@@ -188,6 +191,38 @@ func (r *Registry) Lookup(name string) (Entry, error) {
 	entry, ok := r.entries[name]
 	if !ok {
 		return Entry{}, fastdb.NotFound
+	}
+	return copyEntry(entry), nil
+}
+
+// SetOperationMetrics persists a reopen-required change on a closed database.
+func (r *Registry) SetOperationMetrics(name string, enabled bool) (Entry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !ValidName(name) {
+		return Entry{}, fastdb.InvalidArgument
+	}
+	if err := r.usable(); err != nil {
+		return Entry{}, err
+	}
+	entry, ok := r.entries[name]
+	if !ok {
+		return Entry{}, fastdb.NotFound
+	}
+	if r.live[entry.ID] != nil || (entry.State != Ready && entry.State != Registered) {
+		return Entry{}, fastdb.Busy
+	}
+	if entry.Config.OperationMetrics == enabled {
+		return copyEntry(entry), nil
+	}
+	entry.Config.OperationMetrics = enabled
+	config, err := resolveConfig(fastdb.Options{Mode: entry.Config.Mode, Config: &entry.Config})
+	if err != nil {
+		return Entry{}, err
+	}
+	entry.Config = config
+	if err := r.replace(entry); err != nil {
+		return Entry{}, err
 	}
 	return copyEntry(entry), nil
 }

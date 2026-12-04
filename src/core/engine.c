@@ -810,6 +810,20 @@ FastDBStatus fastdb_storage_stats(FastDB *db, FastDBStorageStats *out)
     return status;
 }
 
+FastDBStatus fastdb_storage_catalog(FastDB *db, uint64_t generation, size_t offset,
+                                    FastDBStorageFile *files, size_t capacity, FastDBStoragePage *out)
+{
+    if (db == NULL || files == NULL || out == NULL || capacity == 0 ||
+        capacity > FASTDB_STORAGE_PAGE_MAX || (offset != 0 && generation == 0))
+        return FASTDB_INVALID_ARGUMENT;
+    pthread_mutex_lock(&db->mutex);
+    *out = (FastDBStoragePage){0};
+    FastDBStatus status = fdb_disk_poisoned(db->disk) ? FASTDB_COMMIT_UNCERTAIN :
+        fdb_disk_storage_catalog(db->disk, generation, offset, files, capacity, out);
+    pthread_mutex_unlock(&db->mutex);
+    return status;
+}
+
 FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out)
 {
     if (db == NULL || out == NULL)

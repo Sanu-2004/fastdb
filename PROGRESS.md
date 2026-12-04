@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-04\
-**Last verified base commit / branch:** `55a3bba` / `main`. V111 verifies versioned database routes.
+**Last verified base commit / branch:** `772eb3c` / `main`. V112 verifies the complete P6.2 routes.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.2 — binary KV routes and remaining database operations.
+**Next task:** P6.3 — collection and document HTTP APIs.
 
 ## 1. How to use this file
 
@@ -145,7 +145,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
 | P6.1 | HTTP server lifecycle/config/shutdown, native handle pinning, validated requests and consistent errors. | DONE | V109–V110 verify local HTTP lifecycle, graceful native lease drain, request-scoped lease acquisition and cancellation, bounded strict JSON, redacted native error mapping and YAML/environment/CLI startup config. |
-| P6.2 | Versioned database, KV CRUD/batch/scan/CAS and maintenance APIs; binary-safe encoding. | IN_PROGRESS | V111 verifies database create/list/get, leased native statistics and open/close over HTTP, mixed-mode isolation and restart. Binary KV, deletion, configuration and maintenance routes remain. |
+| P6.2 | Versioned database, KV CRUD/batch/scan/CAS and maintenance APIs; binary-safe encoding. | DONE | V111–V112 verify lifecycle, binary KV with WAL reopen, conditional batches and scans, confirmed deletion, reopen-required metrics configuration, flush/compaction and real paged storage inventory. |
 | P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | TODO | — |
 | P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | TODO | — |
 | P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | TODO | — |
@@ -208,7 +208,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V111 verify HTTP probes, error responses, native request leases and initial database routes. Remaining route families, OpenAPI and client verification remain open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V112 verify HTTP probes, errors, request leases, database administration and binary KV routes. Remaining route families, OpenAPI and client verification remain open. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. Request-layer authentication and authorization remain open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
@@ -334,6 +334,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V109 | 2026-12-04 / P6.1 local HTTP lifecycle on `9e07b6d` | Test-first compile, Docker Go target, vet, five full race repetitions, 30 HTTP race repetitions, cgo checks, Go ASan and executable smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p61-local-http-lifecycle-v109). | PASS | All 103 Go tests passed. The command refused implicit and wildcard access, served both probes and stopped on SIGTERM. A timed-out HTTP drain retained its native lease and the write survived reopen. |
 | V110 | 2026-12-04 / P6.1 layered config and native requests on `d5b49f6` | Test-first compile, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks, Go ASan and layered executable smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p61-request-leases-errors-and-configuration-v110). | PASS | Baseline 103 Go and 35/35 native passed. Final 108 Go tests passed. The executable applied YAML, environment and CLI overrides and stopped on SIGTERM. |
 | V111 | 2026-12-04 / P6.2 initial database API on `55a3bba` | Test-first HTTP failures, Docker Go target, vet, five full race repetitions, 25 focused repetitions, cgo checks, Go ASan and executable REST smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p62-versioned-database-routes-v111). | PASS | All 110 Go tests passed. Live stats reflected native writes, an active lease blocked close, and opening after server restart exposed the preserved registration and revision. |
+| V112 | 2026-12-04 / P6.2 complete on `772eb3c` | Test-first HTTP failures, Linux Docker Release with LZ4/Zstd, vet, five full and 20 focused race repetitions, cgocheck2, native ASan/UBSan, Go ASan and executable REST smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p62-binary-kv-and-maintenance-v112). | PASS | 35/35 native tests and all 115 Go tests passed. Real storage pages reflect active WAL progress, SSTable compaction and persistent-memory checkpoints. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -856,14 +857,21 @@ These are deliberate boundaries, not completed features:
 - Added create, list, metadata, leased native stats and explicit open and close over local HTTP. The API exposes stable IDs and decimal-string counters. Loopback Host and matching Origin checks protect the explicit development routes. The engine registry controls storage paths.
 - V111 verified mixed database modes, persistent state after restart, active-lease refusal, JSON error handling and the built command over HTTP. P6.2 remains IN_PROGRESS for binary KV and the remaining database operations.
 
+### Session 065 — 2026-12-04 — Complete binary KV and database maintenance
+
+- Reverified pushed `772eb3c` in the prior image. Added four HTTP tests first and reproduced 404 for the missing KV and maintenance handlers and 405 for PATCH.
+- Routed binary point operations through the raw namespace. PUT, batch and CAS report exact writer-assigned revisions. Range and prefix scans are bounded and confined to raw data. Tests verify WAL reopen, missing versus empty values, batch rollback, revision conflicts and request limits.
+- Added guarded deletion, a closed-handle operation metrics change, flush/checkpoint and full LSM compaction. Extended C and Go with additive catalog paging under the engine lock. The manifest remains authoritative and the disk format is unchanged.
+- V112 passed all native and Go tests with both codecs, plus sanitizer, race and cgo checks. Maintenance is synchronous pending P6.5.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
-- **Next task ID:** P6.2.
-- **Next action:** Add binary KV CRUD and HEAD tests with canonical base64url path keys, raw namespace confinement, empty-value versus missing behavior, exact revisions and WAL reopen. Then extend coverage to batch, scan and CAS. Database deletion confirmation, configuration and maintenance routes remain.
-- **Next commands:** Add `server/httpapi/kv_test.go`. See `server/kv/raw.go` for scoped operations and `server/httpapi/request.go` for native leases. Run `go test -count=1 ./server/httpapi ./server/kv` in `fastdb-go-test:p62-databases`.
-- **Last verified good checkpoint:** V111 versioned database routes on base `55a3bba`. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p62-versioned-database-routes-v111) records commands and outcomes.
-- **Working-tree state:** V111 has the initial versioned database handlers, local request checks, integration tests and HTTP contract. Confirm with `git status --short --branch`.
+- **Next task ID:** P6.3.
+- **Next action:** Add tests for collection create/list/get/drop with bounded cursors, stable ID confirmation, persistence and new IDs on recreation. Reuse the collection catalog under request leases. Then implement document create/get and revision-guarded edits.
+- **Next commands:** Add `server/httpapi/collections_test.go` and run `go test -count=1 -run VersionedCollection ./server/httpapi` in `fastdb-go-test:p62-complete`.
+- **Last verified good checkpoint:** V112 complete database and KV routes. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p62-binary-kv-and-maintenance-v112) records commands and outcomes.
+- **Working-tree state:** V112 includes native catalog paging, HTTP KV and database maintenance, integration tests and endpoint documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

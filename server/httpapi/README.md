@@ -1,7 +1,7 @@
 # FastDB HTTP development server
 
 The Linux `fastdb-server` command opens a private FastDB registry and
-serves local HTTP probes. Enable it explicitly with `-dev-local`. The
+serves local HTTP probes and versioned storage routes. Enable it explicitly with `-dev-local`. The
 default listener is `127.0.0.1:8080`. `-listen` accepts a numeric loopback
 address and port, including port zero for an ephemeral port. The startup
 log reports the actual address. `-data-root` takes an existing directory
@@ -110,4 +110,73 @@ curl -X POST -H 'Content-Type: application/json' \
 curl http://127.0.0.1:8080/api/v1/databases/example/stats
 curl -X POST http://127.0.0.1:8080/api/v1/databases/example/close
 curl -X POST http://127.0.0.1:8080/api/v1/databases/example/open
+```
+
+### Database configuration and maintenance
+
+The following paths are relative to `/api/v1/databases/{db}`.
+
+| Method and path | Request and result |
+|---|---|
+| `PATCH` | Persist `{"operation_metrics":true}` or false on a closed database, then return its metadata |
+| `DELETE` | Remove the registration and its owned data using `{"confirm_id":"<database ID>"}`, then return 204 |
+| `GET /storage` | Return a bounded page of manifest-referenced WAL, SSTable and checkpoint files |
+| `POST /flush` | Flush LSM data or checkpoint persistent memory, then return 204 |
+| `POST /compact` | Run native full LSM compaction, then return 204 |
+
+The database metadata includes the operation metrics setting. Close
+and reopen to change it. An active lease makes delete return 503
+busy. A confirmation from an earlier registration returns 409
+conflict. Maintenance runs synchronously. Unsupported modes return
+422 unsupported.
+
+The storage catalog takes an optional limit from 1 to 256 (default
+64). To continue, send the returned decimal-string generation and
+next_offset as generation and offset. If the catalog changes,
+restart at page one after 409 conflict. Pages contain file IDs,
+kinds, byte counts, sequence boundaries, levels and an active-WAL
+flag. WAL sequence begin is its preceding revision. The active
+WAL's byte count and end sequence can advance within a catalog
+generation. Memory mode returns an empty page with generation zero.
+Use continuation parameters within the same database incarnation.
+
+## Binary key-value routes
+
+Paths in this table are relative to /api/v1/databases/{db}/kv.
+Keys use canonical unpadded base64url of nonempty bytes. JSON values
+use the same encoding and can be empty. Raw operations are scoped to
+the raw namespace. Native key, value, batch and scan limits still apply.
+
+| Method and path | Request and result |
+|---|---|
+| PUT /{key} | application/octet-stream value, then 204 with the committed revision as a quoted decimal ETag |
+| GET /{key} | 200 with binary bytes and revision ETag, including zero-length values |
+| HEAD /{key} | Same status, revision and length as GET with an empty response body |
+| DELETE /{key} | Idempotent removal with 204 |
+| POST /batch | Up to 1,024 atomic operations containing op and key. A put also requires value and can supply ttl_ms. An expect requires revision. A delete takes only its key. |
+| POST /compare-and-swap | Atomically update key to value if expected_revision matches |
+| POST /scan | Optional prefix or inclusive start and exclusive end, an exclusive after key, and a numeric limit from 1 to 256 (default 100) |
+
+Mutating batch and CAS responses contain the final mutation revision
+as a decimal string. Expected revision "0" tests absence. An
+expect-only batch returns "0" after all conditions pass. Failed
+conditions return 409 and apply zero mutations. TTL milliseconds
+and revisions are canonical unsigned decimal strings. An absent
+or deleted key returns 404 for GET and HEAD.
+
+Scans return records with key, value and revision, more, and
+next_after when further rows exist. Send that cursor with identical
+bounds for the next page. Pages use independent coherent native reads
+in unsigned byte order. Concurrent mutations can affect later pages.
+Omit the prefix and bounds or use an empty prefix to scan the raw
+namespace. Large pages can return 413 under the HTTP byte budget.
+Reduce the limit to fetch smaller pages. The same configured HTTP
+byte budget limits binary GET and HEAD values.
+
+```sh
+kv=http://127.0.0.1:8080/api/v1/databases/example/kv
+printf '\000\377' | curl -X PUT -H 'Content-Type: application/octet-stream' \
+  --data-binary @- "$kv/YQ"
+curl "$kv/YQ" | od -An -tx1
+curl -H 'Content-Type: application/json' --data '{"prefix":"","limit":10}' "$kv/scan"
 ```

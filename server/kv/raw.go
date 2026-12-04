@@ -102,21 +102,27 @@ type Operation struct {
 
 // Batch atomically applies scoped user operations in native batch order.
 func (r *Raw) Batch(ops []Operation) error {
+	_, err := r.BatchRevision(ops)
+	return err
+}
+
+// BatchRevision returns the last mutation revision, or zero for a check-only batch.
+func (r *Raw) BatchRevision(ops []Operation) (uint64, error) {
 	if len(ops) == 0 {
-		return fastdb.InvalidArgument
+		return 0, fastdb.InvalidArgument
 	}
 	if uint(len(ops)) > r.limits.MaxBatchOperations {
-		return fastdb.LimitExceeded
+		return 0, fastdb.LimitExceeded
 	}
 	batch, err := r.db.NewBatch()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer batch.Close()
 	for _, op := range ops {
 		key, err := r.key(op.Key)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		switch op.Kind {
 		case Put:
@@ -126,13 +132,13 @@ func (r *Raw) Batch(ops []Operation) error {
 		case Expect:
 			err = batch.Expect(key, op.Revision)
 		default:
-			return fastdb.InvalidArgument
+			return 0, fastdb.InvalidArgument
 		}
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return batch.Commit()
+	return batch.CommitWithRevision()
 }
 
 // Page owns one bounded page of raw rows with logical keys.

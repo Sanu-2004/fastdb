@@ -11,10 +11,11 @@ import (
 )
 
 type databaseResponse struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Mode  string `json:"mode"`
-	State string `json:"state"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Mode             string `json:"mode"`
+	State            string `json:"state"`
+	OperationMetrics bool   `json:"operation_metrics"`
 }
 
 type createDatabaseRequest struct {
@@ -37,7 +38,10 @@ var databaseModes = map[string]fastdb.Mode{
 }
 
 func databaseDetails(entry registry.Entry) databaseResponse {
-	result := databaseResponse{ID: entry.ID, Name: entry.Name, State: string(entry.State)}
+	result := databaseResponse{
+		ID: entry.ID, Name: entry.Name, State: string(entry.State),
+		OperationMetrics: entry.Config.OperationMetrics,
+	}
 	if entry.State == registry.Registered {
 		result.State = "registered"
 	}
@@ -124,12 +128,28 @@ func databaseReadRequest(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) database(w http.ResponseWriter, r *http.Request) {
-	if !databaseReadRequest(w, r) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		if !databaseReadRequest(w, r) {
+			return
+		}
+	case http.MethodPatch, http.MethodDelete:
+	default:
+		w.Header().Set("Allow", "GET, HEAD, PATCH, DELETE")
+		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET, HEAD, PATCH or DELETE")
 		return
 	}
 	name := r.PathValue("db")
 	if !registry.ValidName(name) {
 		writeAPIError(w, r, fastdb.InvalidArgument)
+		return
+	}
+	switch r.Method {
+	case http.MethodPatch:
+		s.patchDatabase(w, r, name)
+		return
+	case http.MethodDelete:
+		s.deleteDatabase(w, r, name)
 		return
 	}
 	entry, err := s.registry.Lookup(name)
@@ -138,6 +158,53 @@ func (s *Server) database(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, databaseDetails(entry))
+}
+
+func (s *Server) patchDatabase(w http.ResponseWriter, r *http.Request, name string) {
+	var input struct {
+		OperationMetrics *bool `json:"operation_metrics"`
+	}
+	if err := s.decodeAction(w, r, &input); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	if input.OperationMetrics == nil {
+		writeAPIError(w, r, fastdb.InvalidArgument)
+		return
+	}
+	if err := r.Context().Err(); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	entry, err := s.registry.SetOperationMetrics(name, *input.OperationMetrics)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, databaseDetails(entry))
+}
+
+func (s *Server) deleteDatabase(w http.ResponseWriter, r *http.Request, name string) {
+	var input struct {
+		ConfirmID string `json:"confirm_id"`
+	}
+	if err := s.decodeAction(w, r, &input); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	if !registry.ValidID(input.ConfirmID) {
+		writeAPIError(w, r, fastdb.InvalidArgument)
+		return
+	}
+	if err := r.Context().Err(); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	if err := s.registry.Delete(name, input.ConfirmID); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	writeNoContent(w)
 }
 
 func (s *Server) databaseStats(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +253,6 @@ func databaseLifecycle(action func(string) error) http.HandlerFunc {
 			writeAPIError(w, r, err)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusNoContent)
+		writeNoContent(w)
 	}
 }

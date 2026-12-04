@@ -1,5 +1,12 @@
 # FastDB for Go
 
+`DB.StorageCatalog(0, 0, limit)` copies up to 256 referenced WAL,
+SSTable or checkpoint entries from the native manifest. Pass the
+returned generation and next offset to continue. A changed manifest
+returns Conflict. The active WAL can grow within the same generation.
+Memory mode returns an empty catalog. The page contains values owned by
+Go and can be used after closing the database.
+
 `Batch.CommitWithRevision` returns the last mutation revision from the
 committed batch. The engine captures it during that batch, including for
 group durability. A check-only batch or any error returns revision zero.

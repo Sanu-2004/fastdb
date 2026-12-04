@@ -104,6 +104,13 @@ func Open(config Config) (*Server, error) {
 	s.routes.HandleFunc("/api/v1/databases/{db}/stats", s.databaseStats)
 	s.routes.HandleFunc("/api/v1/databases/{db}/open", databaseLifecycle(s.registry.OpenDatabase))
 	s.routes.HandleFunc("/api/v1/databases/{db}/close", databaseLifecycle(s.registry.CloseDatabase))
+	s.routes.HandleFunc("/api/v1/databases/{db}/flush", s.databaseFlush)
+	s.routes.HandleFunc("/api/v1/databases/{db}/compact", s.databaseCompact)
+	s.routes.HandleFunc("/api/v1/databases/{db}/storage", s.databaseStorage)
+	s.routes.HandleFunc("/api/v1/databases/{db}/kv/{key}", s.kvKey)
+	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/batch", s.kvBatch)
+	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/scan", s.kvScan)
+	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/compare-and-swap", s.kvCAS)
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})

@@ -504,6 +504,45 @@ void fdb_disk_storage_stats(const FDBDisk *disk, FastDBStorageStats *out)
     }
 }
 
+FastDBStatus fdb_disk_storage_catalog(const FDBDisk *disk, uint64_t generation, size_t offset,
+                                      FastDBStorageFile *files, size_t capacity, FastDBStoragePage *out)
+{
+    if (disk == NULL)
+        return generation == 0 ? FASTDB_OK : FASTDB_CONFLICT;
+    const FDBWalSet *set = &disk->log;
+    const FDBManifest *catalog = &set->catalog.view;
+    if (generation != 0 && catalog->generation != generation)
+        return FASTDB_CONFLICT;
+    if (offset > catalog->count)
+        return FASTDB_INVALID_ARGUMENT;
+    size_t count = catalog->count - offset;
+    if (count > capacity)
+        count = capacity;
+    for (size_t i = 0; i < count; ++i) {
+        const FDBManifestEntry *entry = &catalog->entries[offset + i];
+        FastDBStorageFileKind kind;
+        switch (entry->kind) {
+        case FDB_FILE_WAL: kind = FASTDB_STORAGE_WAL; break;
+        case FDB_FILE_SSTABLE: kind = FASTDB_STORAGE_SSTABLE; break;
+        case FDB_FILE_CHECKPOINT: kind = FASTDB_STORAGE_CHECKPOINT; break;
+        default: return FASTDB_CORRUPTION;
+        }
+        bool active = entry->kind == FDB_FILE_WAL && offset + i == set->active_index;
+        files[i] = (FastDBStorageFile){
+            .id = entry->id,
+            .bytes = active ? set->wal.offset : entry->bytes,
+            .sequence_begin = entry->sequence_begin,
+            .sequence_end = active ? set->wal.sequence : entry->sequence_end,
+            .kind = kind,
+            .level = entry->level,
+            .active = active,
+        };
+    }
+    size_t next = offset + count;
+    *out = (FastDBStoragePage){catalog->generation, count, next < catalog->count ? next : 0};
+    return FASTDB_OK;
+}
+
 void fdb_disk_request_stats(const FDBDisk *disk, FastDBRequestStats *out)
 {
     if (disk == NULL)
