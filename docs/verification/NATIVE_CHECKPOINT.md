@@ -3171,3 +3171,44 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p66-metrics-install/include CGO_LDFLAGS=-L/tmp/p66-metrics-install/lib \
   LD_LIBRARY_PATH=/tmp/p66-metrics-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.6 request and engine telemetry (V121)
+
+Started from pushed `841fd60` on `main`. The existing
+`fastdb-go-test:p66-metrics` image passed 146 Go tests across eight
+packages and all 35 native Release tests in 13.93 seconds. Added the
+native telemetry and request redaction tests first. The new suite
+failed to compile because the server configuration lacked a logger.
+
+The final `fastdb-go-test:p66-complete` image passed 148 top-level Go
+tests, formatting, vet, five full race repetitions, cgocheck2 and
+server compilation. Twenty focused race repetitions passed in
+7.062 seconds. Go ASan passed all eight packages against the native
+sanitizer build. All 35 native ASan/UBSan tests passed in 27.35 seconds.
+
+The tests compare WAL timing, cache measurements, Bloom outcomes and
+per-level gauges with values independently read from native handles.
+They check request counters and latency buckets and verify log and
+scrape redaction for credentials, payloads, database names, keys, query
+strings, raw methods, raw paths and transport details. The executable
+smoke used `docker run --rm -i --network none fastdb-go-test:p66-complete python3 -`.
+It wrote, flushed and read an LSM record, scraped the request histogram,
+WAL and per-level metrics, parsed JSON logs and verified clean SIGTERM
+shutdown. The test used a disposable data root.
+
+```sh
+go test -count=1 -run 'TestMetrics|TestRequestMetrics' ./server/httpapi
+go test -race -count=20 -run 'TestMetrics|TestRequestMetrics' ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p66-complete .
+cmake -S . -B /tmp/p66-complete-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p66-complete-install
+cmake --build /tmp/p66-complete-asan --parallel 6
+cmake --install /tmp/p66-complete-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p66-complete-install/include CGO_LDFLAGS=-L/tmp/p66-complete-install/lib \
+  LD_LIBRARY_PATH=/tmp/p66-complete-install/lib go test -asan -count=1 ./...
+ctest --test-dir /tmp/p66-complete-asan --output-on-failure
+```

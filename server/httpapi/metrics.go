@@ -18,12 +18,16 @@ type databaseMetrics struct {
 	open    bool
 	core    fastdb.Stats
 	storage fastdb.StorageStats
+	request fastdb.RequestStats
+	cache   fastdb.BlockCacheStats
 }
 
-var databaseMetricFamilies = []struct {
+type databaseMetricFamily struct {
 	name, kind, help string
 	value            func(databaseMetrics) uint64
-}{
+}
+
+var databaseMetricFamilies = []databaseMetricFamily{
 	{"fastdb_database_open", "gauge", "Whether the database registration has an open native handle.", func(m databaseMetrics) uint64 {
 		if m.open {
 			return 1
@@ -78,7 +82,16 @@ func (s *Server) gatherDatabaseMetrics(ctx context.Context) ([]databaseMetrics, 
 			if err != nil {
 				return err
 			}
+			request, err := db.RequestStats()
+			if err != nil {
+				return err
+			}
+			cache, err := db.BlockCacheStats()
+			if err != nil {
+				return err
+			}
 			sample.open, sample.core, sample.storage = true, core, storage
+			sample.request, sample.cache = request, cache
 			return nil
 		})
 		lease.Release()
@@ -111,14 +124,18 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out strings.Builder
-	for _, family := range databaseMetricFamilies {
-		fmt.Fprintf(&out, "# HELP %s %s\n# TYPE %s %s\n", family.name, family.help, family.name, family.kind)
-		for _, sample := range measurements {
-			if sample.open || family.name == "fastdb_database_open" {
-				fmt.Fprintf(&out, "%s{database_id=%q} %d\n", family.name, sample.id, family.value(sample))
+	for _, families := range [][]databaseMetricFamily{databaseMetricFamilies, diagnosticMetricFamilies} {
+		for _, family := range families {
+			fmt.Fprintf(&out, "# HELP %s %s\n# TYPE %s %s\n", family.name, family.help, family.name, family.kind)
+			for _, sample := range measurements {
+				if sample.open || family.name == "fastdb_database_open" {
+					fmt.Fprintf(&out, "%s{database_id=%q} %d\n", family.name, sample.id, family.value(sample))
+				}
 			}
 		}
 	}
+	writeStorageDetail(&out, measurements)
+	s.requestTelemetry.write(&out)
 	counts := s.jobs.metricCounts()
 	out.WriteString("# HELP fastdb_maintenance_jobs Retained maintenance jobs by state.\n# TYPE fastdb_maintenance_jobs gauge\n")
 	for _, state := range []string{"queued", "running", "succeeded", "failed", "canceled"} {

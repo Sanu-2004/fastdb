@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `2d1d95d` / `main`. V120 verifies initial P6.6 native-backed Prometheus metrics.
+**Last verified base commit / branch:** `841fd60` / `main`. V121 verifies P6.6 HTTP and native telemetry.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.6 — request, WAL, cache and compaction telemetry, and redacted logs.
+**Next task:** P6.7 — consistent backup, verified restore and bounded transfers.
 
 ## 1. How to use this file
 
@@ -149,7 +149,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P6.3 | Collection/document/schema/query/index routes, ETags/If-Match, conflict and validation responses. | DONE | V113–V115 verify collection lifecycle, conditional CRUD and PATCH, atomic document batches, schema history, validation and compatibility, scoped query cursors and explain, index lifecycle and bounded retirement cleanup. |
 | P6.4 | Authentication/bootstrap/API keys and database-scoped RBAC; explicit loopback-only dev bypass, TLS/CORS/CSRF as applicable. | DONE | V116–V117 verify bootstrap and persistent service keys, revocation, scoped read/write/admin grants, filtered discovery, TLS-required remote configuration and same-origin restrictions for bearer-only browser access. |
 | P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | DONE | V118–V119 verify rate and burst admission, bounded async flush/compaction, cancellation and drain, job authorization and registration pinning, and atomic retry receipts for typed PATCH across both persistent modes. |
-| P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | IN_PROGRESS | V120 verifies the protected Prometheus scrape with native engine, catalog and maintenance state. Request histograms, cache, WAL sync and Bloom metrics, per-level details and structured request logs remain. |
+| P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | DONE | V109 and V113 verify probes and storage catalog. V119–V121 verify job state, protected native metrics, HTTP latency, WAL/cache/Bloom and per-level measurements, and structured log redaction. |
 | P6.7 | Consistent backup/checkpoint, restore to new DB, streaming import/export, verification and restore tests. | TODO | — |
 | P6.8 | OpenAPI 3.1, interactive docs and executable C/Go/Python/Java/JS integration examples. | TODO | — |
 | P6.9 | API integration, cgo checks, Go race/vet, authorization/security tests, restart and restore validation. | TODO | — |
@@ -343,6 +343,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V118 | 2026-12-04 / P6.5 rate admission on `0ea0ddf` | Test-first build failure, pinned Docker Go build, vet, five full and 25 focused race repetitions, cgocheck2, Go ASan and executable HTTP throttling smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p65-versioned-request-rate-limiting-v118). | PASS | All 140 Go tests passed. Rate-limit refusal has no mutation side effects and eligible requests succeed after refill. The verified native stage from V117 was reused. |
 | V119 | 2026-12-05 / P6.5 completion on `d3ebdd7` | Test-first build failure, pinned Docker Go build, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan and compiled asynchronous-maintenance smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p65-maintenance-jobs-and-atomic-retry-receipts-v119). | PASS | All 144 Go tests and the unchanged 35-test native baseline passed. Simultaneous retries committed one typed edit, recovered its receipt and preserved subsequent edits. |
 | V120 | 2026-12-05 / P6.6 scrape on `2d1d95d` | Test-first missing route, pinned Go Docker build, vet, five full and 25 focused race repetitions, cgocheck2, Go ASan and executable Prometheus smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p66-native-prometheus-scrape-v120). | PASS | All 146 Go tests passed. Scrape values matched published SSTable bytes and job state. Closed registrations exported only the open gauge. |
+| V121 | 2026-12-05 / P6.6 completion on `841fd60` | Checkpoint rerun, test-first compile failure, pinned Docker build, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan, native ASan/UBSan and compiled-server telemetry smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p66-request-and-engine-telemetry-v121). | PASS | 148 Go tests and 35 native tests passed. Scrape measurements matched independent native statistics. Request and transport logs omitted sensitive fixture values. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -921,14 +922,20 @@ These are deliberate boundaries, not completed features:
 - Added administrator-only `/metrics` with real native revision, memory, storage and publication samples, plus counts of retained maintenance job states. Database IDs and fixed job states bound current cardinality. The scraper leases each open registration and omits native measurements for closed registrations.
 - V120 passed the whole Go suite, race, cgo and sanitizer checks and the compiled-server smoke. P6.6 remains IN_PROGRESS.
 
+### Session 074 — 2026-12-05 — Complete request and native engine telemetry
+
+- Reverified the pushed `841fd60` checkpoint with 146 Go tests and 35 native tests. Two tests added before implementation failed to compile on missing logger injection.
+- Added fixed-route request metrics and redacted request, transport and collection-cleanup logs. Prometheus samples real native WAL, cache, Bloom and level statistics while holding database leases. HTTP latency and optional native operation instrumentation have independent lifetimes.
+- V121 passed the full pinned Docker verification, native and Go sanitizer checks and a compiled-server smoke. P6.6 is DONE. The metrics documentation lists open release-level observability coverage for pending compaction bytes, amplification, FDs, stalls and recovery timing.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
-- **Next task ID:** P6.6.
-- **Next action:** Add scrape assertions for native cache hits and bytes, Bloom checks, WAL sync counts and per-level table measurements. Use `DB.RequestStats`, `BlockCacheStats` and `StorageStats.Levels` while holding the existing lease. Then distinguish HTTP request latency and outcomes from optional native operation metrics and verify structured logs omit secrets and payloads.
-- **Next commands:** Extend `server/httpapi/metrics_test.go` and run `go test -count=1 -run '^TestMetrics' ./server/httpapi` with a read-only checkout mount in `fastdb-go-test:p66-metrics`. See `server/httpapi/metrics.go` and `bindings/go/stats.go`.
-- **Last verified good checkpoint:** V120 initial protected native scrape. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p66-native-prometheus-scrape-v120) records commands and outcomes.
-- **Working-tree state:** V120 includes `/metrics`, authorization and native scrape tests, endpoint documentation and verification evidence. Confirm with `git status --short --branch`.
+- **Next task ID:** P6.7.
+- **Next action:** Add authorization, binary round-trip framing and concurrent-mutation tests for a bounded raw export captured from a native snapshot. Then wire the export to a request lease and keep durable backup, import and restore work open.
+- **Next commands:** Add HTTP export integration tests under `server/httpapi` and run `go test -count=1 -run '^TestRawExport' ./server/httpapi` in `fastdb-go-test:p66-complete` with a read-only checkout mount.
+- **Last verified good checkpoint:** V121 complete HTTP and native telemetry. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p66-request-and-engine-telemetry-v121) records commands and outcomes.
+- **Working-tree state:** V121 includes metrics and structured logging, endpoint documentation and verification evidence. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

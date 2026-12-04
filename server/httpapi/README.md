@@ -49,8 +49,15 @@ Native series are labeled with a stable opaque `database_id`. The
 registration cap bounds the number of IDs in a scrape. Open databases
 expose revision, active and frozen memtable record count, charged
 engine memory, referenced WAL, SSTable and checkpoint bytes, and
-flush and compaction counters. A closed registration exposes the open
-gauge at zero. Native counters start fresh when the handle opens.
+flush, checkpoint and compaction counters. `fastdb_storage_level_files`
+and `fastdb_storage_level_bytes` report the catalog by LSM level. Cache
+series report hits, misses, evictions, entries and charged bytes. Bloom
+series report positive, negative, false-positive and corrupt observations.
+The WAL reports appended frame bytes and sync calls, errors, timed calls
+and cumulative measured seconds. Native WAL timing and per-lookup Bloom
+observations depend on native operation instrumentation. A closed
+registration exposes the open gauge at zero. Native counters start fresh
+when the handle opens.
 The memtable count reflects native records in memory. It can include
 tombstones and excludes on-disk records.
 
@@ -59,6 +66,22 @@ The scrape omits database names, job IDs, values and credentials.
 It samples each native database under a lease and completes collection
 before sending samples. Measurements can reflect different instants
 during a concurrent workload.
+
+The scrape exports measured byte counters and current storage gauges.
+Amplification ratios, pending compaction bytes, open file descriptor counts,
+stall duration and recovery timing remain outside this scrape.
+
+`fastdb_http_requests_total` and `fastdb_http_request_duration_seconds`
+measure completed handler attempts and server handler time, including
+admission and authorization. The latency histogram uses seconds and
+includes a `+Inf` bucket. These process-local series use only static route
+templates, a fixed set of methods and status classes. Requests without a
+dispatched route use `unmatched`.
+
+The command emits structured JSON request logs with route template,
+method, status, elapsed nanoseconds and an aborted flag. Request logs omit
+peer addresses, raw paths and query strings, headers, keys and bodies.
+HTTP transport errors log a fixed message with the details removed.
 
 ### Request rate
 

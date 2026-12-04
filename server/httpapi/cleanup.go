@@ -5,7 +5,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
@@ -41,7 +40,7 @@ func (s *Server) cleanupRetired(ctx context.Context) {
 					continue
 				}
 				if !failed[entry.ID] {
-					slog.Warn("collection retirement cleanup failed", "database", entry.Name, "error", err)
+					s.logger.Warn("collection retirement cleanup failed", "database_id", entry.ID, "error_code", resolveAPIError(err).code)
 				}
 				nextFailures[entry.ID] = true
 			}

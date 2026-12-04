@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
+	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -40,6 +42,7 @@ type Config struct {
 	MaxRequestBytes         int64
 	RequestsPerSecond       int
 	RequestBurst            int
+	Logger                  *slog.Logger
 }
 
 type serverState uint8
@@ -53,6 +56,8 @@ const (
 
 // Server owns its listener and registry. It must not be copied.
 type Server struct {
+	logger            *slog.Logger
+	requestTelemetry  requestTelemetry
 	mu                sync.Mutex
 	state             serverState
 	listener          net.Listener
@@ -142,6 +147,7 @@ func Open(config Config) (*Server, error) {
 		return nil, errors.Join(err, reg.Close())
 	}
 	s := &Server{
+		logger:            config.Logger,
 		registry:          reg,
 		listener:          listener,
 		slots:             make(chan struct{}, config.MaxConcurrentRequests),
@@ -153,23 +159,27 @@ func Open(config Config) (*Server, error) {
 		jobs:              newMaintenanceQueue(maintenanceQueueCapacity, maintenanceHistoryLimit),
 		maintenanceAction: runMaintenance,
 	}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
 	if config.RequestsPerSecond != 0 {
 		s.requestRate = newRequestLimiter(config.RequestsPerSecond, config.RequestBurst, time.Now)
 	}
-	s.routes.HandleFunc("/health", s.probe)
-	s.routes.HandleFunc("/ready", s.probe)
-	s.routes.HandleFunc("/metrics", s.metrics)
-	s.routes.HandleFunc("/api/v1/auth/keys", s.apiKeys)
-	s.routes.HandleFunc("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
-	s.routes.HandleFunc("/api/v1/jobs/{job}", s.maintenanceJob)
-	s.routes.HandleFunc("/api/v1/databases", s.databases)
-	s.routes.HandleFunc("/api/v1/databases/{db}/permissions", s.databasePermissions)
+	s.registerRoute("/health", s.probe)
+	s.registerRoute("/ready", s.probe)
+	s.registerRoute("/metrics", s.metrics)
+	s.registerRoute("/api/v1/auth/keys", s.apiKeys)
+	s.registerRoute("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
+	s.registerRoute("/api/v1/jobs/{job}", s.maintenanceJob)
+	s.registerRoute("/api/v1/databases", s.databases)
+	s.registerRoute("/api/v1/databases/{db}/permissions", s.databasePermissions)
 	s.registerDatabaseRoutes()
-	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	s.registerRoute("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})
 	s.http = &http.Server{
-		Handler:           http.HandlerFunc(s.handle),
+		Handler:           http.HandlerFunc(s.observeHTTP),
+		ErrorLog:          log.New(transportLog{s.logger}, "", 0),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -185,7 +195,7 @@ func (s *Server) registerDatabaseRoutes() {
 	const collection = database + "/collections/{collection}"
 	const read, write, admin = registry.ReadOnly, registry.ReadWrite, registry.Admin
 	add := func(pattern string, get, change registry.Permission, next http.HandlerFunc) {
-		s.routes.HandleFunc(pattern, s.databaseAccess(get, change, next))
+		s.registerRoute(pattern, s.databaseAccess(get, change, next))
 	}
 	add(database, read, admin, s.database)
 	add(database+"/stats", read, read, s.databaseStats)

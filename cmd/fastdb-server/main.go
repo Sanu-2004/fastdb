@@ -33,6 +33,7 @@ func serve(logger *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	config.Logger = logger
 	server, err := httpapi.Open(config.Config)
 	if err != nil {
 		return err

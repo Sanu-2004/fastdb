@@ -82,6 +82,11 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte
 	if r.Body == nil {
 		return nil, nil
 	}
+	// Give MaxBytesReader net/http's original writer so the server can
+	// mark an oversized request and close the connection when required.
+	if observed, ok := w.(*observedResponse); ok {
+		w = observed.Unwrap()
+	}
 	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxRequestBytes))
 	var overLimit *http.MaxBytesError
 	if errors.As(err, &overLimit) {
