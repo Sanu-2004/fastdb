@@ -122,3 +122,13 @@ func TestBootstrapAdminConfigurationSources(t *testing.T) {
 		t.Fatalf("bootstrap credentials and development bypass must be mutually exclusive: %v", err)
 	}
 }
+
+func TestTLSConfigurationSources(t *testing.T) {
+	file := fixtureConfig(t, "data_root: /test\nbootstrap_admin_key_sha256: "+strings.Repeat("a", 64)+
+		"\ntls_cert_file: /yaml/cert.pem\ntls_key_file: /yaml/key.pem\n")
+	env := map[string]string{"FASTDB_CONFIG": file, "FASTDB_TLS_CERT_FILE": "/env/cert.pem"}
+	got, err := resolveTestConfig([]string{"-tls-key-file=/cli/key.pem", "-listen=0.0.0.0:8443"}, env)
+	if err != nil || got.TLSCertFile != "/env/cert.pem" || got.TLSKeyFile != "/cli/key.pem" {
+		t.Fatalf("TLS paths were not resolved from the configured sources: %v", err)
+	}
+}

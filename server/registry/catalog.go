@@ -5,6 +5,7 @@ package registry
 import (
 	"bytes"
 	"encoding/json"
+	jsonV2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -22,53 +23,60 @@ const (
 )
 
 type catalog struct {
-	Version int     `json:"version"`
-	Entries []Entry `json:"entries"`
+	Version int            `json:"version"`
+	Entries []Entry        `json:"entries"`
+	APIKeys []apiKeyRecord `json:"api_keys,omitempty"`
 }
 
-func readCatalog(rootFD int) (map[string]Entry, error) {
+type catalogState struct {
+	entries map[string]Entry
+	keys    map[string]apiKeyRecord
+}
+
+func readCatalog(rootFD int) (catalogState, error) {
 	fd, err := syscall.Openat(rootFD, catalogName, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		return make(map[string]Entry), nil
+		return catalogState{entries: make(map[string]Entry), keys: make(map[string]apiKeyRecord)}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open registry catalog: %w", err)
+		return catalogState{}, fmt.Errorf("open registry catalog: %w", err)
 	}
 	file := os.NewFile(uintptr(fd), catalogName)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat registry catalog: %w", err)
+		return catalogState{}, fmt.Errorf("stat registry catalog: %w", err)
 	}
 	stat := info.Sys().(*syscall.Stat_t)
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 ||
 		stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
-		return nil, fmt.Errorf("%w: registry catalog must be a private regular file", fastdb.Corruption)
+		return catalogState{}, fmt.Errorf("%w: registry catalog must be a private regular file", fastdb.Corruption)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxCatalogSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("read registry catalog: %w", err)
+		return catalogState{}, fmt.Errorf("read registry catalog: %w", err)
 	}
 	if len(data) > maxCatalogSize {
-		return nil, fmt.Errorf("%w: registry catalog exceeds %d bytes", fastdb.Corruption, maxCatalogSize)
+		return catalogState{}, fmt.Errorf("%w: registry catalog exceeds %d bytes", fastdb.Corruption, maxCatalogSize)
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	var image struct {
 		Version int             `json:"version"`
 		Entries json.RawMessage `json:"entries"`
+		APIKeys json.RawMessage `json:"api_keys"`
 	}
-	if err := decoder.Decode(&image); err != nil {
-		return nil, fmt.Errorf("%w: decode registry catalog: %v", fastdb.Corruption, err)
-	}
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		return nil, fmt.Errorf("%w: trailing data in registry catalog", fastdb.Corruption)
+	if err := jsonV2.Unmarshal(data, &image, jsonV2.RejectUnknownMembers(true)); err != nil {
+		return catalogState{}, fmt.Errorf("%w: invalid registry catalog", fastdb.Corruption)
 	}
 	if image.Version != catalogVersion {
-		return nil, fmt.Errorf("%w: invalid registry version", fastdb.Corruption)
+		return catalogState{}, fmt.Errorf("%w: invalid registry version", fastdb.Corruption)
 	}
-	return readEntries(image.Entries)
+	entries, err := readEntries(image.Entries)
+	if err != nil {
+		return catalogState{}, err
+	}
+	keys, err := readAPIKeys(image.APIKeys)
+	return catalogState{entries: entries, keys: keys}, err
 }
 
 func readEntries(data json.RawMessage) (map[string]Entry, error) {
@@ -110,8 +118,8 @@ func readEntries(data json.RawMessage) (map[string]Entry, error) {
 	return names, nil
 }
 
-func writeCatalog(root *os.File, entries []Entry, syncRoot func() error) error {
-	data, err := json.Marshal(catalog{Version: catalogVersion, Entries: entries})
+func writeCatalog(root *os.File, entries []Entry, keys []apiKeyRecord, syncRoot func() error) error {
+	data, err := json.Marshal(catalog{Version: catalogVersion, Entries: entries, APIKeys: keys})
 	if err != nil {
 		return fmt.Errorf("encode registry catalog: %w", err)
 	}

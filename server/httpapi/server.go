@@ -6,6 +6,7 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -26,13 +27,15 @@ const (
 	maxRequestBytes      = 32 << 20
 )
 
-// Config configures a loopback server with bootstrap bearer authentication
-// or explicit development access. DataRoot names a private registry directory.
+// Config configures authenticated access or explicit loopback development.
+// TLS is required for non-loopback listeners. DataRoot names a private registry directory.
 type Config struct {
 	DataRoot                string
 	ListenAddress           string
 	LocalDevelopment        bool
 	BootstrapAdminKeySHA256 string
+	TLSCertFile             string
+	TLSKeyFile              string
 	MaxConcurrentRequests   int
 	MaxRequestBytes         int64
 }
@@ -75,7 +78,10 @@ func ResolveConfig(config Config) (Config, error) {
 		config.MaxRequestBytes = defaultRequestBytes
 	}
 	bootstrap := config.BootstrapAdminKeySHA256 != ""
-	if config.DataRoot == "" || config.LocalDevelopment == bootstrap || !loopbackAddress(config.ListenAddress) ||
+	tlsEnabled := config.TLSCertFile != "" && config.TLSKeyFile != ""
+	if config.DataRoot == "" || config.LocalDevelopment == bootstrap ||
+		(config.TLSCertFile == "") != (config.TLSKeyFile == "") ||
+		(tlsEnabled && config.LocalDevelopment) || !validListenAddress(config.ListenAddress, tlsEnabled) ||
 		config.MaxConcurrentRequests < 1 || config.MaxConcurrentRequests > maxConcurrency ||
 		config.MaxRequestBytes < 1 || config.MaxRequestBytes > maxRequestBytes {
 		return Config{}, fastdb.InvalidArgument
@@ -106,6 +112,14 @@ func Open(config Config) (*Server, error) {
 	if _, err := rand.Read(cursorSecret[:]); err != nil {
 		return nil, err
 	}
+	var tlsConfig *tls.Config
+	if config.TLSCertFile != "" {
+		pair, err := tls.LoadX509KeyPair(config.TLSCertFile, config.TLSKeyFile)
+		if err != nil {
+			return nil, err
+		}
+		tlsConfig = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+	}
 	reg, err := registry.Open(config.DataRoot)
 	if err != nil {
 		return nil, err
@@ -126,32 +140,11 @@ func Open(config Config) (*Server, error) {
 	}
 	s.routes.HandleFunc("/health", s.probe)
 	s.routes.HandleFunc("/ready", s.probe)
+	s.routes.HandleFunc("/api/v1/auth/keys", s.apiKeys)
+	s.routes.HandleFunc("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
 	s.routes.HandleFunc("/api/v1/databases", s.databases)
-	s.routes.HandleFunc("/api/v1/databases/{db}", s.database)
-	s.routes.HandleFunc("/api/v1/databases/{db}/stats", s.databaseStats)
-	s.routes.HandleFunc("/api/v1/databases/{db}/open", databaseLifecycle(s.registry.OpenDatabase))
-	s.routes.HandleFunc("/api/v1/databases/{db}/close", databaseLifecycle(s.registry.CloseDatabase))
-	s.routes.HandleFunc("/api/v1/databases/{db}/flush", s.databaseFlush)
-	s.routes.HandleFunc("/api/v1/databases/{db}/compact", s.databaseCompact)
-	s.routes.HandleFunc("/api/v1/databases/{db}/storage", s.databaseStorage)
-	s.routes.HandleFunc("/api/v1/databases/{db}/kv/{key}", s.kvKey)
-	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/batch", s.kvBatch)
-	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/scan", s.kvScan)
-	s.routes.HandleFunc("POST /api/v1/databases/{db}/kv/compare-and-swap", s.kvCAS)
-	s.routes.HandleFunc("/api/v1/databases/{db}/collections", s.collections)
-	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}", s.collection)
-	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}/documents", s.insertDocument)
-	s.routes.HandleFunc("/api/v1/databases/{db}/collections/{collection}/documents/{id}", s.document)
-	const collection = "/api/v1/databases/{db}/collections/{collection}"
-	s.routes.HandleFunc(collection+"/batch", s.documentBatch)
-	s.routes.HandleFunc(collection+"/schema", s.schema)
-	s.routes.HandleFunc(collection+"/schema/validate", s.validateSchema)
-	s.routes.HandleFunc(collection+"/schema/compatibility", s.schemaCompatibility)
-	s.routes.HandleFunc(collection+"/query", s.queryDocuments)
-	s.routes.HandleFunc(collection+"/query/explain", s.explainQuery)
-	s.routes.HandleFunc(collection+"/indexes", s.indexes)
-	s.routes.HandleFunc(collection+"/indexes/{index}", s.dropIndex)
-	s.routes.HandleFunc(collection+"/indexes/{index}/rebuild", s.rebuildIndex)
+	s.routes.HandleFunc("/api/v1/databases/{db}/permissions", s.databasePermissions)
+	s.registerDatabaseRoutes()
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})
@@ -162,17 +155,51 @@ func Open(config Config) (*Server, error) {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
+		TLSConfig:         tlsConfig,
 	}
 	return s, nil
 }
 
-func loopbackAddress(address string) bool {
+func (s *Server) registerDatabaseRoutes() {
+	const database = "/api/v1/databases/{db}"
+	const collection = database + "/collections/{collection}"
+	const read, write, admin = registry.ReadOnly, registry.ReadWrite, registry.Admin
+	add := func(pattern string, get, change registry.Permission, next http.HandlerFunc) {
+		s.routes.HandleFunc(pattern, s.databaseAccess(get, change, next))
+	}
+	add(database, read, admin, s.database)
+	add(database+"/stats", read, read, s.databaseStats)
+	add(database+"/open", admin, admin, databaseLifecycle(s.registry.OpenDatabase))
+	add(database+"/close", admin, admin, databaseLifecycle(s.registry.CloseDatabase))
+	add(database+"/flush", admin, admin, s.databaseFlush)
+	add(database+"/compact", admin, admin, s.databaseCompact)
+	add(database+"/storage", read, read, s.databaseStorage)
+	add(database+"/kv/{key}", read, write, s.kvKey)
+	add("POST "+database+"/kv/batch", write, write, s.kvBatch)
+	add("POST "+database+"/kv/scan", read, read, s.kvScan)
+	add("POST "+database+"/kv/compare-and-swap", write, write, s.kvCAS)
+	add(database+"/collections", read, admin, s.collections)
+	add(collection, read, admin, s.collection)
+	add(collection+"/documents", write, write, s.insertDocument)
+	add(collection+"/documents/{id}", read, write, s.document)
+	add(collection+"/batch", write, write, s.documentBatch)
+	add(collection+"/schema", read, admin, s.schema)
+	add(collection+"/schema/validate", read, read, s.validateSchema)
+	add(collection+"/schema/compatibility", read, read, s.schemaCompatibility)
+	add(collection+"/query", read, read, s.queryDocuments)
+	add(collection+"/query/explain", read, read, s.explainQuery)
+	add(collection+"/indexes", read, admin, s.indexes)
+	add(collection+"/indexes/{index}", admin, admin, s.dropIndex)
+	add(collection+"/indexes/{index}/rebuild", admin, admin, s.rebuildIndex)
+}
+
+func validListenAddress(address string, tlsEnabled bool) bool {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return false
 	}
 	ip, err := netip.ParseAddr(host)
-	if err != nil || ip.Zone() != "" || !ip.Unmap().IsLoopback() {
+	if err != nil || ip.Zone() != "" || (!tlsEnabled && !ip.Unmap().IsLoopback()) {
 		return false
 	}
 	_, err = strconv.ParseUint(port, 10, 16)
@@ -204,7 +231,12 @@ func (s *Server) Serve() error {
 		return fastdb.Closed
 	}
 	s.mu.Unlock()
-	err := s.http.Serve(s.listener)
+	var err error
+	if s.http.TLSConfig != nil {
+		err = s.http.ServeTLS(s.listener, "", "")
+	} else {
+		err = s.http.Serve(s.listener)
+	}
 	s.mu.Lock()
 	if s.state == serverServing {
 		s.state = serverDraining

@@ -3,8 +3,9 @@
 The Linux `fastdb-server` command opens a private FastDB registry and
 serves local HTTP probes and versioned storage routes. Choose bootstrap
 authentication or enable unauthenticated development with `-dev-local`.
-The default listener is `127.0.0.1:8080`. `-listen` accepts a numeric loopback
-address and port, including port zero for an ephemeral port. The startup
+The default listener is `127.0.0.1:8080`. `-listen` accepts a numeric
+address and port, including port zero for an ephemeral port. Remote
+listeners require TLS and authenticated access. The startup
 log reports the actual address. `-data-root` takes an existing directory
 owned by the process user with mode `0700`.
 
@@ -52,6 +53,8 @@ Server settings take effect on restart.
 | `listen` | `FASTDB_LISTEN` | `-listen` | `127.0.0.1:8080` |
 | `dev_local` | `FASTDB_DEV_LOCAL` | `-dev-local` | `false` |
 | `bootstrap_admin_key_sha256` | `FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256` | `-bootstrap-admin-key-sha256` | Unset |
+| `tls_cert_file` | `FASTDB_TLS_CERT_FILE` | `-tls-cert-file` | Unset |
+| `tls_key_file` | `FASTDB_TLS_KEY_FILE` | `-tls-key-file` | Unset |
 | `max_requests` | `FASTDB_MAX_REQUESTS` | `-max-requests` | 32 |
 | `max_request_bytes` | `FASTDB_MAX_REQUEST_BYTES` | `-max-request-bytes` | 2 MiB |
 | `shutdown_timeout` | `FASTDB_SHUTDOWN_TIMEOUT` | `-shutdown-timeout` | `15s` |
@@ -109,12 +112,41 @@ Missing or invalid credentials receive `401 unauthorized` with a bearer
 challenge. Startup requires exactly one access mode. Supplying both
 a bootstrap digest and development bypass causes startup to fail.
 
-Both modes bind to numeric loopback only and require a loopback
-`Host`. An `Origin` header must match the request origin. The health and
-readiness probes are available without a key on that listener. The
-bootstrap key grants administrator access to all versioned routes.
-Change the configured digest and restart to rotate it. Per-principal API
-keys, revocation, scoped roles and non-loopback TLS remain part of P6.4.
+Cleartext mode binds to numeric loopback and requires a loopback `Host`.
+Configure both a PEM certificate chain and private key to use HTTPS.
+TLS requires authenticated access and permits a non-loopback listener.
+An `Origin` header must match the actual HTTP or HTTPS origin. The
+health and readiness probes remain available without bearer credentials.
+The bootstrap key grants server administrator access to all versioned
+routes. Change the configured digest and restart to rotate it.
+[Deployment and credential handling](../../docs/SECURITY.md)
+
+## Named keys and database grants
+
+The server administrator provisions service credentials and grants.
+API keys without grants can authenticate but have an empty database
+list. The database list and scoped operations follow current grants.
+
+| Method and path | Contract |
+|---|---|
+| `POST /api/v1/auth/keys` | Issue a key from `{"name":"reader"}`. Returns `201` with `id`, `name`, `key` and a revocation Location. This is the only response containing the bearer secret. |
+| `GET /api/v1/auth/keys` | List the active IDs and names. |
+| `DELETE /api/v1/auth/keys/{keyID}` | Revoke that ID and atomically remove its database grants. Returns `204`. |
+| `GET /api/v1/databases/{db}/permissions` | Read the database's `grants` map. |
+| `PUT /api/v1/databases/{db}/permissions` | Replace the map with `{"grants":{"<key ID>":"read"}}`. An empty map clears all grants. |
+
+Up to 128 keys may be active. A database accepts up to 32 grants.
+Keys have an immutable ID. Reusing a revoked name creates a fresh ID
+without inherited grants. Subsequent requests with a revoked credential
+receive `401`. A valid key with insufficient permissions receives `403`.
+Requests already admitted may finish after a revocation or grant change.
+
+| Grant | Operations |
+|---|---|
+| `read` | Database, record, collection, schema and index reads, stats and storage, raw scan, query and explain POST, schema validation and compatibility |
+| `write` | All read operations plus raw and document mutations, including CAS and atomic batches |
+| `admin` | All write operations plus database open, close, config changes, flush and compaction, and collection, schema and index changes inside the granted database |
+| Server administrator | All operations, including database registration and confirmed deletion, key issuance and revocation, and grant management |
 
 ## Versioned database routes
 

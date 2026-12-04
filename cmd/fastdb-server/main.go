@@ -42,6 +42,8 @@ func serve(logger *slog.Logger) error {
 	mode := "authenticated-loopback"
 	if config.LocalDevelopment {
 		mode = "local-development"
+	} else if config.TLSCertFile != "" {
+		mode = "authenticated-tls"
 	}
 	logger.Info("FastDB listening", "address", server.Addr().String(), "mode", mode)
 	var serveErr error

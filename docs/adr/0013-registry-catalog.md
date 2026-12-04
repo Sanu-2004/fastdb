@@ -45,8 +45,13 @@ Databases open independently with their saved settings. Memory mode
 persists the registration and starts empty on native reopen. A lease
 pins a ready handle through request work. Database close and registry
 shutdown refuse active leases. Native close preserves a handle if it
-returns `Busy`. Up to 32 named read, write or admin grants are stored per
-database. The service layer will enforce those grants at request entry.
+returns `Busy`. Up to 32 read, write or admin grants are stored per
+database and checked at request entry. The optional `api_keys` array
+stores service key IDs, names and SHA-256 digests of random 32-byte keys.
+The registry publishes key revocation and removal of every associated
+grant together. A scoped request pins the authorized registration ID
+until its handler returns. Deletion waits for those pins to be released
+by returning `Busy`. Earlier catalogs without API keys still open.
 
 Deletion requires the current stable ID as explicit confirmation.
 It closes the managed handle and takes the native directory lock before

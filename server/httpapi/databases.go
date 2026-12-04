@@ -69,10 +69,18 @@ func (s *Server) databases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		s.createDatabase(w, r)
+		if requireServerAdmin(w, r) {
+			s.createDatabase(w, r)
+		}
 		return
 	}
-	entries, err := s.registry.List()
+	var entries []registry.Entry
+	var err error
+	if current := principal(r); current.serverAdmin {
+		entries, err = s.registry.List()
+	} else {
+		entries, err = s.registry.ListForAPIKey(current.keyID)
+	}
 	if err != nil {
 		writeAPIError(w, r, err)
 		return
@@ -149,7 +157,9 @@ func (s *Server) database(w http.ResponseWriter, r *http.Request) {
 		s.patchDatabase(w, r, name)
 		return
 	case http.MethodDelete:
-		s.deleteDatabase(w, r, name)
+		if requireServerAdmin(w, r) {
+			s.deleteDatabase(w, r, name)
+		}
 		return
 	}
 	entry, err := s.registry.Lookup(name)

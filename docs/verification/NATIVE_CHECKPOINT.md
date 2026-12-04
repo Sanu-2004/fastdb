@@ -3000,3 +3000,51 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p64-install/include CGO_LDFLAGS=-L/tmp/p64-install/lib \
   LD_LIBRARY_PATH=/tmp/p64-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.4 named keys, scoped grants and TLS (V117)
+
+Started from pushed `262bfc4` on Docker Linux x86-64 with Go 1.27.4.
+The prior image passed all 130 Go tests and 35 native CTests. Test-first
+compilation failed on the missing key and grant registry accessors and
+TLS configuration. The new tests cover digest-only persistence,
+read/write/admin authorization, denied cross-database access, filtered
+database lists, atomic grant removal, pinned registration identity,
+uncertain credential issuance and HTTPS origin policy.
+
+The `fastdb-go-test:p64-complete` build passed all 136 top-level Go tests,
+formatting, vet, five full race repetitions, cgocheck2 and executable
+compilation. Twenty focused race repetitions passed in all three target
+packages. A fresh Go ASan run against the ASan/UBSan native library
+passed all eight packages. The unchanged native Release layer passed
+35/35 CTests when rerun in the final image in 14.50 seconds.
+
+The executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p64-complete python3 -`.
+It generated an offline test certificate with Go's standard-library
+certificate generator and used certificate-verified HTTPS with the
+compiled command. The bootstrap admin issued a read key and granted it
+one database. The key read statistics, received 403 on a maintenance
+request, survived restart, and returned 401 after revocation. The
+corresponding grant was removed and bearer secrets were absent from
+captured server logs.
+
+```sh
+docker run --rm --network none fastdb-go-test:p64-bootstrap sh -ec \
+  'go test -count=1 ./...; ctest --test-dir /build --output-on-failure'
+go test -count=1 -v -run 'APIKey|AuthenticatedTLS|BootstrapAdmin|TLSConfiguration' \
+  ./server/registry ./server/httpapi ./cmd/fastdb-server
+go test -race -count=20 -run 'APIKey|AuthenticatedTLS|BootstrapAdmin|TLSConfiguration' \
+  ./server/registry ./server/httpapi ./cmd/fastdb-server
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p64-complete .
+docker run --rm --network none fastdb-go-test:p64-complete ctest --test-dir /build --output-on-failure
+cmake -S . -B /tmp/p64-complete-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p64-complete-install
+cmake --build /tmp/p64-complete-asan --parallel 6
+cmake --install /tmp/p64-complete-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p64-complete-install/include CGO_LDFLAGS=-L/tmp/p64-complete-install/lib \
+  LD_LIBRARY_PATH=/tmp/p64-complete-install/lib go test -asan -count=1 ./...
+```

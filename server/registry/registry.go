@@ -48,6 +48,8 @@ type Registry struct {
 	mu          sync.Mutex
 	root        *os.File
 	entries     map[string]Entry
+	keys        map[string]apiKeyRecord
+	accessPins  map[string]int
 	live        map[string]*liveDatabase
 	poisoned    bool
 	syncCatalog func() error
@@ -64,44 +66,47 @@ func Open(path string) (*Registry, error) {
 		return nil, fmt.Errorf("open registry root: %w", err)
 	}
 	root := os.NewFile(uintptr(fd), "registry root")
-	entries, err := openCatalog(root, fd)
+	image, err := openCatalog(root, fd)
 	if err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
-	r := &Registry{root: root, entries: entries, live: make(map[string]*liveDatabase), syncCatalog: root.Sync}
+	r := &Registry{
+		root: root, entries: image.entries, keys: image.keys, accessPins: make(map[string]int),
+		live: make(map[string]*liveDatabase), syncCatalog: root.Sync,
+	}
 	if err := r.recoverLifecycle(); err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
 	return r, nil
 }
 
-func openCatalog(root *os.File, fd int) (map[string]Entry, error) {
+func openCatalog(root *os.File, fd int) (catalogState, error) {
 	info, err := root.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat registry root: %w", err)
+		return catalogState{}, fmt.Errorf("stat registry root: %w", err)
 	}
 	if info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return nil, fmt.Errorf("registry root must be private and owned by the process user: %w", os.ErrPermission)
+		return catalogState{}, fmt.Errorf("registry root must be private and owned by the process user: %w", os.ErrPermission)
 	}
 	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fastdb.Busy
+			return catalogState{}, fastdb.Busy
 		}
-		return nil, fmt.Errorf("lock registry root: %w", err)
+		return catalogState{}, fmt.Errorf("lock registry root: %w", err)
 	}
-	entries, err := readCatalog(fd)
+	image, err := readCatalog(fd)
 	if err != nil {
-		return nil, err
+		return catalogState{}, err
 	}
 	// Only discard unpublished staging after reading the authoritative file.
 	if err := syscall.Unlinkat(fd, tempName); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("discard staged catalog: %w", err)
+			return catalogState{}, fmt.Errorf("discard staged catalog: %w", err)
 		}
 	} else if err := root.Sync(); err != nil {
-		return nil, fmt.Errorf("sync registry root after staging cleanup: %w", err)
+		return catalogState{}, fmt.Errorf("sync registry root after staging cleanup: %w", err)
 	}
-	return entries, nil
+	return image, nil
 }
 
 // Register validates and durably reserves a name and native configuration.
@@ -161,13 +166,18 @@ func (r *Registry) replace(entry Entry) error {
 }
 
 func (r *Registry) publish(next map[string]Entry) error {
-	if err := writeCatalog(r.root, orderedEntries(next), r.syncCatalog); err != nil {
+	return r.publishCatalog(next, r.keys)
+}
+
+func (r *Registry) publishCatalog(next map[string]Entry, keys map[string]apiKeyRecord) error {
+	if err := writeCatalog(r.root, orderedEntries(next), orderedAPIKeys(keys), r.syncCatalog); err != nil {
 		if errors.Is(err, fastdb.CommitUncertain) {
 			r.poisoned = true
 		}
 		return err
 	}
 	r.entries = next
+	r.keys = keys
 	return nil
 }
 
@@ -237,14 +247,31 @@ func (r *Registry) SetOperationMetrics(name string, enabled bool) (Entry, error)
 
 // List returns a copy of the registrations sorted by name.
 func (r *Registry) List() ([]Entry, error) {
+	return r.list("")
+}
+
+// ListForAPIKey returns only registrations granted to an active key.
+func (r *Registry) ListForAPIKey(id string) ([]Entry, error) {
+	if !ValidID(id) {
+		return nil, ErrAccessDenied
+	}
+	return r.list(id)
+}
+
+func (r *Registry) list(id string) ([]Entry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.usable(); err != nil {
 		return nil, err
 	}
-	result := orderedEntries(r.entries)
-	for i := range result {
-		result[i] = copyEntry(result[i])
+	if id != "" && r.keys[id].ID == "" {
+		return nil, ErrAccessDenied
+	}
+	result := make([]Entry, 0, len(r.entries))
+	for _, entry := range orderedEntries(r.entries) {
+		if id == "" || entry.Permissions[id] != "" {
+			result = append(result, copyEntry(entry))
+		}
 	}
 	return result, nil
 }
@@ -263,6 +290,9 @@ func (r *Registry) Close() error {
 	if r.root == nil {
 		return nil
 	}
+	if len(r.accessPins) != 0 {
+		return fastdb.Busy
+	}
 	for _, handle := range r.live {
 		if handle.leases != 0 {
 			return fastdb.Busy
@@ -278,5 +308,6 @@ func (r *Registry) Close() error {
 	root := r.root
 	r.root = nil
 	r.entries = nil
+	r.keys = nil
 	return errors.Join(closeErr, root.Close())
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/registry"
 )
 
 type apiError struct {
@@ -22,6 +23,7 @@ var nativeResponses = []struct {
 	cause error
 	apiError
 }{
+	{registry.ErrAccessDenied, apiError{403, "forbidden", "the key is not granted access to this operation"}},
 	{fastdb.CommitUncertain, apiError{503, "commit_uncertain", "commit outcome is uncertain, reconcile before retrying"}},
 	{fastdb.InvalidArgument, apiError{400, "invalid_argument", "request contains an invalid argument"}},
 	{fastdb.NotFound, apiError{404, "not_found", "requested record or resource does not exist"}},

@@ -26,7 +26,8 @@ type commandConfig struct {
 }
 
 var configFields = []string{
-	"data_root", "listen", "dev_local", "bootstrap_admin_key_sha256", "max_requests", "max_request_bytes", "shutdown_timeout",
+	"data_root", "listen", "dev_local", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file",
+	"max_requests", "max_request_bytes", "shutdown_timeout",
 }
 
 func loadConfiguration(args []string, lookupEnv func(string) (string, bool), output io.Writer) (commandConfig, error) {
@@ -35,9 +36,11 @@ func loadConfiguration(args []string, lookupEnv func(string) (string, bool), out
 	flags.SetOutput(output)
 	flags.StringVar(&file, "config", file, "path to a YAML configuration file (default FASTDB_CONFIG)")
 	flags.String("data-root", "", "existing private FastDB registry directory")
-	flags.String("listen", "127.0.0.1:8080", "numeric loopback address and port")
+	flags.String("listen", "127.0.0.1:8080", "numeric address and port (non-loopback requires TLS)")
 	flags.Bool("dev-local", false, "enable loopback-only unauthenticated development mode")
 	flags.String("bootstrap-admin-key-sha256", "", "SHA-256 hex digest of a random 32-byte administrator key")
+	flags.String("tls-cert-file", "", "PEM certificate chain for HTTPS")
+	flags.String("tls-key-file", "", "PEM private key for HTTPS")
 	flags.Int("max-requests", 0, "concurrent HTTP request limit (0 uses the default)")
 	flags.Int64("max-request-bytes", 0, "JSON request byte limit (0 uses the default)")
 	flags.Duration("shutdown-timeout", 15*time.Second, "deadline for draining active HTTP requests")
@@ -136,7 +139,7 @@ func (config *commandConfig) readYAML(path string) error {
 
 func settingTag(field string) string {
 	switch field {
-	case "data_root", "listen", "shutdown_timeout", "bootstrap_admin_key_sha256":
+	case "data_root", "listen", "shutdown_timeout", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file":
 		return "!!str"
 	case "dev_local":
 		return "!!bool"
@@ -158,6 +161,10 @@ func (config *commandConfig) apply(field, value string) error {
 		config.LocalDevelopment, err = strconv.ParseBool(value)
 	case "bootstrap_admin_key_sha256":
 		config.BootstrapAdminKeySHA256 = value
+	case "tls_cert_file":
+		config.TLSCertFile = value
+	case "tls_key_file":
+		config.TLSKeyFile = value
 	case "max_requests":
 		config.MaxConcurrentRequests, err = strconv.Atoi(value)
 	case "max_request_bytes":

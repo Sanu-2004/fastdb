@@ -59,6 +59,10 @@ func copyEntry(entry Entry) Entry {
 func (r *Registry) SetPermissions(name string, permissions map[string]Permission) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.setPermissions(name, permissions)
+}
+
+func (r *Registry) setPermissions(name string, permissions map[string]Permission) error {
 	if err := r.usable(); err != nil {
 		return err
 	}

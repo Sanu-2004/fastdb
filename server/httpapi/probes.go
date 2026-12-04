@@ -27,8 +27,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "request path is invalid")
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/api/v1/") && !s.allowVersionedRequest(w, r) {
-		return
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		authorized, ok := s.authenticateVersioned(w, r)
+		if !ok {
+			return
+		}
+		r = authorized
 	}
 	s.routes.ServeHTTP(w, r)
 }

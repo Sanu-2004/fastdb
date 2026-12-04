@@ -30,6 +30,9 @@ func (r *Registry) Delete(name, confirmation string) error {
 	if entry.ID != confirmation {
 		return fastdb.Conflict
 	}
+	if r.accessPins[entry.ID] != 0 {
+		return fastdb.Busy
+	}
 	if err := r.closeHandle(entry.ID); err != nil {
 		return err
 	}
