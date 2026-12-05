@@ -18,6 +18,7 @@ COPY configs/ configs/
 COPY cli/ cli/
 COPY benchmarks/ benchmarks/
 COPY include/ include/
+COPY examples/c/ examples/c/
 COPY src/core/ src/core/
 COPY src/storage/ src/storage/
 COPY tests/ tests/

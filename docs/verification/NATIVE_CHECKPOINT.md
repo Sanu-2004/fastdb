@@ -3955,3 +3955,32 @@ service. Exact binary values published to SSTables or checkpoints
 and values written afterward to the WAL survived a Compose service
 restart and replacement container using the same volume. The
 intermediate `docker compose stop` left exit status zero.
+
+### P8.1 installed SDK and Release compilers (V148)
+
+On `243551e`, `ctest --test-dir /build -R '^fastdb_installed_package$' --no-tests=error`
+returned exit 8 in the previous test image. After registration the new
+case built the two external C examples with the staged package and
+verified their binary-key round trips. The shared example ran with
+`LD_LIBRARY_PATH` and `LD_PRELOAD` unset.
+
+In Linux containers with GCC 12.2.0 and Clang 14.0.6, each using a fresh
+temporary build directory and a read-only checkout, the following passed:
+
+```sh
+# GCC container
+CC=gcc cmake -S . -B /tmp/native -DCMAKE_BUILD_TYPE=Release -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/native --parallel 6
+ctest --test-dir /tmp/native --output-on-failure --no-tests=error
+
+# Separate Clang container
+CC=clang cmake -S . -B /tmp/native -DCMAKE_BUILD_TYPE=Release -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/native --parallel 6
+ctest --test-dir /tmp/native --output-on-failure --no-tests=error
+```
+
+Both compilers passed all 36 cases with the project's warnings as errors.
+Using `docker build --target server-runtime -t fastdb-compose-verify:p81 .`
+verified the default codec-disabled build and 36/36 CTest cases.
+`node tests/compose_smoke.mjs fastdb-compose-verify:p81` passed the
+TLS, health, named-volume and restart checks on that rebuilt image.

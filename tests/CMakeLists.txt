@@ -111,3 +111,12 @@ add_test(NAME fastdb_legacy_export COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/legac
 set_tests_properties(fastdb_legacy_export PROPERTIES TIMEOUT 20 LABELS integration)
 add_test(NAME fastdb_benchmark COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/benchmark.sh" $<TARGET_FILE:fastdb-bench>)
 set_tests_properties(fastdb_benchmark PROPERTIES TIMEOUT 30 LABELS "integration;concurrency;benchmark")
+
+# Test the relocatable distribution SDK using an uninstrumented consumer.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FASTDB_SANITIZER STREQUAL "none"
+        AND NOT IS_ABSOLUTE "${fastdb_package_dir}" AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+    add_test(NAME fastdb_installed_package COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/installed_package.sh"
+        "${CMAKE_COMMAND}" "${PROJECT_BINARY_DIR}" "$<CONFIG>" "${fastdb_package_dir}"
+        "${PROJECT_SOURCE_DIR}/examples/c" "${CMAKE_C_COMPILER}")
+    set_tests_properties(fastdb_installed_package PROPERTIES TIMEOUT 60 LABELS integration)
+endif()
