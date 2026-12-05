@@ -3771,3 +3771,22 @@ flows twice (32/32 in 53.5 seconds). The V133 CMake build and Studio
 commands ran in `fastdb-go-test:p72-complete`, with current server,
 Studio sources and tests mounted. Browser repetitions used
 `npm run test:browser -- --repeat-each=2`.
+
+### P7.7 live storage catalog (V140)
+
+On `3851ec6`, the test-first unit cases failed because the storage
+method was absent. The browser regression created real manifest
+entries and timed out waiting for the absent catalog control. The
+fixture writes again after flush to create an active WAL.
+
+The implemented client validated registration scoping, exact
+64-bit decimal metadata, offset/generation continuity and malformed
+responses. At 360 pixels the live browser compared an SSTable's
+ID, bytes and level with the authenticated `/storage` response,
+checked the active WAL and a persistent-memory checkpoint, and
+verified the volatile-mode message.
+
+`npm test` and `npm run build` passed locally and in the V139 Docker
+workflow with current sources. The build passed 24 unit tests and
+all 17 browser flows twice (34/34 in 48.2 seconds) using
+`npm run test:browser -- --repeat-each=2`.

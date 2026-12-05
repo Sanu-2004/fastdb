@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `92c190d` / `main`. V139 verifies query pagination and index jobs.
+**Last verified base commit / branch:** `3851ec6` / `main`. V140 verifies the live storage catalog.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.7 — storage catalog and LSM visualization.
+**Next task:** P7.7 — actual LSM key ranges, memtable metrics and compaction activity.
 
 ## 1. How to use this file
 
@@ -166,7 +166,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | DONE | V134–V135 verify scoped browsing, lossless JSON and tree inspection, nested edits, create/replace/delete, Patch/operators, schema feedback and stale ETag handling. |
 | P7.5 | Schema editor, version/dry-run/migration UI. | DONE | V136–V137 verify active and historical policies, dry-run, compatibility reports, conflict recovery and confirmed incompatible publication. |
 | P7.6 | Query workspace, results, explain, index management and real job status. | DONE | V138 verifies queries and explain. V139 verifies cursor navigation and stale recovery, index creation/rebuild/drop and real queued job outcomes. |
-| P7.7 | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | TODO | — |
+| P7.7 | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | IN_PROGRESS | V140 verifies native catalog file metadata, active WAL, SSTable levels, checkpoints and volatile-mode display. Key ranges, memtable detail and compaction input/output remain. |
 | P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | TODO | — |
 | P7.9 | Playwright against real backend, mode creation, CRUD, nested edit, schema errors, conflicts, maintenance/deletion. | TODO | — |
 | P7.10 | Docker/Compose, persistent volume, non-root runtime, secure defaults, health checks; restart and smoke tests. | IN_PROGRESS | V040 verifies both persistent modes across containers. V042 verifies the rebuilt non-root image and compaction/reopen smoke. Compose, health and service shutdown depend on the server and Studio. |
@@ -362,6 +362,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V137 | 2026-12-05 / P7.5 completion on `70b0571` | Test-first HTTP, client and live Studio regressions, Go vet/test/race/cgocheck2 and OpenAPI validation. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p75-schema-history-and-guarded-publication-v137). | PASS | All Go packages, 19 Studio unit tests and 28/28 browser repetitions passed. |
 | V138 | 2026-12-05 / P7.6 query workspace on `c1fdbb0` | Test-first query client and scoped live browser case, strict Vite/TS build and repeated Docker Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p76-query-workspace-and-explain-v138). | PASS | 20 Studio unit tests and 30/30 repeated browser runs passed. |
 | V139 | 2026-12-05 / P7.6 completion on `92c190d` | Test-first client, HTTP and browser regressions, Go vet/test/race/cgocheck2, OpenAPI and production build in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p76-query-pagination-and-index-jobs-v139). | PASS | All Go packages, 22 Studio unit tests and 32/32 browser runs passed. |
+| V140 | 2026-12-05 / P7.7 storage catalog on `3851ec6` | Test-first client and live browser cases, strict Studio build and repeated Chromium against a rebuilt server in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p77-live-storage-catalog-v140). | PASS | 24 Studio unit tests and 34/34 browser runs passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1054,14 +1055,20 @@ These are deliberate boundaries, not completed features:
 - Asynchronous index creation and rebuild use the existing bounded maintenance queue through `Prefer: respond-async`. Existing synchronous clients retain their responses. The worker rechecks authorization and the target incarnation. Studio shows actual terminal errors and index IDs and can cancel queued work.
 - Guarded schema publication now also carries the native database incarnation, which prevents publishing an old review after a volatile reopen reuses collection and revision numbers. V139 verified the HTTP regressions, Go and Studio suites.
 
+### Session 093 — 2026-12-05 — Start the live storage catalog
+
+- Pushed P7.6 as `3851ec6`. Added the failing storage client and Chromium regressions before implementing the catalog.
+- Studio reads bounded manifest pages on demand with the selected registration ID and the caller's bearer key. It preserves decimal counters, uses a generation-bound continuation, labels active WALs and shows disk storage as disabled in memory mode.
+- V140 compared live file IDs, bytes and levels with the native catalog after a flush, then checked a real persistent-memory checkpoint and the volatile view. Client tests verified exact pagination metadata and rejected malformed responses. Native and HTTP server sources match V139.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.7.
-- **Next action:** Test and connect the dashboard to the native manifest storage catalog, including LSM and persistent-memory file data and the volatile-mode display. Continue with actual key ranges, memtable state and compaction jobs.
-- **Next commands:** Review GET `/storage` and `/stats`, then run `npm test`, `npm run build` and the live Studio browser suite.
-- **Last verified good checkpoint:** V139 query pagination and index jobs. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p76-query-pagination-and-index-jobs-v139) records commands and outcomes.
-- **Working-tree state:** V139 includes the query, index controls, asynchronous API and regression tests. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for bounded SSTable min/max key ranges. `fdb_disk_storage_catalog` in `src/core/disk.c` already reads the manifest entries, but `FastDBStorageFile` exposes only file and sequence metadata. Extend the native boundary without breaking existing callers, then carry ranges through the Go binding and GET `/storage`. Compare actual file ranges after flush and compaction. Extend the view with active/frozen memtable and WAL statistics from `fastdb_storage_stats`, and actual compaction inputs and outputs once the engine reports them.
+- **Next commands:** Review `FastDBStorageFile` and `FastDBStorageStats` in `include/fastdb/fastdb.h`, `bindings/go/storage.go`, and the catalog handler in `server/httpapi/maintenance.go`. Run the relevant native and HTTP tests, `npm test`, `npm run build` and the live Studio browser suite.
+- **Last verified good checkpoint:** V140 manifest catalog and V139 query pagination and index jobs. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p77-live-storage-catalog-v140) records commands and outcomes.
+- **Working-tree state:** V140 includes the storage catalog and its client and browser regressions. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

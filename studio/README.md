@@ -153,6 +153,19 @@ Queued work can be canceled. Use **Track job ID** when reopening the
 view. FastDB retains completed status for ten minutes in the running
 server process.
 
+## Inspect storage files
+
+Select a persistent database and choose **Browse storage files**. The
+catalog shows the current manifest generation and up to 25 referenced
+files, including WAL segments, SSTables and checkpoints. Each row shows
+the file ID, size and sequence bounds. SSTables also show their level.
+The active WAL is labeled and its size and end sequence can advance
+within the same generation.
+
+Use **Next page** to continue with the same manifest generation. After
+a catalog change, **Refresh catalog** starts a fresh traversal. Memory
+databases show that disk storage is disabled without fetching files.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

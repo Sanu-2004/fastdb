@@ -364,3 +364,47 @@ test("queues an index build and validates actual job status", async () => {
   assert.equal(job.state, "failed");
   assert.equal(job.error_code, "conflict");
 });
+
+test("reads a scoped storage page with exact generation, offset and file metadata", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const signal = new AbortController().signal;
+  const page = { generation: "9007199254740993", next_offset: "9007199254740994", files: [{
+    id: "18446744073709551615", kind: "sstable", bytes: "9007199254740995", level: 0,
+    sequence_begin: "9007199254740996", sequence_end: "9007199254740997", active: false,
+  }] };
+  const query = { generation: page.generation, offset: "9007199254740993", limit: 1 };
+  const api = createApi(async (path, options) => {
+    const url = new URL(String(path), "https://example.invalid");
+    assert.equal(url.pathname, "/api/v1/databases/archive/storage");
+    assert.deepEqual(Object.fromEntries(url.searchParams), { ...query, limit: "1" });
+    const headers = new Headers(options?.headers);
+    assert.equal(headers.get("FastDB-Database-ID"), db.id);
+    assert.equal(headers.get("Authorization"), "Bearer scoped");
+    assert.equal(options?.signal, signal);
+    return Response.json(page);
+  });
+  assert.deepEqual(await api.listStorage(db, query, "scoped", signal), page);
+});
+
+test("rejects invalid storage file data and inconsistent continuations", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const file = { id: "2", kind: "wal", bytes: "32", level: 0, sequence_begin: "0", sequence_end: "7", active: true };
+  const page = { generation: "3", files: [file], next_offset: "1" };
+  let payload: unknown;
+  const api = createApi(async () => Response.json(payload));
+  for (const candidate of [
+    { ...page, generation: 3 }, { ...page, generation: "0" }, { ...page, next_offset: "0" },
+    { ...page, next_offset: "2" }, { ...page, files: [] },
+    { ...page, files: [{ ...file, bytes: "18446744073709551616" }] },
+    { ...page, files: [{ ...file, active: true, kind: "sstable" }] },
+    { ...page, files: [{ ...file, sequence_begin: "8" }] },
+  ]) {
+    payload = candidate;
+    await assert.rejects(api.listStorage(db, { limit: 1 }, ""), { code: "invalid_response" });
+  }
+  payload = page;
+  await assert.rejects(api.listStorage(db, { limit: 1, offset: "1" }, ""), TypeError);
+  await assert.rejects(api.listStorage(db, { limit: 1, generation: "4", offset: "1" }, ""), { code: "invalid_response" });
+  payload = { generation: "0", files: [] };
+  assert.deepEqual(await api.listStorage(db, { limit: 1 }, ""), payload);
+});

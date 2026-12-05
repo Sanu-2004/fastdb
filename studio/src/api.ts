@@ -19,6 +19,28 @@ export interface DatabaseStats {
   open_iterators: string;
 }
 
+export interface StorageFile {
+  id: string;
+  kind: "wal" | "sstable" | "checkpoint";
+  bytes: string;
+  sequence_begin: string;
+  sequence_end: string;
+  level: number;
+  active: boolean;
+}
+
+export interface StoragePage {
+  generation: string;
+  files: StorageFile[];
+  next_offset?: string;
+}
+
+interface StorageScan {
+  limit: number;
+  generation?: string;
+  offset?: string;
+}
+
 export type StorageProfile = "cache" | "balanced" | "read_optimized" | "write_optimized" | "durable" | "low_memory";
 
 export interface DatabaseSettings {
@@ -278,6 +300,23 @@ function counter(value: unknown): value is string {
 function databaseStats(data: unknown): data is DatabaseStats {
   return object(data) && counter(data.revision) && counter(data.record_count) &&
     counter(data.memory_bytes) && counter(data.iterator_bytes) && counter(data.open_iterators);
+}
+
+function storageFile(data: unknown): data is StorageFile {
+  return object(data) && counter(data.id) && data.id !== "0" && counter(data.bytes) &&
+    counter(data.sequence_begin) && counter(data.sequence_end) && BigInt(data.sequence_begin) <= BigInt(data.sequence_end) &&
+    (data.kind === "wal" || data.kind === "sstable" || data.kind === "checkpoint") &&
+    typeof data.level === "number" && Number.isInteger(data.level) && data.level >= 0 && data.level <= 0xffffffff &&
+    typeof data.active === "boolean" && (!data.active || data.kind === "wal");
+}
+
+function storagePage(data: unknown, scan: StorageScan): data is StoragePage {
+  if (!object(data) || !counter(data.generation) || !Array.isArray(data.files) || data.files.length > scan.limit ||
+      !data.files.every(storageFile)) return false;
+  if (scan.generation && scan.generation !== "0" && data.generation !== scan.generation) return false;
+  if (data.generation === "0" && data.files.length !== 0) return false;
+  return data.next_offset === undefined || (counter(data.next_offset) && data.generation !== "0" &&
+    data.files.length === scan.limit && BigInt(data.next_offset) === BigInt(scan.offset ?? "0") + BigInt(data.files.length));
 }
 
 function kvRecord(data: unknown): data is KVRecord {
@@ -578,6 +617,22 @@ export function createApi(fetcher: Fetch = fetch) {
       const data = await request(`${databasePath(name)}/stats`, signal, key);
       if (!databaseStats(data)) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned invalid database statistics.");
+      }
+      return data;
+    },
+    async listStorage(database: Pick<Database, "id" | "name">, scan: StorageScan, key: string,
+      signal?: AbortSignal): Promise<StoragePage> {
+      const { generation, offset, limit } = scan;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 256 || (generation !== undefined && !counter(generation)) ||
+          (offset !== undefined && (!counter(offset) || (offset !== "0" && (!generation || generation === "0"))))) {
+        throw new TypeError("Invalid FastDB storage catalog request.");
+      }
+      const query = new URLSearchParams({ limit: String(limit) });
+      if (generation !== undefined) query.set("generation", generation);
+      if (offset !== undefined) query.set("offset", offset);
+      const data = await request(`${databasePath(database.name)}/storage?${query}`, signal, key, { databaseID: database.id });
+      if (!storagePage(data, scan)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid storage catalog page.");
       }
       return data;
     },
