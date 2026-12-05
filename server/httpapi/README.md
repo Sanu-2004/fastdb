@@ -559,7 +559,7 @@ These routes accept UTF-8 `application/json` when they take a body.
 |---|---|
 | `POST /batch` | Apply up to 128 document mutations in one atomic native batch. Returns `200` with ordered `results`. |
 | `GET /schema` | Read the active policy or a positive historical `?version=1`. New collections start schemaless at version `"0"`. |
-| `PUT /schema` | Publish `mode` and `schema` with the decimal-string `expected_version`. Use `allow_incompatible:true` for an explicit override. Returns the published policy and compatibility report. |
+| `PUT /schema` | Publish `mode` and `schema` with the decimal-string `expected_version`. Optional `expected_collection_id` and `expected_snapshot_revision` bind publication to a selected collection and reviewed revision. Use `allow_incompatible:true` for an explicit override. Returns the published policy and compatibility report. |
 | `POST /schema/validate` | Dry-run a JSON document against the active policy. Returns `valid`, `violations` and a truncation flag when applicable. |
 | `POST /schema/compatibility` | Review a proposed `mode` and `schema` against a bounded stable view. Returns counts, the snapshot revision and bounded examples. |
 | `POST /query` | Run a bounded filter, projection, sort or index scan. Returns `documents`, `more` and execution `stats`. |
@@ -584,6 +584,11 @@ schemaless mode and supply an object or boolean JSON Schema for strict
 or warn. Compatibility refusals return `409 incompatible_schema` with
 `error.compatibility`. An explicit override preserves existing documents.
 The validator resolves local references and embedded meta-schemas.
+Supply the catalog ID and the `snapshot_revision` returned by the
+compatibility preview when publishing a reviewed change. A replaced
+collection, an updated schema, or a database write after the review
+can cause `409 conflict`. Reload and review the current state before
+reconfirming the change.
 
 Query responses include `next_cursor` when another match exists. Send
 the same query with that token in its `cursor` field. Tokens expire after

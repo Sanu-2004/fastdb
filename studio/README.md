@@ -107,6 +107,19 @@ its version, and its JSON source. Paste a sample and choose
 **Validate sample** to dry-run the active policy on the server. The
 report shows the failing document and schema paths.
 
+Enter a positive **Schema version** to inspect a stored policy.
+Database administrators can use **Edit schema** to choose a mode and
+edit the proposed JSON Schema. **Check compatibility** reviews a stable
+database snapshot and shows counts and example violations. Publishing
+uses the active schema version, collection ID, and reviewed revision.
+If any guard fails, reload the active schema and check compatibility
+again. Reselect the collection if it was recreated.
+
+For an incompatible proposal, review the report and select **Confirm
+incompatible change** before publishing. This publishes the new policy
+for future writes. Use a separate document migration to repair
+existing records.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

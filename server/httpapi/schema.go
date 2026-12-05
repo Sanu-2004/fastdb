@@ -132,8 +132,10 @@ func (s *Server) getSchema(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putSchema(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		schemaInput
-		ExpectedVersion   string `json:"expected_version"`
-		AllowIncompatible bool   `json:"allow_incompatible"`
+		ExpectedVersion    string  `json:"expected_version"`
+		AllowIncompatible  bool    `json:"allow_incompatible"`
+		ExpectedCollection *string `json:"expected_collection_id"`
+		ExpectedSnapshot   *string `json:"expected_snapshot_revision"`
 	}
 	if err := s.decodeAction(w, r, &input); err != nil {
 		writeAPIError(w, r, err)
@@ -149,12 +151,28 @@ func (s *Server) putSchema(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, err)
 		return
 	}
+	options := documents.SchemaChangeOptions{AllowIncompatible: input.AllowIncompatible}
+	if input.ExpectedCollection != nil {
+		id, err := parseCollectionID(*input.ExpectedCollection)
+		if err != nil {
+			writeAPIError(w, r, err)
+			return
+		}
+		options.ExpectedCollection = &id
+	}
+	if input.ExpectedSnapshot != nil {
+		revision, err := parseDecimal(*input.ExpectedSnapshot)
+		if err != nil {
+			writeAPIError(w, r, err)
+			return
+		}
+		options.ExpectedSnapshot = &revision
+	}
 	var policy documents.SchemaVersion
 	var report documents.Compatibility
 	err = s.withDocuments(r, func(store *documents.Store, _ string) error {
 		var err error
-		policy, report, err = store.SetSchema(r.PathValue("collection"), expected, spec,
-			documents.SchemaChangeOptions{AllowIncompatible: input.AllowIncompatible})
+		policy, report, err = store.SetSchema(r.PathValue("collection"), expected, spec, options)
 		return err
 	})
 	if errors.Is(err, documents.ErrIncompatibleSchema) {

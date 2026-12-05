@@ -114,6 +114,25 @@ export interface SchemaSampleResult {
   truncated: boolean;
 }
 
+export interface SchemaProposal {
+  mode: CollectionSchema["mode"];
+  source: string;
+}
+
+export interface SchemaCompatibility {
+  snapshot_revision: string;
+  checked: number;
+  invalid: number;
+  examples: { id: string; validation: { valid: boolean; violations: SchemaViolation[]; truncated?: boolean } }[];
+}
+
+interface SchemaPublication {
+  proposal: SchemaProposal;
+  version: string;
+  snapshot: string;
+  allowIncompatible: boolean;
+}
+
 export interface FullDocument {
   id: string;
   source: string;
@@ -247,6 +266,54 @@ function documentPage(data: unknown): data is DocumentPage {
 function violations(data: unknown): SchemaViolation[] {
   return Array.isArray(data) ? data.filter((issue): issue is SchemaViolation =>
     object(issue) && typeof issue.instance_path === "string" && typeof issue.keyword_path === "string") : [];
+}
+
+export function validSchemaProposal(proposal: SchemaProposal): boolean {
+  if (proposal.mode === "schemaless") return true;
+  if (proposal.mode !== "strict" && proposal.mode !== "warn") return false;
+  try {
+    const value: unknown = JSON.parse(proposal.source);
+    return object(value) || typeof value === "boolean";
+  } catch {
+    return false;
+  }
+}
+
+function schemaProposalBody(proposal: SchemaProposal, guards?: Record<string, string | boolean>): string {
+  if (!validSchemaProposal(proposal)) throw new TypeError("Invalid FastDB schema proposal.");
+  const envelope = JSON.stringify({ ...guards, mode: proposal.mode });
+  return proposal.mode === "schemaless" ? envelope : envelope.slice(0, -1) + ',"schema":' + proposal.source + "}";
+}
+
+function compatibilityReport(data: unknown): data is SchemaCompatibility {
+  return object(data) && counter(data.snapshot_revision) && typeof data.checked === "number" && Number.isSafeInteger(data.checked) &&
+    data.checked >= 0 && typeof data.invalid === "number" && Number.isSafeInteger(data.invalid) &&
+    data.invalid >= 0 && data.invalid <= data.checked && Array.isArray(data.examples) && data.examples.length <= data.invalid &&
+    data.examples.every((item) => object(item) && typeof item.id === "string" && object(item.validation) &&
+      item.validation.valid === false && Array.isArray(item.validation.violations) &&
+      violations(item.validation.violations).length === item.validation.violations.length &&
+      (item.validation.truncated === undefined || typeof item.validation.truncated === "boolean"));
+}
+
+async function readCollectionSchema(response: Response): Promise<CollectionSchema> {
+  const envelope = await response.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(envelope);
+  } catch {
+    // Treat malformed JSON like the other invalid schema responses.
+  }
+  if (object(data) && counter(data.version)) {
+    if (data.mode === "schemaless" && data.schema === undefined) {
+      return { mode: data.mode, version: data.version };
+    }
+    if ((data.mode === "strict" || data.mode === "warn") && data.version !== "0" &&
+        (object(data.schema) || typeof data.schema === "boolean")) {
+      const source = jsonMembers(envelope).find((member) => member.key === "schema")?.source;
+      if (source !== undefined) return { mode: data.mode, version: data.version, source };
+    }
+  }
+  throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid collection schema.");
 }
 
 const scopedRevision = /^"[a-f0-9]{32}\.([0-9]+)"$/;
@@ -463,26 +530,40 @@ export function createApi(fetcher: Fetch = fetch) {
       return readDocument(response, change.kind === "insert" ? undefined : change.id);
     },
     async getCollectionSchema(database: Pick<Database, "id" | "name">, collection: string, bearer: string,
-      signal?: AbortSignal): Promise<CollectionSchema> {
-      const response = await fetchRequest(`${collectionPath(database.name, collection)}/schema`, signal, bearer, { databaseID: database.id });
-      const envelope = await response.text();
-      let data: unknown;
-      try {
-        data = JSON.parse(envelope);
-      } catch {
-        // Treat malformed JSON like the other invalid schema responses.
+      signal?: AbortSignal, version?: string): Promise<CollectionSchema> {
+      if (version !== undefined && (!counter(version) || version === "0")) throw new TypeError("Invalid FastDB schema version.");
+      const suffix = version === undefined ? "" : "?version=" + version;
+      const response = await fetchRequest(`${collectionPath(database.name, collection)}/schema${suffix}`, signal, bearer,
+        { databaseID: database.id });
+      const schema = await readCollectionSchema(response);
+      if (version !== undefined && schema.version !== version) {
+        throw new StudioApiError(response.status, "invalid_response", "FastDB returned an unexpected schema version.");
       }
-      if (object(data) && counter(data.version)) {
-        if (data.mode === "schemaless" && data.schema === undefined) {
-          return { mode: data.mode, version: data.version };
-        }
-        if ((data.mode === "strict" || data.mode === "warn") && data.version !== "0" &&
-            (object(data.schema) || typeof data.schema === "boolean")) {
-          const source = jsonMembers(envelope).find((member) => member.key === "schema")?.source;
-          if (source !== undefined) return { mode: data.mode, version: data.version, source };
-        }
+      return schema;
+    },
+    async previewSchema(database: Pick<Database, "id" | "name">, collection: string, proposal: SchemaProposal, bearer: string,
+      signal?: AbortSignal): Promise<SchemaCompatibility> {
+      const data = await request(`${collectionPath(database.name, collection)}/schema/compatibility`, signal, bearer, {
+        method: "POST", databaseID: database.id, source: schemaProposalBody(proposal),
+      });
+      if (!compatibilityReport(data)) throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid compatibility report.");
+      return data;
+    },
+    async publishSchema(database: Pick<Database, "id" | "name">, collection: { name: string; id: string }, change: SchemaPublication,
+      bearer: string, signal?: AbortSignal): Promise<CollectionSchema> {
+      if (!databaseID.test(collection.id) || !counter(change.version) || !counter(change.snapshot)) {
+        throw new TypeError("Invalid FastDB schema publication guard.");
       }
-      throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid collection schema.");
+      const source = schemaProposalBody(change.proposal, { expected_collection_id: collection.id, expected_version: change.version,
+        expected_snapshot_revision: change.snapshot, allow_incompatible: change.allowIncompatible });
+      const response = await fetchRequest(`${collectionPath(database.name, collection.name)}/schema`, signal, bearer, {
+        method: "PUT", databaseID: database.id, source,
+      });
+      const schema = await readCollectionSchema(response);
+      if (schema.mode !== change.proposal.mode || BigInt(schema.version) !== BigInt(change.version) + 1n) {
+        throw new StudioApiError(response.status, "invalid_response", "FastDB returned an unexpected published schema.");
+      }
+      return schema;
     },
     async validateSchemaSample(database: Pick<Database, "id" | "name">, collection: string, source: string, bearer: string,
       signal?: AbortSignal): Promise<SchemaSampleResult> {

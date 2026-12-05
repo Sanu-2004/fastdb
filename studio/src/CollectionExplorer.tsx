@@ -4,7 +4,7 @@ import type { CollectionPage, Database, DocumentPage } from "./api.ts";
 import { DocumentEditor } from "./DocumentEditor.tsx";
 import { SchemaViewer } from "./SchemaViewer.tsx";
 
-type Browse = { kind: "collections"; after?: string } | { kind: "documents"; name: string; cursor?: string };
+type Browse = { kind: "collections"; after?: string } | { kind: "documents"; name: string; id: string; cursor?: string };
 type View = { kind: "loading" } | { kind: "error"; message: string }
   | { kind: "collections"; page: CollectionPage } | { kind: "documents"; page: DocumentPage };
 
@@ -13,7 +13,8 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
   const [view, setView] = useState<View>({ kind: "loading" });
   const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const [showSchema, setShowSchema] = useState(false);
-  const [writable, setWritable] = useState(false);
+  const [access, setAccess] = useState({ writable: false, manageable: false });
+  const { writable, manageable } = access;
   const [notice, setNotice] = useState("");
   const browsing = browse !== null;
 
@@ -21,8 +22,10 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
     if (!browsing) return;
     const request = new AbortController();
     void api.getDatabase(database.name, bearer, request.signal).then((details) => {
-      if (!request.signal.aborted) setWritable(details.id === database.id && details.can_write);
-    }, () => { if (!request.signal.aborted) setWritable(false); });
+      if (!request.signal.aborted && details.id === database.id) {
+        setAccess({ writable: details.can_write, manageable: details.can_manage });
+      }
+    }, () => { if (!request.signal.aborted) setAccess({ writable: false, manageable: false }); });
     return () => request.abort();
   }, [database, bearer, browsing]);
 
@@ -52,7 +55,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
     browse?.kind === "collections" && view.kind === "collections" && view.page.next_after
       ? { kind: "collections", after: view.page.next_after }
       : browse?.kind === "documents" && view.kind === "documents" && view.page.next_cursor
-        ? { kind: "documents", name: browse.name, cursor: view.page.next_cursor }
+        ? { ...browse, cursor: view.page.next_cursor }
         : null;
   const continued = browse?.kind === "collections" ? browse.after !== undefined : browse?.cursor !== undefined;
 
@@ -63,7 +66,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
         {browse?.kind === "documents" &&
           <button className="secondary" onClick={() => load({ kind: "collections" })}>Back to collections</button>}
         <button className="secondary" aria-expanded={browse !== null} onClick={() => {
-          if (browse) setWritable(false);
+          if (browse) setAccess({ writable: false, manageable: false });
           setNotice("");
           load(browse ? null : { kind: "collections" });
         }}>
@@ -86,7 +89,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
           <table>
             <thead><tr><th scope="col">Collection</th><th scope="col">Revision</th></tr></thead>
             <tbody>{view.page.collections.map((collection) => <tr key={collection.id}>
-              <th scope="row"><button className="database-link" onClick={() => load({ kind: "documents", name: collection.name })}>
+              <th scope="row"><button className="database-link" onClick={() => load({ kind: "documents", name: collection.name, id: collection.id })}>
                 {collection.name}
               </button></th>
               <td>{collection.revision}</td>
@@ -106,17 +109,17 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
         </div>)}
       <div className="key-pagination form-actions" role="group" aria-label="Collection pagination">
         <button className="secondary" disabled={!continued || view.kind === "loading"} onClick={() => load(browse.kind === "collections"
-          ? { kind: "collections" } : { kind: "documents", name: browse.name })}>First page</button>
+          ? { kind: "collections" } : { ...browse, cursor: undefined })}>First page</button>
         <button className="secondary" disabled={!next} onClick={() => load(next)}>Next page</button>
         {view.kind === "error" && <button className="secondary" onClick={() => load({ ...browse })}>Retry page</button>}
       </div>
       {editor && browse.kind === "documents" && <DocumentEditor database={database} collection={browse.name}
         id={editor.id} bearer={bearer} writable={writable} dismiss={() => setEditor(null)} changed={(message) => {
           setNotice(message);
-          load({ kind: "documents", name: browse.name });
+          load({ ...browse, cursor: undefined });
         }} />}
-      {showSchema && browse.kind === "documents" && <SchemaViewer database={database} collection={browse.name}
-        bearer={bearer} dismiss={() => setShowSchema(false)} />}
+      {showSchema && browse.kind === "documents" && <SchemaViewer database={database} collection={browse}
+        bearer={bearer} editable={manageable} dismiss={() => setShowSchema(false)} />}
     </>}
   </section>;
 }

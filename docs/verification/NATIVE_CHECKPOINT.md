@@ -3704,3 +3704,29 @@ an empty collection and active schema version 1 afterward. The full
 suite passed 26/26 browser runs across two repetitions (35.8 seconds).
 Use the V133 Docker CMake, Go server build and Studio commands with the
 current Studio sources and tests mounted.
+
+### P7.5 schema history and guarded publication (V137)
+
+Rebuilt `70b0571` in Docker. The previous checkpoint passed 18 unit
+tests and 13 browser flows. The new client test exposed missing
+historical route selection, the HTTP guard test received 400 for the
+unknown fields, and the new browser flow stopped at the absent editor.
+
+After implementation the HTTP guard test rejected both a stale
+compatibility preview and a replaced collection. The same test
+then published to the reviewed current collection. Go vet, all Go
+tests, five race repetitions and `GOEXPERIMENT=cgocheck2` passed.
+OpenAPI verification passed for 45 paths, 88 operations and 20 examples.
+
+The final production build passed 19 Studio unit tests and all 14
+browser flows twice (28/28 in 41.5 seconds). The browser exercised
+invalid JSON, strict-mode compatibility paths, required confirmation,
+preserved drafts, stale dataset and active schema conflicts, successful
+publication, and retrieval of an older boolean schema. A real query
+verified the affected records kept their values during the policy change.
+
+In the `fastdb-go-test:p72-complete` image, use the V133 CMake compile,
+Go vet/test/race/cgocheck2 and Studio test commands with the current
+sources mounted. The focused commands were
+`go test -count=1 -run TestSchemaPublicationChecksReviewedSnapshotAndCollection -v ./server/httpapi`
+and `npm run test:browser -- schema-viewer`.

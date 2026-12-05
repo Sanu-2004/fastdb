@@ -258,3 +258,41 @@ test("reads the active schema source and submits a dry-run sample losslessly", a
     valid: false, violations: [violation], truncated: true,
   });
 });
+
+test("loads schema history and pins policy publication to the reviewed snapshot", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const entry = { name: "orders", id: "22".repeat(16) };
+  const source = '{"minimum":9007199254740993001}';
+  const proposal = { mode: "strict" as const, source };
+  const report = { snapshot_revision: "9007199254740995", checked: 1, invalid: 1,
+    examples: [{ id: "legacy", validation: { valid: false, violations: [], truncated: true } }] };
+  const endpoint = "/api/v1/databases/archive/collections/orders/schema";
+  const api = createApi(async (path, options) => {
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-ID"), db.id);
+    if (options?.method === "GET") {
+      assert.equal(path, endpoint + "?version=9007199254740993");
+      return new Response('{"mode":"warn","version":"9007199254740993","schema":false}');
+    }
+    const body = String(options?.body);
+    assert.ok(body.includes(source), body);
+    if (options?.method === "POST") {
+      assert.equal(path, endpoint + "/compatibility");
+      assert.equal(JSON.parse(body).mode, "strict");
+      return Response.json(report);
+    }
+    assert.equal(path, endpoint);
+    assert.equal(options?.method, "PUT");
+    const input = JSON.parse(body);
+    assert.equal(input.expected_version, "9007199254740993");
+    assert.equal(input.expected_snapshot_revision, report.snapshot_revision);
+    assert.equal(input.expected_collection_id, entry.id);
+    assert.equal(input.allow_incompatible, true);
+    return new Response(`{"mode":"strict","version":"9007199254740994","schema":${source},"compatibility":${JSON.stringify(report)}}`);
+  });
+  assert.deepEqual(await api.getCollectionSchema(db, "orders", "", undefined, "9007199254740993"),
+    { mode: "warn", version: "9007199254740993", source: "false" });
+  assert.deepEqual(await api.previewSchema(db, "orders", proposal, "scope"), report);
+  assert.deepEqual(await api.publishSchema(db, entry, { proposal, version: "9007199254740993",
+    snapshot: report.snapshot_revision, allowIncompatible: true }, "scope"),
+  { mode: "strict", version: "9007199254740994", source });
+});

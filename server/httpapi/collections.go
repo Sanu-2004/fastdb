@@ -168,15 +168,9 @@ func (s *Server) dropCollection(w http.ResponseWriter, r *http.Request, name str
 		writeAPIError(w, r, err)
 		return
 	}
-	var id namespace.CollectionID
-	if len(input.ConfirmID) != hex.EncodedLen(len(id)) {
-		writeAPIError(w, r, fastdb.InvalidArgument)
-		return
-	}
-	_, err := hex.Decode(id[:], []byte(input.ConfirmID))
-	if err != nil || id == (namespace.CollectionID{}) ||
-		hex.EncodeToString(id[:]) != input.ConfirmID {
-		writeAPIError(w, r, fastdb.InvalidArgument)
+	id, err := parseCollectionID(input.ConfirmID)
+	if err != nil {
+		writeAPIError(w, r, err)
 		return
 	}
 	if err := s.withCollections(r, func(catalog *collections.Catalog) error {
@@ -186,4 +180,16 @@ func (s *Server) dropCollection(w http.ResponseWriter, r *http.Request, name str
 		return
 	}
 	writeNoContent(w)
+}
+
+func parseCollectionID(value string) (namespace.CollectionID, error) {
+	var id namespace.CollectionID
+	if len(value) != hex.EncodedLen(len(id)) {
+		return id, fastdb.InvalidArgument
+	}
+	_, err := hex.Decode(id[:], []byte(value))
+	if err != nil || id == (namespace.CollectionID{}) || hex.EncodeToString(id[:]) != value {
+		return id, fastdb.InvalidArgument
+	}
+	return id, nil
 }

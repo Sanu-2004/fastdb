@@ -5318,6 +5318,14 @@
           "expected_version": {
             "$ref": "#/components/schemas/Revision"
           },
+          "expected_collection_id": {
+            "description": "If supplied, publication requires the same collection incarnation.",
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "expected_snapshot_revision": {
+            "description": "If supplied, publication must review the database revision from the compatibility preview. A changed revision returns 409.",
+            "$ref": "#/components/schemas/Revision"
+          },
           "schema": {
             "type": [
               "object",

@@ -35,9 +35,11 @@ type SchemaVersion struct {
 	Version uint64
 }
 
-// SchemaChangeOptions controls acceptance of incompatible existing documents.
+// SchemaChangeOptions controls compatibility and optional review preconditions.
 type SchemaChangeOptions struct {
-	AllowIncompatible bool
+	AllowIncompatible  bool
+	ExpectedCollection *namespace.CollectionID
+	ExpectedSnapshot   *uint64
 }
 
 var (
@@ -229,6 +231,9 @@ func (s *Store) SetSchema(collection string, expectedVersion uint64, spec Schema
 	if err != nil {
 		return SchemaVersion{}, Compatibility{}, err
 	}
+	if options.ExpectedCollection != nil && entry.ID != *options.ExpectedCollection {
+		return SchemaVersion{}, Compatibility{}, fastdb.Conflict
+	}
 	active, err := s.loadPolicy(entry)
 	if err != nil {
 		return SchemaVersion{}, Compatibility{}, err
@@ -239,6 +244,9 @@ func (s *Store) SetSchema(collection string, expectedVersion uint64, spec Schema
 	report, err := s.reviewSchema(entry, compiled)
 	if err != nil {
 		return SchemaVersion{}, Compatibility{}, err
+	}
+	if options.ExpectedSnapshot != nil && report.SnapshotRevision != *options.ExpectedSnapshot {
+		return SchemaVersion{}, Compatibility{}, fastdb.Conflict
 	}
 	if report.Invalid != 0 && !options.AllowIncompatible {
 		return SchemaVersion{}, report, ErrIncompatibleSchema
