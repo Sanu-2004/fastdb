@@ -403,7 +403,8 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/Database"
-        }
+        },
+        {"$ref": "#/components/parameters/TargetDatabaseID"}
       ],
       "get": {
         "operationId": "listBackups",
@@ -479,8 +480,7 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/PreferAsync"
-          },
-          {"$ref": "#/components/parameters/TargetDatabaseID", "description": "Optional registration ID when queuing an asynchronous backup."}
+          }
         ],
         "responses": {
           "201": {
@@ -778,7 +778,8 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/Database"
-        }
+        },
+        {"$ref": "#/components/parameters/TargetDatabaseID"}
       ],
       "post": {
         "operationId": "exportRaw",
@@ -848,7 +849,8 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/Database"
-        }
+        },
+        {"$ref": "#/components/parameters/TargetDatabaseID"}
       ],
       "post": {
         "operationId": "importRaw",
@@ -1648,7 +1650,8 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/Database"
-        }
+        },
+        {"$ref": "#/components/parameters/TargetDatabaseID"}
       ],
       "get": {
         "operationId": "getDatabasePermissions",
@@ -1727,7 +1730,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Grants"
+                  "$ref": "#/components/schemas/GrantReplacement"
                 }
               }
             }
@@ -4681,25 +4684,29 @@
       "Grants": {
         "type": "object",
         "properties": {
-          "grants": {
-            "type": "object",
-            "propertyNames": {
-              "$ref": "#/components/schemas/OpaqueID"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "enum": [
-                "read",
-                "write",
-                "admin"
-              ]
-            },
-            "maxProperties": 32
-          }
+          "grants": {"$ref": "#/components/schemas/GrantMap"}
         },
         "required": [
           "grants"
         ],
+        "additionalProperties": false
+      },
+      "GrantMap": {
+        "type": "object",
+        "propertyNames": {"$ref": "#/components/schemas/OpaqueID"},
+        "additionalProperties": {"type": "string", "enum": ["read", "write", "admin"]},
+        "maxProperties": 32
+      },
+      "GrantReplacement": {
+        "type": "object",
+        "properties": {
+          "grants": {"$ref": "#/components/schemas/GrantMap"},
+          "expected_grants": {
+            "$ref": "#/components/schemas/GrantMap",
+            "description": "Optional copy of the reviewed assignments. A mismatch returns 409 without changing grants."
+          }
+        },
+        "required": ["grants"],
         "additionalProperties": false
       },
       "DatabaseConfigPatch": {

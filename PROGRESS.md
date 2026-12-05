@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `75001f5` / `main`. V142 verifies the first maintenance controls.
+**Last verified base commit / branch:** `1846506` / `main`. V143 verifies Studio administration.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.8 — backup and restore, import and export, and permissions.
+**Next task:** P7.9 — end-to-end verification against a real server process.
 
 ## 1. How to use this file
 
@@ -167,7 +167,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.5 | Schema editor, version/dry-run/migration UI. | DONE | V136–V137 verify active and historical policies, dry-run, compatibility reports, conflict recovery and confirmed incompatible publication. |
 | P7.6 | Query workspace, results, explain, index management and real job status. | DONE | V138 verifies queries and explain. V139 verifies cursor navigation and stale recovery, index creation/rebuild/drop and real queued job outcomes. |
 | P7.7  | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | DONE | V140 verifies the catalog across modes. V141 verifies exact SSTable bounds and physical counts, live native metrics and the inputs and outputs of the latest published compaction. |
-| P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | IN_PROGRESS | V142 verifies confirmed flush, compact and checkpoint actions, live job status and stale registration rejection. Backup/restore, import/export and permissions remain. |
+| P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | DONE | V142 verifies confirmed storage jobs. V143 verifies managed backup and restore, bounded binary transfers, and confirmed guarded grant editing. |
 | P7.9 | Playwright against real backend, mode creation, CRUD, nested edit, schema errors, conflicts, maintenance/deletion. | TODO | — |
 | P7.10 | Docker/Compose, persistent volume, non-root runtime, secure defaults, health checks; restart and smoke tests. | IN_PROGRESS | V040 verifies both persistent modes across containers. V042 verifies the rebuilt non-root image and compaction/reopen smoke. Compose, health and service shutdown depend on the server and Studio. |
 
@@ -365,6 +365,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V140 | 2026-12-05 / P7.7 storage catalog on `3851ec6` | Test-first client and live browser cases, strict Studio build and repeated Chromium against a rebuilt server in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p77-live-storage-catalog-v140). | PASS | 24 Studio unit tests and 34/34 browser runs passed. |
 | V141 | 2026-12-06 / P7.7 completion on `2a5f72d` | Test-first native, HTTP and Chromium regressions. Release CTest, targeted ASan/UBSan, Go vet/test/race/cgocheck2, OpenAPI and strict production Studio build. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p77-ranges-metrics-and-compaction-publications-v141). | PASS | 35 native tests, 4 sanitizer cases, all Go packages, 24 Studio unit tests and 36/36 browser runs passed. |
 | V142 | 2026-12-06 / P7.8 maintenance start on `75001f5` | Test-first registration guard and live Studio maintenance. Go vet/test/race, OpenAPI and strict Studio build with Docker Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p78-confirmed-storage-maintenance-v142). | PASS | All Go packages, 24 Studio unit tests and 38/38 browser runs passed. |
+| V143 | 2026-12-06 / P7.8 completion on `1846506` | Test-first HTTP and live browser administration, streaming integrity tests, Go vet/test/race/cgocheck2 and OpenAPI. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p78-backups-transfers-and-permissions-v143). | PASS | All Go packages, 25 Studio unit tests and 44/44 browser runs passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1077,14 +1078,21 @@ These are deliberate boundaries, not completed features:
 - The first browser run exposed a race with the previously completed job's status. The panel now shows the pending submission, and the test waits for the requested operation before checking its terminal state and storage effects.
 - V142 verified the stale registration guard and real flush, compact and checkpoint jobs. The live test checked that a reader cannot see the controls, canceling confirmation leaves the fixture unchanged, and the completed operations publish the expected storage artifacts.
 
+### Session 096 — 2026-12-06 — Complete Studio administration
+
+- Rebuilt `1846506` and reran the strict Studio build, 24 unit tests, and 19 live browser flows before feature changes. Test-first browser cases reproduced absent controls and the HTTP test received 400 for the unrecognized grant precondition.
+- Backup and restore reuse the maintenance queue. Studio checks the new registration ID when adding a completed restore to the registry. Backup creation and listing accept the selected registration ID, including listing from a closed source.
+- Raw import sends the selected file as a request body and relies on server-side verification before one atomic batch. Raw export reads up to 4 MiB incrementally and offers a file only after verifying the terminal record count and SHA-256. This format transfers visible raw keys and values. It carries neither TTL deadlines nor document metadata.
+- Permission editing uses only named key metadata. The server compares the intended registration and reviewed grant map under the same lock as publishing changes. The browser tested read-to-write, removal, and a stale proposal. V143 recorded all verification results.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
-- **Next task ID:** P7.8.
-- **Next action:** Add tests for listing backups on a persistent database, confirmed asynchronous backup, and server-admin restore to an explicitly new registration. Verify restored data in the new database. Reuse the real job status and result resource ID. Then add bounded streaming import/export and permission editing with scoped access.
-- **Next commands:** Review `server/httpapi/backup.go`, `server/httpapi/jobs.go`, and `studio/src/MaintenanceActions.tsx`. Run the relevant Go tests and the live Studio browser suite before advancing P7.8.
-- **Last verified good checkpoint:** V142 confirmed maintenance and V141 storage visualizer. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p78-confirmed-storage-maintenance-v142) records commands and outcomes.
-- **Working-tree state:** V142 includes confirmed flush, compact and checkpoint controls, job polling and target-guard regressions. Confirm with `git status --short --branch`.
+- **Next task ID:** P7.9.
+- **Next action:** Add a process restart lifecycle case to the Playwright harness. Start a new server process against the same temporary root, reopen the previous registrations, and verify binary persistence in both persistent modes, empty volatile data and confirmed deletion.
+- **Next commands:** Review `studio/tests/e2e/server.mjs` and rerun the browser suite against the production bundle and compiled server.
+- **Last verified good checkpoint:** V143 Studio administration. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p78-backups-transfers-and-permissions-v143) records commands and outcomes.
+- **Working-tree state:** V143 includes backup/restore, raw transfer, permission edits and their tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

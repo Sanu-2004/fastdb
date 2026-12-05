@@ -181,6 +181,28 @@ database. The Maintenance panel shows the real job ID, current
 state, and error code if the operation fails. Automatic job refresh
 is bounded. If it pauses, choose **Refresh job** to continue tracking.
 
+For a persistent database, **Browse backups** lists managed backups.
+Choose **Create backup** while the database is open. A server
+administrator can select a backup and confirm a **Restore** into a
+new database name. The job reports the server's actual result, and
+the registry adds a verified restored registration when it succeeds.
+
+On an open database, administrators can explicitly **Export raw data**
+or **Import raw data**. Export reads a bounded snapshot incrementally,
+shows bytes received, and checks the completion frame and SHA-256
+before download. Use Studio over HTTPS or loopback for checksum
+verification. Import sends the selected file directly to the server.
+FastDB validates the entire file before applying one atomic batch.
+An import can replace matching raw keys with new revisions and no
+expiration. The raw format contains no documents, schemas, indexes,
+or TTL deadlines. Transfers cap each stream at 4 MiB or 4,096 records.
+The server's configured body and native limits also apply to imports.
+
+Use **Edit permissions** as a server administrator to review existing
+named keys and grant read, write, admin, or no access for the selected
+database. Confirm the changes before saving. If the reviewed grants
+changed in the meantime, reload them and confirm the new draft.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

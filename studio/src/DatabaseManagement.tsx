@@ -4,6 +4,8 @@ import { api, apiMessage, StudioApiError } from "./api.ts";
 import type { Database, DatabaseDetails } from "./api.ts";
 import { Dialog } from "./Dialog.tsx";
 import { MaintenanceActions } from "./MaintenanceActions.tsx";
+import { PermissionEditor } from "./PermissionEditor.tsx";
+import { RawTransfer } from "./RawTransfer.tsx";
 
 type Action = "open" | "close" | "delete";
 type View = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; details: DatabaseDetails };
@@ -12,8 +14,9 @@ const numberFormat = new Intl.NumberFormat();
 const format = (value: string) => numberFormat.format(BigInt(value));
 const durabilities = { sync: "Synchronous", group_commit: "Group commit", interval: "Interval", async: "Asynchronous" };
 
-export function DatabaseManagement({ database, bearer, serverAdmin, changed, deleted }: {
+export function DatabaseManagement({ database, bearer, serverAdmin, changed, deleted, restored }: {
   database: Database; bearer: string; serverAdmin: boolean; changed: () => void; deleted: () => void;
+  restored: (database: Database) => void;
 }) {
   const { id, name } = database;
   const [view, setView] = useState<View>({ kind: "loading" });
@@ -24,6 +27,7 @@ export function DatabaseManagement({ database, bearer, serverAdmin, changed, del
   const [busy, setBusy] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
   const [confirmation, setConfirmation] = useState("");
+  const [permissions, setPermissions] = useState(false);
   const mutation = useRef<AbortController | null>(null);
 
   useEffect(() => () => mutation.current?.abort(), []);
@@ -117,6 +121,7 @@ export function DatabaseManagement({ database, bearer, serverAdmin, changed, del
               {view.details.open ? "Close database" : "Open database"}
             </button>
             {serverAdmin && <button className="danger" disabled={busy} onClick={() => choose("delete")}>Delete database</button>}
+            {serverAdmin && <button className="secondary" disabled={busy} onClick={() => setPermissions(true)}>Edit permissions</button>}
           </div>
         </> : <p>Operation metrics {view.details.operation_metrics ? "enabled" : "disabled"}.</p>}
         {notice && <p role="status">{notice}</p>}
@@ -142,7 +147,10 @@ export function DatabaseManagement({ database, bearer, serverAdmin, changed, del
       </form>
     </Dialog>}
   </section>
-    {view.kind === "ready" && view.details.open && view.details.can_manage && database.mode !== "memory" &&
-      <MaintenanceActions database={database} bearer={bearer} />}
+    {permissions && serverAdmin && <PermissionEditor database={database} bearer={bearer} dismiss={() => setPermissions(false)} />}
+    {view.kind === "ready" && view.details.can_manage && database.mode !== "memory" &&
+      <MaintenanceActions database={database} bearer={bearer} open={view.details.open} serverAdmin={serverAdmin} restored={restored} />}
+    {view.kind === "ready" && view.details.open && view.details.can_manage &&
+      <RawTransfer database={database} bearer={bearer} />}
   </>;
 }

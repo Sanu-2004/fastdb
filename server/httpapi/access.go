@@ -95,6 +95,11 @@ func (s *Server) databasePermissions(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, fastdb.InvalidArgument)
 		return
 	}
+	expectedID, err := databaseTargetID(r)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
 	var result databaseGrants
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
@@ -107,15 +112,24 @@ func (s *Server) databasePermissions(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, r, err)
 			return
 		}
+		if expectedID != "" && entry.ID != expectedID {
+			writeAPIError(w, r, fastdb.Conflict)
+			return
+		}
 		result.Grants = entry.Permissions
 		if result.Grants == nil {
 			result.Grants = make(map[string]registry.Permission)
 		}
 	case http.MethodPut:
-		if err := s.decodeAction(w, r, &result); err != nil {
+		var input struct {
+			databaseGrants
+			Expected map[string]registry.Permission `json:"expected_grants"`
+		}
+		if err := s.decodeAction(w, r, &input); err != nil {
 			writeAPIError(w, r, err)
 			return
 		}
+		result = input.databaseGrants
 		if result.Grants == nil {
 			writeAPIError(w, r, fastdb.InvalidArgument)
 			return
@@ -124,7 +138,7 @@ func (s *Server) databasePermissions(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, r, err)
 			return
 		}
-		if err := s.registry.SetAPIKeyGrants(name, result.Grants); err != nil {
+		if err := s.registry.SetAPIKeyGrantsIf(name, expectedID, input.Expected, result.Grants); err != nil {
 			writeAPIError(w, r, err)
 			return
 		}

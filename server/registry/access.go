@@ -167,10 +167,24 @@ func (r *Registry) RevokeAPIKey(id string) error {
 
 // SetAPIKeyGrants replaces grants and requires all principals to be active keys.
 func (r *Registry) SetAPIKeyGrants(name string, grants map[string]Permission) error {
+	return r.SetAPIKeyGrantsIf(name, "", nil, grants)
+}
+
+// SetAPIKeyGrantsIf checks the selected registration and reviewed assignments
+// under the same lock as their replacement. A nil expected map disables that check.
+func (r *Registry) SetAPIKeyGrantsIf(name, expectedID string, expected, grants map[string]Permission) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.usable(); err != nil {
 		return err
+	}
+	entry, ok := r.entries[name]
+	if !ok {
+		return fastdb.NotFound
+	}
+	if (expectedID != "" && entry.ID != expectedID) ||
+		(expected != nil && !maps.Equal(expected, entry.Permissions)) {
+		return fastdb.Conflict
 	}
 	for id := range grants {
 		if r.keys[id].ID == "" {

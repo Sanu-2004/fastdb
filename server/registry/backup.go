@@ -155,6 +155,11 @@ func (r *Registry) CreateBackup(ctx context.Context, source, expectedID string) 
 
 // ListBackups returns published backups owned by the current source registration.
 func (r *Registry) ListBackups(source string) ([]BackupInfo, error) {
+	return r.ListBackupsIfID(source, "")
+}
+
+// ListBackupsIfID lists backups tied to the selected registration.
+func (r *Registry) ListBackupsIfID(source, expectedID string) ([]BackupInfo, error) {
 	if !r.transfer.TryLock() {
 		return nil, fastdb.Busy
 	}
@@ -162,6 +167,9 @@ func (r *Registry) ListBackups(source string) ([]BackupInfo, error) {
 	entry, err := r.Lookup(source)
 	if err != nil {
 		return nil, err
+	}
+	if expectedID != "" && entry.ID != expectedID {
+		return nil, fastdb.Conflict
 	}
 	ids, err := r.backupIDs()
 	if err != nil {

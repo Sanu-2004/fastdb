@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { createApi, StudioApiError } from "../src/api.ts";
 import * as binary from "../src/binary.ts";
 
@@ -407,4 +408,36 @@ test("rejects invalid storage file data and inconsistent continuations", async (
   await assert.rejects(api.listStorage(db, { limit: 1, generation: "4", offset: "1" }, ""), { code: "invalid_response" });
   payload = { generation: "0", files: [] };
   assert.deepEqual(await api.listStorage(db, { limit: 1 }, ""), payload);
+});
+
+test("verifies exact streamed export bytes and rejects damaged terminal frames", async () => {
+  const db = { id: "11".repeat(16), name: "archive", mode: "lsm", state: "ready", operation_metrics: false } as const;
+  const header = '{"type":"header","format":"fastdb-raw-jsonl-v1","revision":"1"}\n';
+  const record = '{"type":"record","key":"AA","value":"AP8","revision":"1"}\n';
+  const digest = createHash("sha256").update(record).digest("hex");
+  const terminal = JSON.stringify({ type: "end", count: 1, sha256: digest }) + "\n";
+  let source = header + record + terminal;
+  const api = createApi(async (path, options) => {
+    assert.equal(path, "/api/v1/databases/archive/export");
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-ID"), db.id);
+    const encoded = new TextEncoder().encode(source);
+    return new Response(new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < encoded.length; i += 13) controller.enqueue(encoded.subarray(i, i + 13));
+        controller.close();
+      },
+    }), { headers: { "Content-Type": "application/x-ndjson" } });
+  });
+  const progress: number[] = [];
+  const downloaded = await api.exportRaw(db, "AA", "admin", (bytes) => progress.push(bytes));
+  assert.equal(downloaded.count, 1);
+  assert.equal(await downloaded.file.text(), source);
+  assert.equal(progress.at(-1), source.length);
+  assert.ok(progress.length > 1);
+
+  for (const broken of [header + record, source.replace("AP8", "AAA"), source + "\n",
+    header + record + '{"type":"error","code":"limit_exceeded"}\n']) {
+    source = broken;
+    await assert.rejects(api.exportRaw(db, "", "admin", () => {}), { code: "invalid_export" });
+  }
 });

@@ -14,20 +14,25 @@ func (s *Server) databaseBackups(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, fastdb.InvalidArgument)
 		return
 	}
+	id, err := databaseTargetID(r)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
 	switch r.Method {
 	case http.MethodPost:
 		if r.Header.Get("Prefer") == "respond-async" {
 			s.submitMaintenance(w, r, "backup")
 			return
 		}
-		info, err := s.registry.CreateBackup(r.Context(), r.PathValue("db"), "")
+		info, err := s.registry.CreateBackup(r.Context(), r.PathValue("db"), id)
 		if err != nil {
 			writeAPIError(w, r, err)
 			return
 		}
 		writeJSON(w, r, http.StatusCreated, info)
 	case http.MethodGet, http.MethodHead:
-		backups, err := s.registry.ListBackups(r.PathValue("db"))
+		backups, err := s.registry.ListBackupsIfID(r.PathValue("db"), id)
 		if err != nil {
 			writeAPIError(w, r, err)
 			return

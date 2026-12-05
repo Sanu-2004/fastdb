@@ -3834,3 +3834,24 @@ In the V139 Docker workflow, `go vet ./...`, `go test -count=1 ./...`,
 Studio unit suite passed 24 tests and the production build passed.
 `npm run test:browser -- --repeat-each=2` passed all 19 browser
 flows twice (38/38 in 1.0 minute).
+
+### P7.8 backups, transfers and permissions (V143)
+
+On `1846506`, the production build, 24 unit tests and 19 live browser
+flows passed. New Playwright cases timed out on absent admin controls.
+The new HTTP case received 400 for the unknown grant precondition.
+
+The final runs verified a real durable backup, a rejected restore
+to an existing name and a successful restore with the captured
+binary bytes in a new database. A prefixed export round-tripped
+binary data through the file upload, and an incomplete import made
+no changes. The client unit case verified exact streamed bytes and
+rejected a missing trailer, checksum mismatch, trailing data and
+server terminal error. A named key gained write access, then lost it
+after removal. Stale grants could not overwrite an intervening edit.
+
+The V139 Docker workflow passed `go vet ./...`, `go test -count=1 ./...`,
+`go test -race -count=3 ./...`, `GOEXPERIMENT=cgocheck2 go test -count=1 ./...`,
+and the OpenAPI contract for 46 paths, 90 operations and 20 examples.
+Studio passed 25 unit tests, the strict production build, and all 22
+browser flows twice (44/44 in 1.4 minutes).

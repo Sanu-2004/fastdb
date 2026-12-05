@@ -1,5 +1,6 @@
 import { canonicalBase64URL, encodeBase64URL } from "./binary.ts";
 import { jsonMembers } from "./jsonSource.ts";
+import { maxRawTransferBytes, rawTransferMedia, readRawExport } from "./rawTransfer.ts";
 
 export type StorageMode = "memory" | "memory_persistent" | "lsm";
 
@@ -198,6 +199,20 @@ export interface MaintenanceJob {
 }
 
 export type StorageMaintenance = "flush" | "compact" | "checkpoint";
+export interface Backup {
+  id: string;
+  source_id: string;
+  bytes: string;
+  revision: string;
+}
+
+export interface NamedKey {
+  id: string;
+  name: string;
+}
+
+export type Permission = "read" | "write" | "admin";
+export type Grants = Record<string, Permission>;
 
 export interface SchemaViolation {
   instance_path: string;
@@ -269,12 +284,14 @@ export class StudioApiError extends Error {
 }
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | `/api/v1/jobs/${string}` | "/api/v1/system/info" | "/ready";
+type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | `/api/v1/jobs/${string}` |
+  `/api/v1/backups/${string}/restore` | "/api/v1/auth/keys" | "/api/v1/system/info" | "/ready";
 type Action = {
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   source?: string;
-  media?: "application/json" | "application/json-patch+json";
+  file?: Blob;
+  media?: "application/json" | "application/json-patch+json" | typeof rawTransferMedia;
   ifMatch?: string;
   databaseID?: string;
   collectionID?: string;
@@ -455,11 +472,28 @@ function maintenanceJob(value: unknown): value is MaintenanceJob {
   if (!index && (typeof value.operation !== "string" || !["flush", "compact", "checkpoint", "backup", "restore"].includes(value.operation))) return false;
   if (index && (typeof value.collection !== "string" || !databaseName.test(value.collection) ||
       (value.state === "succeeded" && !indexID(value.resource_id)))) return false;
+  if ((value.operation === "backup" || value.operation === "restore") && value.state === "succeeded" &&
+      (typeof value.resource_id !== "string" || !databaseID.test(value.resource_id))) return false;
   return (value.started_at === undefined || typeof value.started_at === "string") &&
     (value.finished_at === undefined || typeof value.finished_at === "string") &&
     (value.error_code === undefined || typeof value.error_code === "string") &&
     (value.resource_id === undefined || (index ? indexID(value.resource_id) :
       typeof value.resource_id === "string" && databaseID.test(value.resource_id)));
+}
+
+function namedKey(value: unknown): value is NamedKey {
+  return object(value) && typeof value.id === "string" && databaseID.test(value.id) &&
+    typeof value.name === "string" && databaseName.test(value.name);
+}
+
+function grants(value: unknown): value is Grants {
+  return object(value) && Object.keys(value).length <= 32 && Object.entries(value).every(([id, role]) =>
+    databaseID.test(id) && (role === "read" || role === "write" || role === "admin"));
+}
+
+function backup(value: unknown, source: string): value is Backup {
+  return object(value) && typeof value.id === "string" && databaseID.test(value.id) && value.source_id === source &&
+    counter(value.bytes) && value.bytes !== "0" && counter(value.revision);
 }
 
 function jobsPath(id: string): ApiPath {
@@ -574,10 +608,12 @@ export function createApi(fetcher: Fetch = fetch) {
       if (!databaseID.test(action.incarnation)) throw new TypeError("Invalid FastDB database incarnation.");
       headers.set("FastDB-Database-Incarnation", action.incarnation);
     }
-    if (action?.body !== undefined || action?.source !== undefined) headers.set("Content-Type", action?.media ?? "application/json");
+    if (action?.body !== undefined || action?.source !== undefined || action?.file !== undefined) {
+      headers.set("Content-Type", action.media ?? "application/json");
+    }
     if (action?.ifMatch !== undefined) headers.set("If-Match", action.ifMatch);
     const result = await fetcher(path, {
-      method: action?.method ?? "GET", body: action?.source ?? JSON.stringify(action?.body), headers, signal,
+      method: action?.method ?? "GET", body: action?.file ?? action?.source ?? JSON.stringify(action?.body), headers, signal,
       credentials: "omit", redirect: "error", cache: "no-store",
     });
     if (!result.ok) {
@@ -593,6 +629,18 @@ export function createApi(fetcher: Fetch = fetch) {
   async function request(path: ApiPath, signal?: AbortSignal, key = "", action?: Action): Promise<unknown> {
     const result = await fetchRequest(path, signal, key, action);
     return result.status === 204 ? undefined : result.json().catch(() => null);
+  }
+
+  async function queueDatabaseJob(path: ApiPath, name: string, operation: StorageMaintenance | "backup" | "restore",
+    bearer: string, signal: AbortSignal | undefined, action: Action): Promise<MaintenanceJob> {
+    const response = await fetchRequest(path, signal, bearer, { ...action, method: "POST", async: true });
+    const job: unknown = await response.json().catch(() => null);
+    if (response.status !== 202 || response.headers.get("Preference-Applied") !== "respond-async" ||
+        !maintenanceJob(job) || job.database !== name || job.operation !== operation ||
+        response.headers.get("Location") !== jobsPath(job.id)) {
+      throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid maintenance job.");
+    }
+    return job;
   }
 
   async function queueIndexJob(database: Pick<Database, "id" | "name">, collection: { id: string; name: string },
@@ -831,16 +879,68 @@ export function createApi(fetcher: Fetch = fetch) {
     async queueStorageMaintenance(database: Pick<Database, "id" | "name">, operation: StorageMaintenance,
       bearer: string, signal?: AbortSignal): Promise<MaintenanceJob> {
       const route = operation === "checkpoint" ? "checkpoints" : operation;
-      const response = await fetchRequest(`${databasePath(database.name)}/${route}`, signal, bearer, {
-        method: "POST", async: true, databaseID: database.id,
-      });
-      const job: unknown = await response.json().catch(() => null);
-      if (response.status !== 202 || response.headers.get("Preference-Applied") !== "respond-async" ||
-          !maintenanceJob(job) || job.database !== database.name || job.operation !== operation ||
-          response.headers.get("Location") !== jobsPath(job.id)) {
-        throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid maintenance job.");
+      return queueDatabaseJob(`${databasePath(database.name)}/${route}`, database.name, operation, bearer, signal,
+        { databaseID: database.id });
+    },
+    async listBackups(database: Pick<Database, "id" | "name">, bearer: string, signal?: AbortSignal): Promise<Backup[]> {
+      const data = await request(`${databasePath(database.name)}/backups`, signal, bearer, { databaseID: database.id });
+      if (!object(data) || !Array.isArray(data.backups) || data.backups.length > 16 ||
+          !data.backups.every((entry) => backup(entry, database.id))) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid backup list.");
       }
-      return job;
+      return data.backups;
+    },
+    async queueBackup(database: Pick<Database, "id" | "name">, bearer: string, signal?: AbortSignal): Promise<MaintenanceJob> {
+      return queueDatabaseJob(`${databasePath(database.name)}/backups`, database.name, "backup", bearer, signal,
+        { databaseID: database.id });
+    },
+    async queueRestore(id: string, name: string, bearer: string, signal?: AbortSignal): Promise<MaintenanceJob> {
+      if (!databaseID.test(id) || !databaseName.test(name)) throw new TypeError("Invalid FastDB restore target.");
+      return queueDatabaseJob(`/api/v1/backups/${id}/restore`, name, "restore", bearer, signal, { body: { name } });
+    },
+    async listNamedKeys(bearer: string, signal?: AbortSignal): Promise<NamedKey[]> {
+      const data = await request("/api/v1/auth/keys", signal, bearer);
+      if (!object(data) || !Array.isArray(data.keys) || data.keys.length > 128 || !data.keys.every(namedKey)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned invalid key metadata.");
+      }
+      return data.keys;
+    },
+    async getGrants(database: Database, bearer: string, signal?: AbortSignal): Promise<Grants> {
+      const data = await request(`${databasePath(database.name)}/permissions`, signal, bearer, { databaseID: database.id });
+      if (!object(data) || !grants(data.grants)) throw new StudioApiError(200, "invalid_response", "FastDB returned invalid grants.");
+      return data.grants;
+    },
+    async saveGrants(database: Database, proposed: Grants, expected: Grants, bearer: string, signal?: AbortSignal): Promise<Grants> {
+      if (!grants(proposed) || !grants(expected)) throw new TypeError("Invalid FastDB grants.");
+      const data = await request(`${databasePath(database.name)}/permissions`, signal, bearer,
+        { databaseID: database.id, method: "PUT", body: { grants: proposed, expected_grants: expected } });
+      if (!object(data) || !grants(data.grants)) throw new StudioApiError(200, "invalid_response", "FastDB returned invalid grants.");
+      return data.grants;
+    },
+    async importRaw(database: Database, file: Blob, bearer: string, signal?: AbortSignal): Promise<{ imported: number; revision: string }> {
+      if (file.size === 0 || file.size > maxRawTransferBytes) throw new TypeError("Select a FastDB export file up to 4 MiB.");
+      const data = await request(`${databasePath(database.name)}/import`, signal, bearer,
+        { databaseID: database.id, method: "POST", file, media: rawTransferMedia });
+      if (!object(data) || typeof data.imported !== "number" || !Number.isInteger(data.imported) ||
+          data.imported < 0 || data.imported > 4096 || !counter(data.revision)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned invalid import results.");
+      }
+      return { imported: data.imported, revision: data.revision };
+    },
+    async exportRaw(database: Database, prefix: string, bearer: string, progress: (bytes: number) => void,
+      signal?: AbortSignal): Promise<{ file: Blob; count: number }> {
+      if (!canonicalBase64URL(prefix)) throw new TypeError("Enter a valid base64url prefix.");
+      const response = await fetchRequest(`${databasePath(database.name)}/export`, signal, bearer,
+        { databaseID: database.id, method: "POST", body: { format: "raw_jsonl", prefix } }, rawTransferMedia);
+      if (!response.body || response.headers.get("Content-Type") !== rawTransferMedia) {
+        throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid export response.");
+      }
+      try {
+        return await readRawExport(response.body, progress);
+      } catch (error) {
+        throw new StudioApiError(response.status, "invalid_export", error instanceof SyntaxError ? "The export contains malformed JSON." :
+          error instanceof Error ? error.message : "Could not verify the export.");
+      }
     },
     async cancelJob(id: string, bearer: string, signal?: AbortSignal): Promise<void> {
       await fetchRequest(jobsPath(id), signal, bearer, { method: "DELETE" });

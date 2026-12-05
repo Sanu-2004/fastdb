@@ -219,6 +219,11 @@ list. The database list and scoped operations follow current grants.
 | `GET /api/v1/databases/{db}/permissions` | Read the database's `grants` map. |
 | `PUT /api/v1/databases/{db}/permissions` | Replace the map with `{"grants":{"<key ID>":"read"}}`. An empty map clears all grants. |
 
+Send `FastDB-Database-ID` to bind a permissions read or write to a
+selected registration. On replacement, send the reviewed grants as
+`expected_grants` to compare them under the same registry lock as
+the replacement. A mismatch returns 409 and applies no changes.
+
 Up to 128 keys may be active. A database accepts up to 32 grants.
 Keys have an immutable ID. Reusing a revoked name creates a fresh ID
 without inherited grants. Subsequent requests with a revoked credential
@@ -452,6 +457,8 @@ the source by prefix and submit each stream independently.
 | `POST /api/v1/backups/{backup}/restore` | Restore the managed artifact into a new database named in `{"name":"restored"}`. Returns `201` with the new registration. An existing name returns `409`. |
 
 The source's database administrators can create and list its backups.
+Supply `FastDB-Database-ID` to guard backup creation or listing
+against replacement of the source registration.
 Restore requires server administrator access. Both POST operations
 support `Prefer: respond-async`. The restore destination receives a new
 registration ID and starts with no grants. It keeps the source's

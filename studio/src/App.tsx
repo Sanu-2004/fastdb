@@ -43,6 +43,14 @@ export function App() {
   const [statsVersion, setStatsVersion] = useState(0);
   const pending = useRef<AbortController | null>(null);
   const selected = view.kind === "ready" ? view.databases.find((db) => db.id === selectedID) : undefined;
+  const addRestored = useCallback((database: Database) => {
+    setView((current) => {
+      if (current.kind !== "ready") return current;
+      const databases = [...current.databases.filter((entry) => entry.name !== database.name), database];
+      databases.sort((a, b) => a.name.localeCompare(b.name));
+      return { kind: "ready", databases };
+    });
+  }, []);
 
   const refresh = useCallback(async (bearer: string) => {
     pending.current?.abort();
@@ -176,7 +184,7 @@ export function App() {
       }} />}
       {selected && <>
         <DatabaseDashboard key={`${selected.id}-${statsVersion}`} name={selected.name} bearer={key} />
-        <DatabaseManagement key={selected.id} database={selected} bearer={key} serverAdmin={serverAdmin}
+        <DatabaseManagement key={selected.id} database={selected} bearer={key} serverAdmin={serverAdmin} restored={addRestored}
           changed={() => setStatsVersion((previous) => previous + 1)} deleted={() => {
             setSelectedID(null);
             void refresh(key);
