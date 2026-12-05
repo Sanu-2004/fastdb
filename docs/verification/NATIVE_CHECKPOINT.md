@@ -3407,3 +3407,38 @@ go test -race -count=20 -run '^TestAuthenticatedRestartAndRestoreIsolation' ./se
 GOEXPERIMENT=cgocheck2 go test -count=1 ./...
 ctest --test-dir /build --output-on-failure
 ```
+
+## P6.9 live OpenAPI and API acceptance (V127)
+
+Started from `52772ef`. The Docker daemon had no cached image.
+The archived checkpoint build passed native CTest and stopped at the
+Go verification command before any Go results. A temporary image
+using the pinned Go and installed native SDK stages reproduced six
+missing live response declarations. The final standard Dockerfile
+built successfully from the checkout.
+
+The final `fastdb-go-test:p69-complete` build passed 163 Go tests, 35
+native tests, formatting, vet, five full race repetitions, cgocheck2
+and server compilation. Ten focused live-contract and restart
+race repetitions passed in 12.409 seconds.
+
+The live tests loaded the authenticated OpenAPI document and compiled
+its response schemas. They checked document mutations and stale ETags,
+cursor pagination, scoped access and grant removal, body and query
+limits, rate and concurrency saturation, and unchanged raw values
+after rejection. V125's pinned official schema again validated all
+42 paths, 82 operations and 20 request examples.
+
+A compiled-server smoke restarted a server process with the same
+authenticated data root in both LSM and persistent-memory modes. It
+reopened the source with newer bytes and restored the older captured
+binary bytes into a fresh database.
+
+```sh
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p69-complete .
+go test -count=1 -run '^TestLiveOpenAPI|^TestAuthenticatedRestartAndRestoreIsolation' ./server/httpapi
+go test -race -count=10 -run '^TestLiveOpenAPI|^TestAuthenticatedRestartAndRestoreIsolation' ./server/httpapi
+python3 tests/openapi_contract.py server/httpapi/openapi.json .fastdb-openapi-official.json
+docker run --rm -i --network none fastdb-go-test:p69-complete python3 -
+```

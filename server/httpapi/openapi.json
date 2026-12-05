@@ -26,6 +26,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -38,8 +50,20 @@
           "200": {
             "description": "Contract response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -70,6 +94,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -82,8 +118,20 @@
           "200": {
             "description": "Database list response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -136,6 +184,21 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -174,8 +237,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "404": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -203,11 +281,26 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
           "404": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimitHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
           },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -237,6 +330,21 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -248,6 +356,18 @@
         "responses": {
           "204": {
             "description": "Operation completed."
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -287,6 +407,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -299,8 +431,20 @@
           "200": {
             "description": "Backup list response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -347,11 +491,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
           },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
           "503": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -392,8 +545,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -407,8 +572,20 @@
           "200": {
             "description": "Checkpoint inventory response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -448,8 +625,20 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -535,8 +724,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -593,6 +797,21 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -648,8 +867,20 @@
           "400": {
             "$ref": "#/components/responses/Error"
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "413": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -677,8 +908,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "404": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -692,8 +935,20 @@
           "200": {
             "description": "Job response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -704,8 +959,20 @@
           "204": {
             "description": "Job canceled."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -729,6 +996,9 @@
               }
             }
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -742,8 +1012,11 @@
           "200": {
             "description": "Response headers."
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -765,7 +1038,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -781,10 +1054,10 @@
             "description": "Response headers."
           },
           "503": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
           },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -805,6 +1078,15 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -818,8 +1100,17 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -840,6 +1131,9 @@
               }
             }
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -853,8 +1147,11 @@
           "200": {
             "description": "Response headers."
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -875,6 +1172,9 @@
               }
             }
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -888,8 +1188,11 @@
           "200": {
             "description": "Response headers."
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -910,6 +1213,9 @@
               }
             }
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -923,8 +1229,11 @@
           "200": {
             "description": "Response headers."
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -945,6 +1254,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -958,8 +1279,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -992,6 +1325,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1005,8 +1350,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -1054,6 +1411,21 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1073,6 +1445,18 @@
         "responses": {
           "204": {
             "description": "Operation completed."
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1101,6 +1485,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1114,8 +1510,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -1147,8 +1555,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
           "503": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1173,11 +1593,23 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
           "503": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1206,6 +1638,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1219,8 +1663,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -1249,6 +1705,21 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1276,6 +1747,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1289,8 +1772,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -1325,8 +1820,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1341,8 +1848,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       }
@@ -1360,6 +1879,18 @@
         "responses": {
           "204": {
             "description": "Operation completed."
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1381,8 +1912,17 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
           "503": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1432,8 +1972,20 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1483,8 +2035,20 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1546,11 +2110,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
           "413": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1613,8 +2189,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1657,8 +2248,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "413": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1695,6 +2298,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1716,8 +2331,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -1765,8 +2392,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1798,6 +2440,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -1811,8 +2465,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -1834,8 +2500,23 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1894,11 +2575,26 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1941,8 +2637,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "404": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -1965,11 +2673,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
           "404": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
           },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -2014,14 +2734,29 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "412": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
           },
           "422": {
             "$ref": "#/components/responses/Error"
           },
           "428": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2092,11 +2827,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
           "412": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
           },
           "422": {
             "$ref": "#/components/responses/Error"
@@ -2105,7 +2849,10 @@
             "$ref": "#/components/responses/Error"
           },
           "429": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2125,11 +2872,23 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "412": {
             "$ref": "#/components/responses/Error"
           },
           "428": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2208,11 +2967,26 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
           "422": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2249,6 +3023,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -2267,8 +3053,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -2304,8 +3102,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2349,6 +3162,21 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2395,6 +3223,21 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2450,11 +3293,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
           "413": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2499,6 +3354,21 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -2540,6 +3410,18 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -2553,8 +3435,20 @@
           "200": {
             "description": "Response headers."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
           "default": {
-            "$ref": "#/components/responses/Error"
+            "$ref": "#/components/responses/ErrorHeaders"
           }
         }
       },
@@ -2599,8 +3493,23 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResourceLimit"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2628,8 +3537,20 @@
           "204": {
             "description": "Operation completed."
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2671,8 +3592,20 @@
               }
             }
           },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -2853,6 +3786,126 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "AuthenticationRequired": {
+        "description": "A valid bearer key is required.",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Bearer authentication challenge.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PermissionDenied": {
+        "description": "The request origin or caller's permission does not allow this operation.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ResourceLimit": {
+        "description": "A request, response, or storage operation exceeded its configured limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Request admission or endpoint capacity was exhausted.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying when the server supplies a retry hint.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "The server or the requested database cannot serve the request at this time.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying when the server supplies a retry hint.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ErrorHeaders": {
+        "description": "FastDB error response with a stable code."
+      },
+      "AuthenticationRequiredHeaders": {
+        "description": "A valid bearer key is required.",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Bearer authentication challenge.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PermissionDeniedHeaders": {
+        "description": "The request origin or caller's permission does not allow this operation."
+      },
+      "ResourceLimitHeaders": {
+        "description": "A request, response, or storage operation exceeded its configured limit."
+      },
+      "RateLimitedHeaders": {
+        "description": "Request admission or endpoint capacity was exhausted.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying when the server supplies a retry hint.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "ServiceUnavailableHeaders": {
+        "description": "The server or the requested database cannot serve the request at this time.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying when the server supplies a retry hint.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         }
