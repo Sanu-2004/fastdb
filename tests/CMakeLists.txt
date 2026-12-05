@@ -73,6 +73,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "${PROJECT_SOURCE_DIR}/src/storage")
     fastdb_test(fastdb_differential native/differential.c fastdb_static "integration;recovery")
     target_link_options(fastdb_differential PRIVATE -Wl,--wrap=fdb_read_time)
+    fastdb_test(fastdb_lsm_stress native/lsm_stress.c fastdb_static "integration;concurrency;recovery")
     fastdb_test(fastdb_lsm_fault native/lsm_fault.c fastdb_static "integration;fault;recovery")
     target_include_directories(fastdb_lsm_fault PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
         "${PROJECT_SOURCE_DIR}/src/storage")

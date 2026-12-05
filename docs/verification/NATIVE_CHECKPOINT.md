@@ -4081,3 +4081,64 @@ TTL, snapshot time, CAS, conditional batches, scan pages and reopen.
 The release run passed all 1,200,000 steps. A separate full build with
 the same compiler and options passed 37/37 in 1.29 seconds using
 `ctest --test-dir /tmp/native --output-on-failure --no-tests=error`.
+
+### P8.3 concurrent LSM stress starter (V152)
+
+On the older `fastdb-go-test:p710` image, CTest exited 8 for the missing
+`fastdb_lsm_stress` case before its registration. The new case was
+built from `5c12593` plus the test and its CMake registration. Four
+writers update disjoint binary key pairs in synchronous batches. A
+reader checks sorted coverage, pair values, adjacent revisions, and
+monotonic progress. Phase barriers let foreground flush and compaction
+run during the second half of each write phase. After quiescing the
+workers, the test checks the global revision and verifies every pair's
+final value and exact member revisions after close and reopen.
+
+The Linux x86-64 WSL2 container used overlayfs. Run the commands below
+from the read-only checkout in `fastdb-native-toolchain:p81-clang`.
+
+```sh
+profile() {
+    CC="$1" cmake -S . -B /tmp/stress -DCMAKE_BUILD_TYPE="$2" \
+        -DFASTDB_ENABLE_LZ4="$3" -DFASTDB_ENABLE_ZSTD="$3" &&
+    cmake --build /tmp/stress --parallel 4 &&
+    ctest --test-dir /tmp/stress -R '^fastdb_lsm_stress$' -V \
+        --repeat until-fail:5 --no-tests=error &&
+    ctest --test-dir /tmp/stress --output-on-failure --no-tests=error
+}
+# Use a fresh container per profile.
+profile gcc Release ON
+profile clang Debug OFF
+```
+
+Each focused run passed 1,024 batches (2,048 writes) and 128 scans,
+with nine flush publications, 54 compaction publications, and final
+revision 2056. The FD count returned to its baseline after both closes.
+
+| Profile | Focused runs passed | Full suite passed | Process peak RSS (KiB) | Highest sampled engine charge (bytes) | Highest sampled process FD count |
+|---|---:|---:|---:|---:|---:|
+| GCC 12.2 Release | 5/5 | 38/38 | 2,548–2,616 | 347,922 | 9 |
+| Clang 14.0.6 Debug | 5/5 | 38/38 | 2,580–2,648 | 347,820 | 10 |
+
+The five overlayfs repeats took 28.00 seconds with GCC and 27.58 seconds
+with Clang. The full suites took 67.65 and 68.00 seconds respectively.
+The samples use the `memory_bytes` field from `fastdb_stats` and
+`/proc/self/fd` after scans and around reopen. The limits were 2,097,152 engine bytes and 20
+engine FDs, with four baseline process FDs. The RSS measurement is the
+Linux `getrusage` process high-water mark. Engine bytes and FD counts
+are sampled observations. The four writers use eight live keys.
+
+The GCC Debug TSan build in the same image used a disposable tmpfs and
+the V062 container mapping workaround (`--security-opt seccomp=unconfined`).
+
+```sh
+CC=gcc cmake -S . -B /tmp/stress-tsan -DCMAKE_BUILD_TYPE=Debug \
+    -DFASTDB_SANITIZER=thread -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+cmake --build /tmp/stress-tsan --target fastdb_lsm_stress --parallel 4
+TSAN_OPTIONS=halt_on_error=1 setarch x86_64 -R ctest --test-dir /tmp/stress-tsan \
+    -R '^fastdb_lsm_stress$' -V --repeat until-fail:5 --no-tests=error
+```
+
+TSan passed five executions in 0.84 seconds with no race reports.
+G09 still requires the sustained concurrency and larger-than-budget
+merge measurement.

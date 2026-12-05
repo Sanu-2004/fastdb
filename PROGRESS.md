@@ -5,7 +5,7 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `ca59392` / `main`. V151 verifies the release-scale differential run.
+**Last verified base commit / branch:** `5c12593` / `main`. V152 verifies the concurrent LSM stress starter.
 **Current milestone:** P8 — release hardening and integration evidence.\
 **Next task:** P8.3 — concurrent LSM stress and large-dataset resource measurement.
 
@@ -179,7 +179,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 |---|---|---|---|
 | P8.1 | Complete regression/unit/integration suite on GCC and Clang. | DONE | V148 and V149 verify all 36 cases in the Release and Debug profiles of GCC and Clang with both codecs disabled and enabled. Includes installed static/shared consumers. |
 | P8.2 | Million-operation differential run, reproducible seed and result; snapshot/TTL/batch coverage. | DONE | V150 verifies the independent model and V151 passes 1,200,000 steps with seed `0x4d595df4` across all three modes. |
-| P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | TODO | — |
+| P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | IN_PROGRESS | V152 verifies concurrent synchronous LSM batches, scans, maintenance and exact reopen with resource samples. Sustained stress and large-dataset merge measurements remain. |
 | P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | TODO | — |
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | TODO | — |
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | TODO | — |
@@ -204,7 +204,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G06 | Atomic batches/CAS/snapshots/scans, concurrent read/write correctness | PASS | V067–V068 cover complete batches, CAS, memory and LSM snapshots, merged scans and concurrent snapshot/maintenance fixtures. Release stress remains in G08/G09. |
 | G07 | Fault injection and process-kill recovery; acknowledged durable state retained | PASS | V041 covers 28 process-kill scenarios across flush, checkpoint and compaction. V083 adds nine tiered compaction boundaries. |
 | G08 | 1M-operation differential run with seed and reference model | PASS | V151 passed 400,000 model steps per storage mode in 33.09 seconds. |
-| G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 covers a deterministic multilevel merge larger than the engine budget. P8.3 tracks release-scale concurrent stress, RSS and FD measurements. |
+| G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 verifies a deterministic multilevel merge larger than the engine budget. V152 measures the concurrent eight-key starter. Sustained load and release-scale merge measurement remain. |
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
@@ -374,6 +374,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V149 | 2026-12-06 / P8.1 completion on `cfeae72` | Fresh Clang Release and GCC/Clang Debug with both codec settings, full native CTest and installed consumers. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p81-native-compiler-matrix-v149). | PASS | 36/36 in each of six profiles, 216/216 total. |
 | V150 | 2026-12-06 / P8.2 differential model on `327eea8` | Test-first reference model, GCC Release/Clang Debug native suites, second seed and GCC ASan/UBSan/LSan. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p82-seeded-differential-model-v150). | PASS | 37/37 in both full suites. Two seeds passed on memory, persistent memory and LSM. The default seed passed sanitizer coverage. |
 | V151 | 2026-12-06 / P8.2 release differential run on `ca59392` | GCC 12.2 Release, both codecs enabled, isolated Linux Docker tmpfs. [Seed, commands and results](docs/verification/NATIVE_CHECKPOINT.md#p82-million-operation-differential-run-v151). | PASS | Default CTest and 4,096-step pilot passed. Seed `0x4d595df4` passed 1,200,000 steps in 33.09 seconds, ending at revision 180210 in each mode. Full native suite passed 37/37. |
+| V152 | 2026-12-06 / P8.3 LSM stress starter on `5c12593` with new test | Four batch writers, reader and maintenance on Linux Docker overlayfs. GCC Release and Clang Debug suites plus GCC TSan repeats on tmpfs. [Commands and measurements](docs/verification/NATIVE_CHECKPOINT.md#p83-concurrent-lsm-stress-starter-v152). | PASS | Both full suites passed 38/38. Five focused executions passed under each compiler and five more under TSan. Per run, 1,024 batches and 128 scans passed, with nine flushes, 54 compactions and exact reopen at revision 2056. The highest uninstrumented RSS was 2,648 KiB. The highest sampled engine charge and process FD count were 347,922 bytes and 10 FDs. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1140,14 +1141,20 @@ These are deliberate boundaries, not completed features:
 - Verified the V150 starter on `ca59392`. The default case and a 4,096-step-per-mode pilot passed before the release run.
 - V151 passed 400,000 steps each for memory, persistent memory and LSM, with seed `0x4d595df4`. The workload retained point checks, TTL and snapshot visibility, conditional batches, scans, maintenance and durable reopen. The full GCC Release native suite passed 37/37. P8.2 and G08 meet their acceptance criteria.
 
+### Session 105 — 2026-12-06 — Start concurrent LSM stress
+
+- Pushed the P8.2 evidence as `5c12593`. Added the stress test first. The prior Docker test registry returned exit 8 for the absent test before CMake registration.
+- The test uses binary key pairs, phase barriers and synchronous commits. It verifies batch coherence and scan progress during maintenance and compares final values and revisions after reopen. It samples engine-accounted bytes and process FDs, checks for descriptor leaks across both closes and records process peak RSS.
+- V152 passed both 38-case suites and all 15 focused executions, including five with TSan. The workload uses eight live keys. P8.3 remains IN_PROGRESS pending sustained load and the larger-than-budget merge measurement.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
 - **Next task ID:** P8.3.
-- **Next action:** Register a concurrent LSM stress test with atomic batch writers, coherent scans, flush and compaction, and exact reopen checks. Capture RSS, engine-accounted memory and open FDs. Use V073's measured merge fixture as the starting point for the larger-than-budget release workload.
-- **Next commands:** Build the starter with GCC Release and run its CTest with `-V --repeat until-fail:5 --no-tests=error`. Run the full native suite with `--output-on-failure --no-tests=error`.
-- **Last verified good checkpoint:** V151 release-scale differential run and full GCC Release suite. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p82-million-operation-differential-run-v151) records commands and outcomes.
-- **Working-tree state:** V151 adds verification records without changing the engine. Confirm with `git status --short --branch`.
+- **Next action:** Extend the workload with a sustained run and more live keys. Scale the V073 `tests/native/read_view.c` gated merge so its input bytes substantially exceed the configured engine cap. Sample engine charge and FDs while the merge is pinned, record uninstrumented peak RSS and elapsed time, and verify backpressure and retained values after reopen.
+- **Next commands:** Reproduce the starter and merge fixture with `ctest --test-dir <build> -R '^fastdb_(lsm_stress|read_view)$' -V --no-tests=error`. Keep their bounded CTest defaults and record the exact larger workload command, limits, filesystem and measured totals when producing G09 evidence.
+- **Last verified good checkpoint:** V152 concurrent starter and two full native suites, plus V151 release-scale differential run. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p83-concurrent-lsm-stress-starter-v152) records commands and outcomes.
+- **Working-tree state:** V152 adds one test, its CMake registration and verification records. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
