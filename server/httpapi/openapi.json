@@ -1,0 +1,925 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FastDB HTTP API",
+    "version": "1.0.0",
+    "description": "FastDB storage and transfer API. This checkpoint covers database discovery and creation, raw key access, maintenance jobs, and transfers."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPI",
+        "summary": "Read this API contract",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headOpenAPI",
+        "summary": "Read the API contract headers",
+        "responses": {
+          "200": {
+            "description": "Contract response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases": {
+      "get": {
+        "operationId": "listDatabases",
+        "summary": "List authorized database registrations",
+        "responses": {
+          "200": {
+            "description": "Authorized registrations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "databases"
+                  ],
+                  "properties": {
+                    "databases": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Database"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headDatabases",
+        "summary": "Check access to the database list",
+        "responses": {
+          "200": {
+            "description": "Database list response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDatabase",
+        "summary": "Create and open a database",
+        "description": "Requires server administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "mode"
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/components/schemas/DatabaseName"
+                  },
+                  "mode": {
+                    "$ref": "#/components/schemas/StorageMode"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Database registered and opened.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/kv/{key}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Key"
+        }
+      ],
+      "get": {
+        "operationId": "getRawValue",
+        "summary": "Read a raw value",
+        "responses": {
+          "200": {
+            "description": "Raw bytes. Empty values are valid.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted decimal record revision."
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headRawValue",
+        "summary": "Get raw value length and revision",
+        "responses": {
+          "200": {
+            "description": "Value headers.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted decimal record revision."
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putRawValue",
+        "summary": "Put a raw value",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Value committed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted decimal record revision."
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRawValue",
+        "summary": "Delete a raw value",
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/backups": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "get": {
+        "operationId": "listBackups",
+        "summary": "List durable backups for this database",
+        "description": "Requires database administrator access.",
+        "responses": {
+          "200": {
+            "description": "Published backup metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "backups"
+                  ],
+                  "properties": {
+                    "backups": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Backup"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headBackups",
+        "summary": "Check access to the backup list",
+        "responses": {
+          "200": {
+            "description": "Backup list response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBackup",
+        "summary": "Capture a durable backup",
+        "description": "Requires database administrator access and an open LSM or persistent-memory database.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PreferAsync"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Backup durably published.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Job admitted. Poll the returned Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Preference-Applied": {
+                "schema": {
+                  "type": "string",
+                  "const": "respond-async"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/checkpoints": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "get": {
+        "operationId": "getCheckpoints",
+        "summary": "Read the persistent-memory checkpoint inventory",
+        "description": "Requires database administrator access.",
+        "responses": {
+          "200": {
+            "description": "Checkpoint count and bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "files",
+                    "bytes"
+                  ],
+                  "properties": {
+                    "files": {
+                      "$ref": "#/components/schemas/Revision"
+                    },
+                    "bytes": {
+                      "$ref": "#/components/schemas/Revision"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headCheckpoints",
+        "summary": "Check access to the checkpoint inventory",
+        "responses": {
+          "200": {
+            "description": "Checkpoint inventory response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "publishCheckpoint",
+        "summary": "Publish a persistent-memory checkpoint",
+        "description": "Requires database administrator access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PreferAsync"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Job admitted. Poll the returned Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Preference-Applied": {
+                "schema": {
+                  "type": "string",
+                  "const": "respond-async"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Operation completed."
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/backups/{backup}/restore": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Backup"
+        }
+      ],
+      "post": {
+        "operationId": "restoreBackup",
+        "summary": "Verify and restore a backup into a new database",
+        "description": "Requires server administrator access. Restore preserves native revisions and configuration and creates a fresh registration without grants.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PreferAsync"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/components/schemas/DatabaseName"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Restored database registered and opened.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Job admitted. Poll the returned Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Preference-Applied": {
+                "schema": {
+                  "type": "string",
+                  "const": "respond-async"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/export": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "exportRaw",
+        "summary": "Export a bounded, coherent raw snapshot",
+        "description": "Requires database administrator access. An omitted or empty prefix selects all raw keys.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "format"
+                ],
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "const": "raw_jsonl"
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]*$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Raw JSON Lines stream. Verify the completion frame before accepting the export.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "UTF-8 JSON Lines with a versioned header, ordered rows and a completion checksum. Binary fields use canonical unpadded base64url."
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/import": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "importRaw",
+        "summary": "Verify and atomically import raw JSON Lines",
+        "description": "Requires database administrator access. The entire stream is verified before applying one native batch. The target allocates new revisions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-ndjson": {
+              "schema": {
+                "type": "string"
+              },
+              "description": "UTF-8 JSON Lines with a versioned header, ordered rows and a completion checksum. Binary fields use canonical unpadded base64url."
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rows applied in one batch. Revision is zero for an empty batch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "imported",
+                    "revision"
+                  ],
+                  "properties": {
+                    "imported": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4096
+                    },
+                    "revision": {
+                      "$ref": "#/components/schemas/Revision"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Job"
+        }
+      ],
+      "get": {
+        "operationId": "getMaintenanceJob",
+        "summary": "Read a retained maintenance job",
+        "responses": {
+          "200": {
+            "description": "Job state and result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headMaintenanceJob",
+        "summary": "Check access to a retained maintenance job",
+        "responses": {
+          "200": {
+            "description": "Job response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelMaintenanceJob",
+        "summary": "Cancel a queued maintenance job",
+        "responses": {
+          "204": {
+            "description": "Job canceled."
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "FastDB bootstrap or scoped API bearer key. Explicit loopback development mode permits anonymous local access."
+      }
+    },
+    "parameters": {
+      "Database": {
+        "name": "db",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/DatabaseName"
+        }
+      },
+      "Key": {
+        "name": "key",
+        "in": "path",
+        "required": true,
+        "description": "Canonical unpadded base64url of the nonempty raw key.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "Backup": {
+        "name": "backup",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/OpaqueID"
+        }
+      },
+      "Job": {
+        "name": "job",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/OpaqueID"
+        }
+      },
+      "PreferAsync": {
+        "name": "Prefer",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "const": "respond-async"
+        }
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "FastDB error response with a stable code.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "DatabaseName": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+      },
+      "OpaqueID": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{32}$"
+      },
+      "Revision": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]{0,19})$",
+        "description": "Unsigned 64-bit integer encoded in decimal."
+      },
+      "StorageMode": {
+        "type": "string",
+        "enum": [
+          "memory",
+          "memory_persistent",
+          "lsm"
+        ]
+      },
+      "Database": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "mode",
+          "state",
+          "operation_metrics"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/StorageMode"
+          },
+          "state": {
+            "type": "string"
+          },
+          "operation_metrics": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Backup": {
+        "type": "object",
+        "required": [
+          "id",
+          "source_id",
+          "revision",
+          "bytes"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "source_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "bytes": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "required": [
+          "id",
+          "database",
+          "operation",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "flush",
+              "compact",
+              "checkpoint",
+              "backup",
+              "restore"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "canceled"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "resource_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

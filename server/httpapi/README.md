@@ -38,6 +38,15 @@ drain. Registry ownership is released after draining. Native close and
 its final durability work run synchronously. The embedded Go server
 can retry `Shutdown` after a timed-out drain.
 
+### OpenAPI contract
+
+`GET /api/v1/openapi.json` serves the bundled OpenAPI 3.1 JSON
+document. `HEAD` returns its headers. Use a valid bearer key in
+authenticated mode. The contract covers database listing and creation,
+binary raw KV, checkpoints, backups, restore, raw import and export,
+and maintenance jobs. The endpoint uses the same host, authentication
+and request admission checks as the versioned API.
+
 ### Prometheus scrape
 
 `GET /metrics` returns Prometheus text exposition version 0.0.4.

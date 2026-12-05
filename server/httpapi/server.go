@@ -171,6 +171,7 @@ func Open(config Config) (*Server, error) {
 	s.registerRoute("/api/v1/auth/keys", s.apiKeys)
 	s.registerRoute("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
 	s.registerRoute("/api/v1/jobs/{job}", s.maintenanceJob)
+	s.registerRoute("/api/v1/openapi.json", s.openapi)
 	s.registerRoute("/api/v1/backups/{backup}/restore", s.restoreDatabase)
 	s.registerRoute("/api/v1/databases", s.databases)
 	s.registerRoute("/api/v1/databases/{db}/permissions", s.databasePermissions)

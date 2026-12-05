@@ -3307,3 +3307,34 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   LD_LIBRARY_PATH=/tmp/p67-asan-install/lib go test -asan -count=1 ./...
 ctest --test-dir /tmp/p67-asan --output-on-failure
 ```
+
+## P6.8 OpenAPI contract starter (V124)
+
+Started from pushed `c4caa06`. The test-first request got 401 without
+credentials and 404 with server administrator access while the route
+was absent. The embedded contract now verifies the version, bearer
+scheme, registered storage and transfer paths, media types, HEAD
+response length and rejection of unsupported methods and queries.
+
+The `fastdb-go-test:p68-openapi` image passed 158 Go tests, gofmt, vet,
+five full race repetitions, cgocheck2 and executable compilation.
+Twenty focused OpenAPI race repetitions passed in 1.182 seconds.
+A separate checkout-mounted run passed vet, the full Go suite and
+JSON syntax validation. All 35 native Release tests passed in
+24.27 seconds with unchanged engine sources.
+
+The compiled executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p68-openapi python3 -`.
+It resolved local references, checked declared path parameters and
+operation ID uniqueness, then used the contract's methods and request
+media to create a persistent database, write and read binary bytes,
+publish a backup and restore it to a new database in a disposable root.
+
+```sh
+go test -count=1 -run '^TestOpenAPI' ./server/httpapi
+go test -race -count=20 -run '^TestOpenAPI' ./server/httpapi
+python3 -m json.tool server/httpapi/openapi.json >/dev/null
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p68-openapi .
+ctest --test-dir /build --output-on-failure
+```

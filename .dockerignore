@@ -19,6 +19,7 @@
 !server/documents/*.go
 !server/httpapi/
 !server/httpapi/*.go
+!server/httpapi/openapi.json
 !cmd/
 !cmd/fastdb-server/
 !cmd/fastdb-server/*.go
