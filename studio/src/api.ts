@@ -1,4 +1,4 @@
-import { canonicalBase64URL } from "./binary.ts";
+import { canonicalBase64URL, encodeBase64URL } from "./binary.ts";
 
 export type StorageMode = "memory" | "memory_persistent" | "lsm";
 
@@ -34,6 +34,7 @@ export interface DatabaseSettings {
 export interface DatabaseDetails extends Database {
   open: boolean;
   can_manage: boolean;
+  can_write: boolean;
   settings: DatabaseSettings;
 }
 
@@ -60,6 +61,14 @@ export interface KVPage {
   records: KVRecord[];
   more: boolean;
   next_after?: string;
+  incarnation?: string;
+}
+
+export interface KeyValue {
+  bytes: Uint8Array;
+  revision: string;
+  expiresAt: string;
+  incarnation: string;
 }
 
 export class StudioApiError extends Error {
@@ -76,7 +85,7 @@ export class StudioApiError extends Error {
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | "/api/v1/system/info" | "/ready";
-type Action = { method: "POST" | "PATCH" | "DELETE"; body?: unknown; databaseID?: string };
+type Action = { method?: "POST" | "PATCH" | "DELETE"; body?: unknown; databaseID?: string; incarnation?: string };
 
 const databaseName = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const databaseID = /^[a-f0-9]{32}$/;
@@ -110,7 +119,7 @@ function settings(data: unknown): data is DatabaseSettings {
 
 function databaseDetails(data: unknown): data is DatabaseDetails {
   return object(data) && typeof data.open === "boolean" && typeof data.can_manage === "boolean" &&
-    settings(data.settings) && database(data);
+    typeof data.can_write === "boolean" && settings(data.settings) && database(data);
 }
 
 export function apiMessage(error: unknown): string {
@@ -139,26 +148,34 @@ function kvPage(data: unknown, limit: number): data is KVPage {
 }
 
 export function createApi(fetcher: Fetch = fetch) {
-  async function request(path: ApiPath, signal?: AbortSignal, key = "", action?: Action): Promise<unknown> {
-    const headers = new Headers({ Accept: "application/json" });
+  async function fetchRequest(path: ApiPath, signal?: AbortSignal, key = "", action?: Action, accept = "application/json"): Promise<Response> {
+    const headers = new Headers({ Accept: accept });
     if (key) headers.set("Authorization", "Bearer " + key);
     if (action?.databaseID !== undefined) {
       if (!databaseID.test(action.databaseID)) throw new TypeError("Invalid FastDB database ID.");
       headers.set("FastDB-Database-ID", action.databaseID);
+    }
+    if (action?.incarnation !== undefined) {
+      if (!databaseID.test(action.incarnation)) throw new TypeError("Invalid FastDB database incarnation.");
+      headers.set("FastDB-Database-Incarnation", action.incarnation);
     }
     if (action?.body !== undefined) headers.set("Content-Type", "application/json");
     const result = await fetcher(path, {
       method: action?.method ?? "GET", body: JSON.stringify(action?.body), headers, signal,
       credentials: "omit", redirect: "error", cache: "no-store",
     });
-    if (result.status === 204) return undefined;
-    const data: unknown = await result.json().catch(() => null);
     if (!result.ok) {
+      const data: unknown = await result.json().catch(() => null);
       const failure = object(data) && object(data.error) ? data.error : {};
       throw new StudioApiError(result.status, typeof failure.code === "string" ? failure.code : "http_error",
         typeof failure.message === "string" ? failure.message : "FastDB returned HTTP " + result.status + ".");
     }
-    return data;
+    return result;
+  }
+
+  async function request(path: ApiPath, signal?: AbortSignal, key = "", action?: Action): Promise<unknown> {
+    const result = await fetchRequest(path, signal, key, action);
+    return result.status === 204 ? undefined : result.json().catch(() => null);
   }
 
   return {
@@ -215,16 +232,46 @@ export function createApi(fetcher: Fetch = fetch) {
       }
       return data;
     },
-    async scanKeys(name: string, scan: KVScan, key: string, signal?: AbortSignal): Promise<KVPage> {
+    async scanKeys(name: string, scan: KVScan, key: string, signal?: AbortSignal, id?: string): Promise<KVPage> {
       if (!Number.isInteger(scan.limit) || scan.limit < 1 || scan.limit > 256 || !canonicalBase64URL(scan.prefix) ||
           (scan.after !== undefined && (!canonicalBase64URL(scan.after) || scan.after.length === 0))) {
         throw new TypeError("Invalid FastDB key scan.");
       }
-      const data = await request(`${databasePath(name)}/kv/scan`, signal, key, { method: "POST", body: scan });
-      if (!kvPage(data, scan.limit)) {
+      const response = await fetchRequest(`${databasePath(name)}/kv/scan`, signal, key, { method: "POST", body: scan, databaseID: id });
+      const data: unknown = await response.json().catch(() => null);
+      const incarnation = response.headers.get("FastDB-Database-Incarnation");
+      if (!kvPage(data, scan.limit) || (id !== undefined && (!incarnation || !databaseID.test(incarnation)))) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid key page.");
       }
-      return data;
+      return incarnation === null ? data : { ...data, incarnation };
+    },
+    async getKey(database: Pick<Database, "id" | "name">, key: string, bearer: string, signal?: AbortSignal): Promise<KeyValue> {
+      if (!key || !canonicalBase64URL(key)) throw new TypeError("Invalid FastDB key.");
+      const response = await fetchRequest(`${databasePath(database.name)}/kv/${key}`, signal, bearer,
+        { databaseID: database.id }, "application/octet-stream");
+      const revision = /^"([0-9]+)"$/.exec(response.headers.get("ETag") ?? "")?.[1];
+      const expiresAt = response.headers.get("FastDB-Expires-At-Ms");
+      const incarnation = response.headers.get("FastDB-Database-Incarnation");
+      if (response.headers.get("Content-Type") !== "application/octet-stream" || !counter(revision) || revision === "0" ||
+          !counter(expiresAt) || !incarnation || !databaseID.test(incarnation)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned invalid raw value metadata.");
+      }
+      return { bytes: new Uint8Array(await response.arrayBuffer()), revision, expiresAt, incarnation };
+    },
+    async writeKey(database: Pick<Database, "id" | "name">, key: string, revision: string, incarnation: string,
+      value: { bytes: Uint8Array; ttl?: string } | null, bearer: string, signal?: AbortSignal): Promise<string> {
+      if (!key || !canonicalBase64URL(key) || !counter(revision) || !databaseID.test(incarnation) ||
+          (value?.ttl !== undefined && !counter(value.ttl))) throw new TypeError("Invalid FastDB key mutation.");
+      const mutation = value === null ? { op: "delete", key } :
+        { op: "put", key, value: encodeBase64URL(value.bytes), ttl_ms: value.ttl };
+      const data = await request(`${databasePath(database.name)}/kv/batch`, signal, bearer, {
+        method: "POST", databaseID: database.id, incarnation,
+        body: { operations: [{ op: "expect", key, revision }, mutation] },
+      });
+      if (!object(data) || !counter(data.revision) || data.revision === "0") {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid revision. Reload the value before retrying.");
+      }
+      return data.revision;
     },
     async checkReadiness(signal?: AbortSignal): Promise<void> {
       const data = await request("/ready", signal);

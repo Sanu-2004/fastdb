@@ -58,7 +58,22 @@ a page size of 10, 20, or 50. The table shows up to 24 bytes of each
 key and value as hex, along with the record's exact revision. An empty
 value has its own label. **Next page** resumes after the last key the
 server returned. Each page is a fresh read, so concurrent writes can
-change subsequent pages. This explorer currently supports browsing.
+change subsequent pages.
+
+Choose **Inspect value** to load the complete value, revision and
+expiration. Hex, base64url and decimal bytes represent arbitrary data.
+UTF-8 and JSON views require lossless UTF-8. The JSON view preserves
+the source, including whitespace and large integer literals. Switching
+views without editing preserves the original bytes.
+
+An account with database write access can create a key from hex, edit
+a value, or confirm deletion. Creation requires that the key be absent.
+Replacement and deletion check the displayed revision and the database
+incarnation in the same batch as the mutation. A conflict leaves the
+draft available and requires reloading the value before retrying.
+Set a TTL in milliseconds or choose no expiry. Replacing a value
+that has an expiry requires choosing the replacement's expiration.
+Large writes still use the server's conditional batch size limit.
 
 ## Serve the production bundle
 

@@ -3603,3 +3603,49 @@ docker run --rm --network none -v "$PWD/studio/src:/studio/src:ro" \
     node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build &&
     node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser'
 ```
+
+### P7.3 full KV inspection and editing (V133)
+
+Reverified `82a8d1d` in Docker with ten unit tests and seven browser
+flows. Test-first client cases failed on missing codecs and API methods.
+The new HTTP regression failed on the absent expiration headers.
+The previous bundle also failed the new browser editor cases.
+
+The native library was rebuilt in Docker with LZ4 and Zstd enabled.
+All 35 CTest cases passed in 16.01 seconds. Go vet, all Go packages,
+five race repetitions per package, and `GOEXPERIMENT=cgocheck2` passed.
+The OpenAPI checker passed 45 paths, 88 operations and 20 examples.
+The new HTTP case verified matching GET and HEAD expiry metadata and
+rejected an old incarnation after memory reopen reused its revision.
+
+The Studio unit suite passed 13 cases and the strict build passed.
+Chromium exposed a textarea label issue and CRLF byte loss during a
+format switch. Explicit labeling and keeping original draft bytes beside
+the normalized display fixed those regressions. All nine browser
+flows then passed twice (18/18 in 24.1 seconds). They exercised full
+binary reads, exact large JSON integers and CRLF preservation,
+scoped read-only access, absent-only creation, stale replacement and
+deletion, reload, and observed TTL expiration.
+
+Commands inside the `fastdb-go-test:p72-complete` Docker image with the
+current repository mounted at `/work` and Studio sources and tests mounted
+under `/studio`. The runs used `--network none` and disposable databases.
+
+```sh
+cd /work
+cmake -S . -B /tmp/native -DCMAKE_BUILD_TYPE=Release \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/native --parallel 6
+export CGO_CFLAGS=-I/work/include CGO_LDFLAGS=-L/tmp/native LD_LIBRARY_PATH=/tmp/native
+ctest --test-dir /tmp/native --output-on-failure
+go vet ./...
+go test -count=1 ./...
+go test -race -count=5 ./...
+GOEXPERIMENT=cgocheck2 go test -count=1 ./...
+python3 tests/openapi_contract.py server/httpapi/openapi.json
+go build -o /tmp/fastdb-server ./cmd/fastdb-server
+cd /studio
+node /usr/local/lib/node_modules/npm/bin/npm-cli.js test
+node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build
+FASTDB_SERVER=/tmp/fastdb-server node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=2
+```

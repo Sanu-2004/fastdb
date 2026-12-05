@@ -33,11 +33,17 @@ func (r *Raw) key(key []byte) ([]byte, error) {
 
 // Get returns a raw user's value and native revision.
 func (r *Raw) Get(key []byte) ([]byte, uint64, error) {
+	value, revision, _, err := r.GetWithMetadata(key)
+	return value, revision, err
+}
+
+// GetWithMetadata also returns the expiration as Unix milliseconds, or zero.
+func (r *Raw) GetWithMetadata(key []byte) ([]byte, uint64, uint64, error) {
 	encoded, err := r.key(key)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
-	return r.db.Get(encoded)
+	return r.db.GetWithMetadata(encoded)
 }
 
 // Exists checks for a raw user's key.

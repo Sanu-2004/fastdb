@@ -179,7 +179,7 @@ export function App() {
             setSelectedID(null);
             void refresh(key);
           }} />
-        <KeyExplorer key={`keys-${selected.id}-${statsVersion}`} name={selected.name} bearer={key} />
+        <KeyExplorer key={`keys-${selected.id}-${statsVersion}`} database={selected} bearer={key} />
       </>}
     </main>
   </div>;

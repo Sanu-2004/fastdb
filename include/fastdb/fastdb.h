@@ -388,6 +388,11 @@ FASTDB_API FastDBStatus fastdb_get(FastDB *db, const void *key, size_t key_size,
 FASTDB_API FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key,
                                                 size_t key_size, void **value,
                                                 size_t *value_size, uint64_t *revision);
+/* Expiration is Unix time in milliseconds, or zero for a nonexpiring value. */
+FASTDB_API FastDBStatus fastdb_get_with_metadata(FastDB *db, const void *key,
+                                                size_t key_size, void **value,
+                                                size_t *value_size, uint64_t *revision,
+                                                uint64_t *expires_at_ms);
 FASTDB_API FastDBStatus fastdb_exists(FastDB *db, const void *key, size_t key_size,
                                      bool *exists);
 FASTDB_API FastDBStatus fastdb_compare_and_swap(FastDB *db, const void *key,

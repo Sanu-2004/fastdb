@@ -1564,8 +1564,9 @@ FastDBStatus fastdb_compare_and_swap(FastDB *db, const void *key, size_t key_siz
     return commit(db, &check);
 }
 
-FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_size,
-                                       void **value, size_t *value_size, uint64_t *revision)
+FastDBStatus fastdb_get_with_metadata(FastDB *db, const void *key, size_t key_size,
+                                     void **value, size_t *value_size, uint64_t *revision,
+                                     uint64_t *expires_at_ms)
 {
     if (value != NULL)
         *value = NULL;
@@ -1573,11 +1574,13 @@ FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_si
         *value_size = 0;
     if (revision != NULL)
         *revision = 0;
+    if (expires_at_ms != NULL)
+        *expires_at_ms = 0;
     if (db == NULL)
         return FASTDB_INVALID_ARGUMENT;
     FastDBOperationStats *metric = db->operations == NULL ? NULL : &db->operations->get;
     uint64_t started = operation_start(metric);
-    if (value == NULL || value_size == NULL || revision == NULL)
+    if (value == NULL || value_size == NULL || revision == NULL || expires_at_ms == NULL)
         return operation_finish(db, metric, started, FASTDB_INVALID_ARGUMENT, 0);
     FastDBSlice slice = {key, key_size};
     FastDBStatus status = fdb_validate_key(&db->limits, slice);
@@ -1592,6 +1595,7 @@ FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_si
         *value = found.value;
         *value_size = found.size;
         *revision = found.revision;
+        *expires_at_ms = found.expires_at_ms;
     } else {
         free(found.value);
         if (status == FASTDB_OK)
@@ -1599,6 +1603,13 @@ FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_si
     }
     pthread_mutex_unlock(&db->mutex);
     return operation_finish(db, metric, started, status, *value_size);
+}
+
+FastDBStatus fastdb_get_with_revision(FastDB *db, const void *key, size_t key_size,
+                                     void **value, size_t *value_size, uint64_t *revision)
+{
+    uint64_t expiry;
+    return fastdb_get_with_metadata(db, key, key_size, value, value_size, revision, &expiry);
 }
 
 FastDBStatus fastdb_get(FastDB *db, const void *key, size_t key_size, void **value,

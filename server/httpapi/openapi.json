@@ -235,10 +235,13 @@
       "get": {
         "operationId": "getRawValue",
         "summary": "Read a raw value",
+        "parameters": [{"$ref": "#/components/parameters/TargetDatabaseID"}],
         "responses": {
           "200": {
             "description": "Raw bytes. Empty values are valid.",
             "headers": {
+              "FastDB-Database-Incarnation": {"$ref": "#/components/headers/RawIncarnation"},
+              "FastDB-Expires-At-Ms": {"$ref": "#/components/headers/RawExpiration"},
               "ETag": {
                 "schema": {
                   "type": "string"
@@ -281,10 +284,13 @@
       "head": {
         "operationId": "headRawValue",
         "summary": "Get raw value length and revision",
+        "parameters": [{"$ref": "#/components/parameters/TargetDatabaseID"}],
         "responses": {
           "200": {
             "description": "Value headers.",
             "headers": {
+              "FastDB-Database-Incarnation": {"$ref": "#/components/headers/RawIncarnation"},
+              "FastDB-Expires-At-Ms": {"$ref": "#/components/headers/RawExpiration"},
               "ETag": {
                 "schema": {
                   "type": "string"
@@ -2087,6 +2093,10 @@
         "operationId": "commitRawBatch",
         "summary": "Commit a conditional raw batch",
         "description": "Requires database write access.",
+        "parameters": [
+          {"$ref": "#/components/parameters/TargetDatabaseID"},
+          {"$ref": "#/components/parameters/RawTargetIncarnation"}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2244,6 +2254,10 @@
         "operationId": "scanRaw",
         "summary": "Scan a raw prefix or range",
         "description": "Requires database read access. Use a prefix or range bounds. The after key is exclusive.",
+        "parameters": [
+          {"$ref": "#/components/parameters/TargetDatabaseID"},
+          {"$ref": "#/components/parameters/RawTargetIncarnation"}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2261,6 +2275,7 @@
         "responses": {
           "200": {
             "description": "Raw scan page.",
+            "headers": {"FastDB-Database-Incarnation": {"$ref": "#/components/headers/RawIncarnation"}},
             "content": {
               "application/json": {
                 "schema": {
@@ -3945,6 +3960,16 @@
     }
   },
   "components": {
+    "headers": {
+      "RawIncarnation": {
+        "description": "Native database incarnation. Persistent reopen preserves it. Reopening a memory database changes it.",
+        "schema": {"$ref": "#/components/schemas/OpaqueID"}
+      },
+      "RawExpiration": {
+        "description": "Unix expiration time in milliseconds as a decimal string. Zero means the value has no expiration.",
+        "schema": {"$ref": "#/components/schemas/Revision"}
+      }
+    },
     "securitySchemes": {
       "bearerAuth": {
         "type": "http",
@@ -3953,6 +3978,12 @@
       }
     },
     "parameters": {
+      "RawTargetIncarnation": {
+        "name": "FastDB-Database-Incarnation",
+        "in": "header",
+        "description": "Optional incarnation from a raw read or scan. A different incarnation returns 409 before the action.",
+        "schema": {"$ref": "#/components/schemas/OpaqueID"}
+      },
       "TargetDatabaseID": {
         "name": "FastDB-Database-ID",
         "in": "header",
@@ -4316,10 +4347,11 @@
           {"$ref": "#/components/schemas/Database"},
           {
             "type": "object",
-            "required": ["open", "can_manage", "settings"],
+            "required": ["open", "can_manage", "can_write", "settings"],
             "properties": {
               "open": {"type": "boolean"},
               "can_manage": {"type": "boolean"},
+              "can_write": {"type": "boolean"},
               "settings": {
                 "allOf": [
                   {"$ref": "#/components/schemas/DatabaseSettings"},

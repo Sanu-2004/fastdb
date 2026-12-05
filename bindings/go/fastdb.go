@@ -140,19 +140,30 @@ func (db *DB) PutWithTTL(key, value []byte, ttlMS uint64) error {
 // Get returns a Go-owned copy of the value and its revision. An empty value
 // is a non-nil empty slice. An error returns a nil value and zero revision.
 func (db *DB) Get(key []byte) ([]byte, uint64, error) {
+	value, revision, _, err := db.GetWithMetadata(key)
+	return value, revision, err
+}
+
+// GetWithMetadata also returns the expiration as Unix milliseconds, or zero.
+// The returned bytes and both counters come from the same read.
+func (db *DB) GetWithMetadata(key []byte) ([]byte, uint64, uint64, error) {
 	h, err := db.pin()
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer h.mu.RUnlock()
 
 	var value unsafe.Pointer
 	var size C.size_t
-	var revision C.uint64_t
-	status := C.fastdb_get_with_revision(h.db,
+	var revision, expiry C.uint64_t
+	status := C.fastdb_get_with_metadata(h.db,
 		unsafe.Pointer(unsafe.SliceData(key)), C.size_t(len(key)),
-		&value, &size, &revision)
-	return takeValue(status, value, size, revision)
+		&value, &size, &revision, &expiry)
+	data, rev, err := takeValue(status, value, size, revision)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return data, rev, uint64(expiry), nil
 }
 
 func takeValue(status C.FastDBStatus, value unsafe.Pointer, size C.size_t, revision C.uint64_t) ([]byte, uint64, error) {

@@ -175,12 +175,15 @@ func (s *Server) database(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current := principal(r)
+	permission := entry.Permissions[current.keyID]
 	writeJSON(w, r, http.StatusOK, struct {
 		databaseResponse
 		Open      bool             `json:"open"`
 		CanManage bool             `json:"can_manage"`
+		CanWrite  bool             `json:"can_write"`
 		Settings  databaseSettings `json:"settings"`
-	}{databaseDetails(entry), open, current.serverAdmin || entry.Permissions[current.keyID] == registry.Admin, configuredDatabase(entry.Config)})
+	}{databaseDetails(entry), open, current.serverAdmin || permission == registry.Admin,
+		current.serverAdmin || permission == registry.Admin || permission == registry.ReadWrite, configuredDatabase(entry.Config)})
 }
 
 func (s *Server) patchDatabase(w http.ResponseWriter, r *http.Request, name string) {

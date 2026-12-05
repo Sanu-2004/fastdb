@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApi, StudioApiError } from "../src/api.ts";
+import * as binary from "../src/binary.ts";
 
 test("discovers databases with a bearer key on the same origin", async () => {
   const controller = new AbortController();
@@ -109,4 +110,54 @@ test("rejects malformed binary records and inconsistent pagination metadata", as
     await assert.rejects(api.scanKeys("archive", { prefix: "", limit: 1 }, ""), (error: unknown) =>
       error instanceof StudioApiError && error.code === "invalid_response");
   }
+});
+
+test("round-trips all bytes and lossless UTF-8 JSON source", () => {
+  const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
+  for (const format of ["hex", "base64", "bytes"] as const) {
+    assert.deepEqual(binary.parseValue(binary.formatValue(bytes, format)!, format), bytes);
+  }
+  assert.equal(binary.formatValue(bytes, "text"), undefined);
+  const json = " { \"n\" : 9007199254740993, \"s\":\"🙂\" }\n";
+  const source = new TextEncoder().encode(json);
+  assert.equal(binary.formatValue(source, "json"), json);
+  assert.deepEqual(binary.parseValue(json, "json"), source);
+  assert.deepEqual(binary.parseValue(binary.formatValue(new Uint8Array([239, 187, 191, 0]), "text")!, "text"), new Uint8Array([239, 187, 191, 0]));
+  assert.equal(binary.parseValue("{", "json"), undefined);
+  assert.equal(binary.parseValue("\uD800", "text"), undefined);
+  assert.equal(binary.parseValue("256", "bytes"), undefined);
+  assert.equal(binary.parseValue("YR", "base64"), undefined);
+});
+
+test("reads full binary bytes and exact expiry and revision metadata", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const data = new Uint8Array([0, 255, 128]);
+  const api = createApi(async (path, options) => {
+    assert.equal(path, "/api/v1/databases/archive/kv/YQ");
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-ID"), db.id);
+    assert.equal(new Headers(options?.headers).get("Accept"), "application/octet-stream");
+    return new Response(data, { headers: {
+      "Content-Type": "application/octet-stream", ETag: '"9007199254740993"',
+      "FastDB-Expires-At-Ms": "1820000000000", "FastDB-Database-Incarnation": "22".repeat(16),
+    } });
+  });
+  assert.deepEqual(await api.getKey(db, "YQ", ""), {
+    bytes: data, revision: "9007199254740993", expiresAt: "1820000000000", incarnation: "22".repeat(16),
+  });
+});
+
+test("commits writes as one expectation and mutation with exact TTL", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const incarnation = "22".repeat(16);
+  const api = createApi(async (path, options) => {
+    assert.equal(path, "/api/v1/databases/archive/kv/batch");
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-ID"), db.id);
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-Incarnation"), incarnation);
+    assert.deepEqual(JSON.parse(String(options?.body)), { operations: [
+      { op: "expect", key: "YQ", revision: "9007199254740993" },
+      { op: "put", key: "YQ", value: "AP8", ttl_ms: "3000" },
+    ] });
+    return Response.json({ revision: "9007199254740994" });
+  });
+  assert.equal(await api.writeKey(db, "YQ", "9007199254740993", incarnation, { bytes: new Uint8Array([0, 255]), ttl: "3000" }, ""), "9007199254740994");
 });

@@ -35,7 +35,16 @@ func (s *Server) withDatabaseIncarnation(r *http.Request, work func(*fastdb.DB, 
 	if !registry.ValidName(name) || work == nil {
 		return fastdb.InvalidArgument
 	}
-	lease, err := s.registry.Acquire(name)
+	id, err := databaseTargetID(r)
+	if err != nil {
+		return err
+	}
+	var lease *registry.Lease
+	if id == "" {
+		lease, err = s.registry.Acquire(name)
+	} else {
+		lease, err = s.registry.AcquireByID(name, id)
+	}
 	if err != nil {
 		return err
 	}

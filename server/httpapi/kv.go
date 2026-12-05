@@ -12,6 +12,7 @@ import (
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
 	"github.com/Sanu-2004/fastdb/server/kv"
+	"github.com/Sanu-2004/fastdb/server/registry"
 )
 
 const (
@@ -19,6 +20,7 @@ const (
 	defaultKVScanLimit   = 100
 	maxKVScanLimit       = 256
 	binaryMediaType      = "application/octet-stream"
+	rawIncarnationHeader = "FastDB-Database-Incarnation"
 )
 
 var binaryEncoding = base64.RawURLEncoding.Strict()
@@ -47,12 +49,23 @@ func writeNoContent(w http.ResponseWriter) {
 }
 
 func (s *Server) withRaw(r *http.Request, work func(*kv.Raw) error) error {
-	return s.withDatabase(r, func(db *fastdb.DB) error {
+	return s.withRawIncarnation(r, func(raw *kv.Raw, _ string) error { return work(raw) })
+}
+
+func (s *Server) withRawIncarnation(r *http.Request, work func(*kv.Raw, string) error) error {
+	expected := r.Header.Values(rawIncarnationHeader)
+	if len(expected) > 1 || (len(expected) == 1 && !registry.ValidID(expected[0])) {
+		return fastdb.InvalidArgument
+	}
+	return s.withDatabaseIncarnation(r, func(db *fastdb.DB, incarnation string) error {
+		if len(expected) == 1 && expected[0] != incarnation {
+			return fastdb.Conflict
+		}
 		raw, err := kv.Open(db)
 		if err != nil {
 			return err
 		}
-		return work(raw)
+		return work(raw, incarnation)
 	})
 }
 
@@ -77,7 +90,8 @@ func (s *Server) kvKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var value []byte
-	var revision uint64
+	var revision, expiry uint64
+	var incarnation string
 	if r.Method == http.MethodPut {
 		media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != binaryMediaType || len(params) != 0 {
@@ -90,14 +104,15 @@ func (s *Server) kvKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err = s.withRaw(r, func(raw *kv.Raw) error {
+	err = s.withRawIncarnation(r, func(raw *kv.Raw, identity string) error {
+		incarnation = identity
 		switch r.Method {
 		case http.MethodPut:
 			revision, err = raw.BatchRevision([]kv.Operation{{Kind: kv.Put, Key: key, Value: value}})
 		case http.MethodDelete:
 			err = raw.Delete(key)
 		default:
-			value, revision, err = raw.Get(key)
+			value, revision, expiry, err = raw.GetWithMetadata(key)
 		}
 		return err
 	})
@@ -118,6 +133,8 @@ func (s *Server) kvKey(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("ETag", strconv.Quote(decimal(revision)))
 		w.Header().Set("Content-Type", binaryMediaType)
+		w.Header().Set(rawIncarnationHeader, incarnation)
+		w.Header().Set("FastDB-Expires-At-Ms", decimal(expiry))
 		w.Header().Set("Content-Length", strconv.Itoa(len(value)))
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -309,7 +326,9 @@ func (s *Server) kvScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page kv.Page
-	if err := s.withRaw(r, func(raw *kv.Raw) error {
+	var incarnation string
+	if err := s.withRawIncarnation(r, func(raw *kv.Raw, identity string) error {
+		incarnation = identity
 		data, err := input.scan(raw)
 		page = data
 		return err
@@ -346,5 +365,6 @@ func (s *Server) kvScan(w http.ResponseWriter, r *http.Request) {
 	if page.More {
 		output.NextAfter = output.Records[len(output.Records)-1].Key
 	}
+	w.Header().Set(rawIncarnationHeader, incarnation)
 	writeJSON(w, r, http.StatusOK, output)
 }

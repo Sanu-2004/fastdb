@@ -352,6 +352,16 @@ conditions return 409 and apply zero mutations. TTL milliseconds
 and revisions are canonical unsigned decimal strings. An absent
 or deleted key returns 404 for GET and HEAD.
 
+Raw GET and HEAD return `FastDB-Expires-At-Ms`, an absolute Unix
+timestamp as a decimal string. Zero means the value has no expiry.
+GET, HEAD and scan return `FastDB-Database-Incarnation`. When applying a
+revision from a raw read, send this incarnation with the atomic batch
+and send the stable registration ID as `FastDB-Database-ID`. An identity
+mismatch returns 409. A memory database gets a fresh incarnation after
+reopen even when native revision numbers repeat. Persistent reopen keeps
+the incarnation. Native callers can obtain revision and expiration with
+the same read using `fastdb_get_with_metadata`.
+
 Scans return records with key, value and revision, more, and
 next_after when further rows exist. Send that cursor with identical
 bounds for the next page. Pages use independent coherent native reads
