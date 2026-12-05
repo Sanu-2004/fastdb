@@ -3876,3 +3876,29 @@ and production bundle. The focused
 all three runs. The complete `npm test` and `npm run build` passed,
 and `npm run test:browser -- --repeat-each=2` passed all 23 flows
 twice (46/46 in 1.3 minutes).
+
+### P7.9 real browser acceptance (V145)
+
+Rebuilt `8fbf5da` in the V139 Docker workflow. The checkpoint passed
+all 23 existing browser flows. The new mobile administration test
+passed on the baseline UI. It exercises real backup creation, restore
+confirmation, a bounded export error without a download and a stale
+permission edit, with dialog geometry and keyboard focus assertions.
+The schema history test now publishes version one through Studio.
+
+| UI E2E requirement | Live Playwright evidence under `studio/tests/e2e` |
+|---|---|
+| Login, scoping, responsive and error states | `studio.spec.mjs`, `dashboard.spec.mjs`, `administration.spec.mjs` |
+| Mode creation, configuration and confirmed deletion | `database-management.spec.mjs`, `restart-lifecycle.spec.mjs` |
+| Binary KV CRUD, scans and revision conflicts | `kv-editor.spec.mjs`, `kv-explorer.spec.mjs` |
+| Schema creation, validation, nested edits and stale policies | `schema-viewer.spec.mjs`, `document-editor.spec.mjs` |
+| Query, pagination, explain and persistent indexes | `query-workspace.spec.mjs`, `index-management.spec.mjs` |
+| Flush, compaction, checkpoints and real storage | `maintenance.spec.mjs`, `storage-catalog.spec.mjs` |
+| Backup, restore, raw transfer and permissions | `administration.spec.mjs` |
+
+`npm test` passed 25 client cases and `npm run build` passed the
+strict TypeScript and Vite build. TypeScript also passed
+`--noEmit --noUnusedLocals --noUnusedParameters --noFallthroughCasesInSwitch --noImplicitReturns --allowUnreachableCode false`.
+`node --check` passed for all browser test modules. Against the rebuilt
+server, `npm run test:browser -- --repeat-each=2` passed all 24 flows
+twice (48/48 in 1.4 minutes).

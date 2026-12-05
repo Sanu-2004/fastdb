@@ -52,7 +52,6 @@ test("reviews and confirms schema migration, rejects stale editors, and opens ve
     const endpoint = collections + "/orders/schema";
     await server.request("POST", collections, { name: "orders" });
     await server.request("POST", collections + "/orders/documents", { _id: "legacy", n: 0 });
-    await server.request("PUT", endpoint, { mode: "warn", expected_version: "0", schema: true });
     await page.goto(server.origin + "/studio/");
     await page.getByLabel("Bearer key").fill(server.admin);
     await page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -62,12 +61,22 @@ test("reviews and confirms schema migration, rejects stale editors, and opens ve
     await explorer.getByRole("button", { name: "orders", exact: true }).click();
     await explorer.getByRole("button", { name: "View schema" }).click();
     const viewer = page.getByRole("dialog", { name: "Schema for orders" });
+    await expect(viewer.getByText("No schema is configured.")).toBeVisible();
+    const review = viewer.getByRole("button", { name: "Check compatibility" });
+    const publish = viewer.getByRole("button", { name: "Publish schema" });
+    await viewer.getByRole("button", { name: "Edit schema" }).click();
+    await viewer.getByLabel("Proposed mode").selectOption("warn");
+    await viewer.getByLabel("Proposed schema JSON").fill("true");
+    await review.click();
+    await expect(viewer.getByText("Compatibility check passed.")).toBeVisible();
+    await publish.click();
+    await expect(viewer.getByText("Schema version 1 published.")).toBeVisible();
+    expect(await server.request("GET", endpoint)).toMatchObject({ version: "1", mode: "warn", schema: true });
+
     await viewer.getByRole("button", { name: "Edit schema" }).click();
     await viewer.getByLabel("Proposed mode").selectOption("strict");
     const source = viewer.getByLabel("Proposed schema JSON");
     await source.fill("{");
-    const review = viewer.getByRole("button", { name: "Check compatibility" });
-    const publish = viewer.getByRole("button", { name: "Publish schema" });
     await review.click();
     await expect(viewer.getByRole("alert")).toContainText("valid JSON");
     const candidate = '{"required":["n"],"properties":{"n":{"minimum":1}}}';

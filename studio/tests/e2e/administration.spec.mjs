@@ -131,3 +131,64 @@ test("edits registered named key permissions and rejects a stale draft", async (
     await server.stop();
   }
 });
+
+test("keeps administration usable at a 360-pixel viewport", async ({ page }) => {
+  const server = await launchStudio();
+  const path = "/api/v1/databases/showcase";
+  const expectPageFits = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const expectDialogFits = (dialog) => expect.poll(() => dialog.evaluate((element) =>
+    element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  try {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const service = await server.request("POST", "/api/v1/auth/keys", { name: "w".repeat(63) });
+    await server.request("PUT", path + "/permissions", { grants: { [service.id]: "read" } });
+    const payload = new Uint8Array(1536 * 1024);
+    for (const key of ["AA", "YQ"]) {
+      expect((await scoped(server, path + "/kv/" + key, "PUT", payload)).status).toBe(204);
+    }
+    await select(page, server, "showcase");
+    await expectPageFits();
+    const create = page.getByRole("button", { name: "Create backup" });
+    await create.click();
+    const backup = page.getByRole("dialog", { name: "Create backup showcase" });
+    await expectDialogFits(backup);
+    await page.keyboard.press("Escape");
+    await expect(create).toBeFocused();
+    expect((await server.request("GET", path + "/backups")).backups).toHaveLength(0);
+    await create.click();
+    await backup.getByRole("button", { name: "Confirm backup" }).click();
+    await expect(page.getByRole("region", { name: "Maintenance job" }).getByText("Succeeded")).toBeVisible();
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    const restore = page.getByRole("dialog", { name: "Restore backup", exact: true });
+    await expectDialogFits(restore);
+    await restore.getByRole("button", { name: "Cancel" }).click();
+    await expectPageFits();
+
+    const exportButton = page.getByRole("button", { name: "Export raw data" });
+    await exportButton.click();
+    const exporter = page.getByRole("dialog", { name: "Export raw data" });
+    const downloads = [];
+    page.on("download", (download) => downloads.push(download));
+    await exporter.getByRole("button", { name: "Download export" }).click();
+    await expect(exporter.getByRole("alert")).toContainText("limit_exceeded");
+    expect(downloads).toHaveLength(0);
+    await expectDialogFits(exporter);
+    await page.keyboard.press("Escape");
+    await expect(exportButton).toBeFocused();
+
+    await page.getByRole("button", { name: "Edit permissions" }).click();
+    const permissions = page.getByRole("dialog", { name: "Permissions for showcase" });
+    await expect(permissions.getByRole("region", { name: "Named key grants" })).toBeVisible();
+    await expectDialogFits(permissions);
+    await permissions.getByLabel(`Permission for ${service.name}`).selectOption("admin");
+    await permissions.getByLabel("Confirm grant changes").check();
+    await server.request("PUT", path + "/permissions", { grants: { [service.id]: "write" } });
+    await permissions.getByRole("button", { name: "Save grants" }).click();
+    await expect(permissions.getByRole("alert")).toContainText("changed");
+    await expectDialogFits(permissions);
+    await permissions.getByRole("button", { name: "Close", exact: true }).click();
+    await expectPageFits();
+  } finally {
+    await server.stop();
+  }
+});
