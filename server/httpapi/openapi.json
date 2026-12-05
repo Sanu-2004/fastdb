@@ -3612,6 +3612,315 @@
           }
         }
       }
+    },
+    "/studio": {
+      "get": {
+        "operationId": "getStudioRedirect",
+        "summary": "Redirect to Studio",
+        "description": "Available when the server has a built Studio bundle configured.",
+        "security": [],
+        "responses": {
+          "308": {
+            "description": "Redirect to the enabled Studio shell.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headStudioRedirect",
+        "summary": "Redirect to Studio",
+        "description": "Available when the server has a built Studio bundle configured.",
+        "security": [],
+        "responses": {
+          "308": {
+            "description": "Redirect to the enabled Studio shell.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          }
+        }
+      }
+    },
+    "/studio/": {
+      "get": {
+        "operationId": "getStudioPage",
+        "summary": "Read the Studio shell",
+        "description": "Available when the server has a built Studio bundle configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Studio shell.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Requested byte range.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "multipart/byteranges": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "416": {
+            "description": "The requested byte range cannot be served.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headStudioPage",
+        "summary": "Read the Studio shell",
+        "description": "Available when the server has a built Studio bundle configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Studio shell."
+          },
+          "206": {
+            "description": "Requested byte range."
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "416": {
+            "description": "The requested byte range cannot be served."
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          }
+        }
+      }
+    },
+    "/studio/assets/{asset}": {
+      "parameters": [
+        {
+          "name": "asset",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\\.(js|css)$"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getStudioAsset",
+        "summary": "Read a Studio bundle asset",
+        "description": "Available when the server has a built Studio bundle configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Studio bundle resource.",
+            "headers": {
+              "ETag": {
+                "description": "Strong validator for the selected asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Requested byte range.",
+            "headers": {
+              "ETag": {
+                "description": "Strong validator for the selected asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "multipart/byteranges": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Asset matches the request validator.",
+            "headers": {
+              "ETag": {
+                "description": "Strong validator for the selected asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "416": {
+            "description": "The requested byte range cannot be served.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headStudioAsset",
+        "summary": "Read a Studio bundle asset",
+        "description": "Available when the server has a built Studio bundle configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Studio bundle resource.",
+            "headers": {
+              "ETag": {
+                "description": "Strong validator for the selected asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Requested byte range.",
+            "headers": {
+              "ETag": {
+                "description": "Strong validator for the selected asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Asset matches the request validator.",
+            "headers": {
+              "ETag": {
+                "description": "Strong validator for the selected asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          },
+          "416": {
+            "description": "The requested byte range cannot be served."
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          }
+        }
+      }
     }
   },
   "components": {

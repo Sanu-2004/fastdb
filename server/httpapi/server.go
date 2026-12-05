@@ -33,6 +33,7 @@ const (
 // TLS is required for non-loopback listeners. DataRoot names a private registry directory.
 type Config struct {
 	DataRoot                string
+	StudioDir               string
 	ListenAddress           string
 	LocalDevelopment        bool
 	BootstrapAdminKeySHA256 string
@@ -57,6 +58,7 @@ const (
 // Server owns its listener and registry. It must not be copied.
 type Server struct {
 	logger            *slog.Logger
+	studio            *studioBundle
 	requestTelemetry  requestTelemetry
 	mu                sync.Mutex
 	state             serverState
@@ -138,6 +140,10 @@ func Open(config Config) (*Server, error) {
 		}
 		tlsConfig = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
 	}
+	studio, err := loadStudio(config.StudioDir)
+	if err != nil {
+		return nil, err
+	}
 	reg, err := registry.Open(config.DataRoot)
 	if err != nil {
 		return nil, err
@@ -148,6 +154,7 @@ func Open(config Config) (*Server, error) {
 	}
 	s := &Server{
 		logger:            config.Logger,
+		studio:            studio,
 		registry:          reg,
 		listener:          listener,
 		slots:             make(chan struct{}, config.MaxConcurrentRequests),
@@ -189,6 +196,9 @@ func (s *Server) registerRoutes(register func(string, http.HandlerFunc)) {
 	register("/docs", documentationAsset("docs/index.html", "text/html; charset=utf-8"))
 	register("/docs/explorer.js", documentationAsset("docs/explorer.js", "text/javascript; charset=utf-8"))
 	register("/docs/explorer.css", documentationAsset("docs/explorer.css", "text/css; charset=utf-8"))
+	register("/studio", s.studioPage)
+	register("/studio/", s.studioPage)
+	register("/studio/assets/{asset}", s.studioAsset)
 	register("/api/v1/auth/keys", s.apiKeys)
 	register("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
 	register("/api/v1/jobs/{job}", s.maintenanceJob)

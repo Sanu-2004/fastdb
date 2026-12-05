@@ -70,9 +70,9 @@ thead { color: var(--muted); background: var(--base); }
 .skip:focus { position: fixed; inset: .5rem auto auto .5rem; z-index: 1; padding: .6rem; background: var(--surface); color: var(--ink); }
 
 @media (max-width: 46rem) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar { flex-direction: row; align-items: center; flex-wrap: wrap; padding: .8rem; gap: .7rem; }
-  .sidebar nav { display: flex; }
+  .sidebar nav { display: flex; flex-wrap: wrap; }
   .server-status { margin: 0 0 0 auto; }
   .connection { align-items: flex-start; flex-direction: column; }
   .connection form { width: 100%; }

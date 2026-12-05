@@ -141,3 +141,23 @@ func TestRequestRateConfigPrecedence(t *testing.T) {
 		t.Fatalf("rate overrides failed: %+v and %v", got, err)
 	}
 }
+
+func TestStudioConfigurationPrecedence(t *testing.T) {
+	file := fixtureConfig(t, "data_root: /test\ndev_local: true\nstudio_dir: /yaml/studio\n")
+	env := map[string]string{"FASTDB_CONFIG": file}
+	for _, tc := range []struct{ override, want string }{
+		{"", "/yaml/studio"}, {"env", "/env/studio"}, {"flag", "/cli/studio"},
+	} {
+		if tc.override == "env" {
+			env["FASTDB_STUDIO_DIR"] = tc.want
+		}
+		var args []string
+		if tc.override == "flag" {
+			args = []string{"-studio-dir=" + tc.want}
+		}
+		got, err := resolveTestConfig(args, env)
+		if err != nil || got.StudioDir != tc.want {
+			t.Fatalf("Studio directory from %q = %q, err %v", tc.override, got.StudioDir, err)
+		}
+	}
+}

@@ -1,5 +1,6 @@
 ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 ARG GO_BASE=golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+ARG NODE_BASE=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
 ARG FASTDB_ENABLE_LZ4=OFF
 ARG FASTDB_ENABLE_ZSTD=OFF
 FROM ${DEBIAN_BASE} AS build
@@ -72,6 +73,22 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends chromium node-ws \
     && rm -rf /var/lib/apt/lists/*
 RUN --network=none node tests/docs_browser.mjs
+
+FROM ${NODE_BASE} AS studio-deps
+WORKDIR /studio
+COPY studio/package.json studio/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+
+FROM docs-browser AS studio-browser
+WORKDIR /studio
+COPY --from=studio-deps /usr/local/bin/node /usr/local/bin/node
+COPY --from=studio-deps /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=studio-deps /studio/node_modules node_modules/
+COPY studio/ ./
+ENV FASTDB_CHROMIUM=/usr/bin/chromium
+RUN --network=none node /usr/local/lib/node_modules/npm/bin/npm-cli.js test \
+    && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build \
+    && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser
 
 FROM ${DEBIAN_BASE} AS runtime
 ARG FASTDB_ENABLE_LZ4

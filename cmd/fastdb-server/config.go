@@ -26,7 +26,7 @@ type commandConfig struct {
 }
 
 var configFields = []string{
-	"data_root", "listen", "dev_local", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file",
+	"data_root", "studio_dir", "listen", "dev_local", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file",
 	"max_requests", "max_request_bytes", "requests_per_second", "request_burst", "shutdown_timeout",
 }
 
@@ -36,6 +36,7 @@ func loadConfiguration(args []string, lookupEnv func(string) (string, bool), out
 	flags.SetOutput(output)
 	flags.StringVar(&file, "config", file, "path to a YAML configuration file (default FASTDB_CONFIG)")
 	flags.String("data-root", "", "existing private FastDB registry directory")
+	flags.String("studio-dir", "", "built Studio directory to serve at /studio/")
 	flags.String("listen", "127.0.0.1:8080", "numeric address and port (non-loopback requires TLS)")
 	flags.Bool("dev-local", false, "enable loopback-only unauthenticated development mode")
 	flags.String("bootstrap-admin-key-sha256", "", "SHA-256 hex digest of a random 32-byte administrator key")
@@ -141,7 +142,7 @@ func (config *commandConfig) readYAML(path string) error {
 
 func settingTag(field string) string {
 	switch field {
-	case "data_root", "listen", "shutdown_timeout", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file":
+	case "data_root", "studio_dir", "listen", "shutdown_timeout", "bootstrap_admin_key_sha256", "tls_cert_file", "tls_key_file":
 		return "!!str"
 	case "dev_local":
 		return "!!bool"
@@ -157,6 +158,8 @@ func (config *commandConfig) apply(field, value string) error {
 	switch field {
 	case "data_root":
 		config.DataRoot = value
+	case "studio_dir":
+		config.StudioDir = value
 	case "listen":
 		config.ListenAddress = value
 	case "dev_local":

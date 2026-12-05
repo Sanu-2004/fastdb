@@ -128,6 +128,7 @@ Server settings take effect on restart.
 | YAML key | Environment variable | CLI flag | Default |
 |---|---|---|---|
 | `data_root` | `FASTDB_DATA_ROOT` | `-data-root` | Required |
+| `studio_dir` | `FASTDB_STUDIO_DIR` | `-studio-dir` | Disabled |
 | `listen` | `FASTDB_LISTEN` | `-listen` | `127.0.0.1:8080` |
 | `dev_local` | `FASTDB_DEV_LOCAL` | `-dev-local` | `false` |
 | `bootstrap_admin_key_sha256` | `FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256` | `-bootstrap-admin-key-sha256` | Unset |

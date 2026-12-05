@@ -66,3 +66,16 @@
 !examples/java/*.java
 !examples/js/
 !examples/js/*.mjs
+!studio/
+!studio/index.html
+!studio/package.json
+!studio/package-lock.json
+!studio/playwright.config.mjs
+!studio/tsconfig.json
+!studio/vite.config.ts
+!studio/src/
+!studio/src/*
+!studio/tests/
+!studio/tests/*.ts
+!studio/tests/e2e/
+!studio/tests/e2e/*.mjs

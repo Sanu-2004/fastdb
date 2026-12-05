@@ -3475,3 +3475,30 @@ docker build --target docs-browser --build-arg FASTDB_ENABLE_LZ4=ON \
 docker run --rm -i --network none -v D:/codex/fastdb:/repo:ro \
   fastdb-go-test:p71-browser node --input-type=module -
 ```
+
+### P7.1 same-origin Studio and Playwright (V129)
+
+On `43558fe`, 163 Go tests, 35 native CTest cases, five Studio unit
+tests and a locked TypeScript/Vite build passed before changes. The
+test-first Go build failed because `StudioDir` was missing. The first
+Playwright run against the previous server rejected `-studio-dir`.
+After serving was wired, two browser flows passed and the 360-pixel
+layout check measured 418 pixels of document width. A bounded grid
+column and wrapping navigation fixed the overflow. The finished three
+flows passed three repetitions (9/9).
+
+The final Docker Go stage passed `go vet`, 166 top-level Go tests, five
+race repetitions per package, and `GOEXPERIMENT=cgocheck2`. The new Go
+serving and config tests passed another 15 focused race repetitions.
+The contract checker passed 45 paths, 88 operations and 20 request
+examples. The spec also passed the official OpenAPI 3.1 schema with
+SHA-256 `1b8ccc6e34234b17536f2dd0eb3597142a32bd108438cd42471a5fca4c1a07ef`.
+The C static/shared and Go, Python, Java and JavaScript samples ran
+against a live server. The authenticated API explorer smoke passed.
+
+```sh
+docker build --target studio-browser --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p71-studio .
+docker run --rm --network none fastdb-go-test:p71-studio \
+  node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=3
+```

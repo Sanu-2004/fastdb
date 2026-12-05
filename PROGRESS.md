@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `2b44b31` / `main`. V128 verifies the initial Studio workspace.
+**Last verified base commit / branch:** `43558fe` / `main`. V129 verifies completed P7.1 same-origin serving and browser tests.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.1 — Studio shell and authenticated API client.
+**Next task:** P7.2 — database dashboard, creation, configuration and lifecycle.
 
 ## 1. How to use this file
 
@@ -160,7 +160,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
-| P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | IN_PROGRESS | V128 verifies the independent build, API auth tests, live scoped database list, readiness, keyboard skip link, mobile layout and theme in Chromium. Persistent browser coverage and server integration remain. |
+| P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | DONE | V128–V129 verify the independent build, authenticated same-origin serving, a responsive themed shell, loading/error transitions and repeatable Playwright coverage. |
 | P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | TODO | — |
 | P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | TODO | — |
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | TODO | — |
@@ -351,6 +351,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V126 | 2026-12-05 / P6.9 start on `49b4730` | Full Go suite, vet, race, cgocheck2, native CTest and authenticated restart/restore in both modes. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p69-authenticated-restart-and-restore-isolation-v126). | PASS | 161 Go and 35 native tests passed. Revoked credentials stayed unauthorized and restores rejected source grants and ETags. |
 | V127 | 2026-12-05 / P6.9 completion on `52772ef` | Test-first live response gaps, official OpenAPI schema, Docker Go/native build, vet, full and focused race repetitions, cgocheck2. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p69-live-openapi-and-api-acceptance-v127). | PASS | 163 Go and 35 native tests passed. Verified representative responses, permission changes, request bytes, query limits, rate and concurrency admission, and restart/restore. |
 | V128 | 2026-12-05 / P7.1 Studio starter on `2b44b31` | Test-first missing API client, locked npm install, five unit tests, strict TypeScript/Vite build, Chromium smoke against authenticated FastDB. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p71-studio-shell-and-live-api-v128). | PASS | Scoped discovery and readiness used real server data. Chromium verified reload clears the credential, retains dark theme and fits a 360-pixel viewport with keyboard focus. |
+| V129 | 2026-12-05 / P7.1 completion on `43558fe` | Test-first serving regressions, pinned Docker build, vet, Go race and cgocheck2, OpenAPI validation, locked Studio build and Playwright. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p71-same-origin-studio-and-playwright-v129). | PASS | 166 Go tests, 35 native tests, five Studio unit tests and three Playwright flows passed. FastDB served the production bundle on the API origin with scoped sign-in, sign-out, loading/error recovery and mobile keyboard/theme checks. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -974,14 +975,20 @@ These are deliberate boundaries, not completed features:
 - The workspace shows scoped database registrations and server readiness. It has loading, sign-in, empty and error states, responsive navigation and a system/light/dark theme. Bearer keys stay in memory. The browser saves the theme preference.
 - V128 passed the locked build and real Chromium smoke. P7.1 stays IN_PROGRESS for server integration and repeatable browser coverage.
 
+### Session 082 — 2026-12-05 — Complete same-origin Studio serving
+
+- Reverified `43558fe` in Docker and rebuilt Studio from its lockfile. New Go and browser tests reproduced the missing directory configuration and server mount.
+- Added optional `studio_dir` configuration and published the production bundle under `/studio/`. The server validates bounded assets before listening, serves only its loaded bundle, and keeps API authorization in effect on the shared origin. Added the Studio paths to OpenAPI.
+- Playwright detected 418 pixels of document width at a 360-pixel viewport. The grid fix brought the page within the viewport. V129 passed the pinned Docker suites, all three Playwright cases and nine repeated browser runs. P7.1 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
-- **Next task ID:** P7.1.
-- **Next action:** Add repeatable browser coverage for sign-out, loading and server failure, and wire the built workspace into a same-origin server entry point. Keep database creation and lifecycle UI in P7.2.
-- **Next commands:** From `studio` run `npm ci`, `npm test` and `npm run build`. Start the authenticated server and use the Vite development proxy to exercise `/ready` and `/api/v1/databases`. See `studio/README.md`.
-- **Last verified good checkpoint:** V128 Studio shell and authenticated live API smoke. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p71-studio-shell-and-live-api-v128) records commands and outcomes.
-- **Working-tree state:** V128 includes the Studio package, lockfile, client tests and documentation. Confirm with `git status --short --branch`.
+- **Next task ID:** P7.2.
+- **Next action:** Test and add a database dashboard that reads live per-database stats. Then implement the mode/profile creation wizard, configuration and guarded lifecycle actions.
+- **Next commands:** Review `/api/v1/databases/{db}/stats` in `server/httpapi/openapi.json` and use `npm test`, `npm run build` and the Docker `studio-browser` target.
+- **Last verified good checkpoint:** V129 same-origin Studio and repeatable Playwright coverage. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p71-same-origin-studio-and-playwright-v129) records commands and outcomes.
+- **Working-tree state:** V129 includes the serving code, Studio test stage and Playwright suite. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

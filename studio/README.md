@@ -23,5 +23,42 @@ loopback development mode accepts an empty key. Connect and disconnect
 update the current browser session. Reloading clears the bearer key.
 Only the appearance preference is saved.
 
-`npm run build` type-checks the source and builds the static bundle in
-`dist`. Serve the bundle and the FastDB HTTP API on the same origin.
+## Serve the production bundle
+
+Build Studio, then point the Linux server at the resulting directory.
+The server loads the bundle at startup, so restart it after replacing
+the build. The API keeps the server's normal authentication rules.
+
+```sh
+# From studio/
+npm ci
+npm run build
+fastdb-server -data-root /path/to/private/data \
+  -studio-dir "$PWD/dist"
+```
+
+Supply your normal server auth configuration. Open `/studio/` on the
+server's origin. `-studio-dir` can also be set as `FASTDB_STUDIO_DIR` or
+`studio_dir` in YAML. By default the server does not mount Studio.
+Use a trusted build directory separate from database data. The server
+accepts `index.html` and top-level JavaScript and CSS in `assets/`.
+It limits the asset directory to 256 entries and loads at most 32 MiB
+across the bundle. The index can be up to 1 MiB and each asset up to
+8 MiB. Startup rejects an invalid bundle before opening the listener.
+
+## Browser tests
+
+Run the reproducible Chromium suite with the pinned Docker test stage.
+It builds Studio, starts disposable authenticated FastDB instances and
+visits the bundle served by FastDB itself.
+
+```sh
+# From the repository root
+docker build --target studio-browser -t fastdb-studio-browser .
+```
+
+For a local run on Linux, put the compiled `fastdb-server` on `PATH`
+or set `FASTDB_SERVER` to its executable. Install Chromium using
+`npx playwright install chromium` once or set `FASTDB_CHROMIUM` to an
+installed Chromium executable. Run `npm run build` and
+`npm run test:browser` from `studio/`.
