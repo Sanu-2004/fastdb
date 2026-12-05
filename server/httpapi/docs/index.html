@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FastDB API reference</title>
+  <link rel="stylesheet" href="/docs/explorer.css">
+  <script defer src="/docs/explorer.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <p class="product">FastDB</p>
+      <h1>API reference</h1>
+    </div>
+    <a href="/api/v1/openapi.json">OpenAPI JSON</a>
+  </header>
+  <main>
+    <section class="access" aria-label="API access">
+      <form id="access-form" autocomplete="off">
+        <label for="bearer">Bearer key</label>
+        <div class="connect">
+          <input id="bearer" type="password" spellcheck="false" autocomplete="off" aria-describedby="access-hint">
+          <button>Load API</button>
+        </div>
+        <p id="access-hint">Leave empty in loopback development mode. Reloading the page clears the key.</p>
+      </form>
+      <p id="status" role="status"></p>
+    </section>
+    <div id="explorer" class="explorer" hidden>
+      <nav aria-label="Operations">
+        <label for="filter">Filter operations</label>
+        <input id="filter" type="search" placeholder="Search by method, path, or name">
+        <label class="sr-only" for="operations">Operations</label>
+        <select id="operations" size="16"></select>
+      </nav>
+      <section aria-labelledby="summary">
+        <h2 id="summary"></h2>
+        <code id="endpoint" class="endpoint"></code>
+        <p id="description"></p>
+        <form id="request-form">
+          <div id="parameters"></div>
+          <fieldset id="payload" hidden>
+            <legend>Request body</legend>
+            <label for="media">Content type</label>
+            <select id="media"></select>
+            <label id="text-label" for="request-body">Payload</label>
+            <textarea id="request-body" rows="6" spellcheck="false"></textarea>
+            <label id="file-label" for="request-file" hidden>Binary file (optional, empty sends zero bytes)</label>
+            <input id="request-file" type="file" hidden>
+          </fieldset>
+          <button id="send">Send request</button>
+        </form>
+        <details>
+          <summary>Operation contract</summary>
+          <pre id="contract"></pre>
+        </details>
+        <section aria-labelledby="response-heading">
+          <h3 id="response-heading">Response</h3>
+          <p id="response-status" role="status"></p>
+          <pre id="response" tabindex="0"></pre>
+        </section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -58,6 +58,21 @@ RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/*/*.go cmd/*/*.go
     && GOEXPERIMENT=cgocheck2 go test -count=1 ./... \
     && go build -o /usr/local/bin/fastdb-server ./cmd/fastdb-server
 
+FROM go-test AS api-examples
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openjdk-17-jdk-headless nodejs \
+    && rm -rf /var/lib/apt/lists/*
+COPY examples/ examples/
+RUN --network=none test -z "$(gofmt -l examples/go)" \
+    && python3 tests/openapi_contract.py server/httpapi/openapi.json \
+    && python3 tests/api_examples.py /stage/usr/local
+
+FROM api-examples AS docs-browser
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium node-ws \
+    && rm -rf /var/lib/apt/lists/*
+RUN --network=none node tests/docs_browser.mjs
+
 FROM ${DEBIAN_BASE} AS runtime
 ARG FASTDB_ENABLE_LZ4
 RUN if [ "${FASTDB_ENABLE_LZ4}" = "ON" ]; then \

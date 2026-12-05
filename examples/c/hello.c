@@ -1,5 +1,6 @@
 #include <fastdb/fastdb.h>
 #include <stdio.h>
+#include <string.h>
 
 int main(void)
 {
@@ -15,7 +16,8 @@ int main(void)
         size_t size;
         status = fastdb_get(db, key, sizeof(key), &value, &size);
         if (status == FASTDB_OK) {
-            if (fwrite(value, 1, size, stdout) != size || putchar('\n') == EOF)
+            if (size != 5 || memcmp(value, "hello", size) != 0 ||
+                fwrite(value, 1, size, stdout) != size || putchar('\n') == EOF)
                 status = FASTDB_IO_ERROR;
             fastdb_free(value);
         }

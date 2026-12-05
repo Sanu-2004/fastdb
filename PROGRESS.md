@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `c4caa06` / `main`. V124 verifies the first P6.8 OpenAPI contract.
+**Last verified base commit / branch:** `6f4f12d` / `main`. V125 verifies the completed P6.8 contract, docs and examples.
 **Current milestone:** P6 — REST server, security and operations.\
-**Next task:** P6.8 — complete OpenAPI coverage, interactive documentation and executable integration clients.
+**Next task:** P6.9 — API integration, cgo, authorization and durable restart verification.
 
 ## 1. How to use this file
 
@@ -151,7 +151,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P6.5 | Request/query limits, rate limits, cancellation, safe retries/idempotency semantics, job handling. | DONE | V118–V119 verify rate and burst admission, bounded async flush/compaction, cancellation and drain, job authorization and registration pinning, and atomic retry receipts for typed PATCH across both persistent modes. |
 | P6.6 | Real metrics/health/readiness/storage catalog and compaction/job metadata, structured redacted logs. | DONE | V109 and V113 verify probes and storage catalog. V119–V121 verify job state, protected native metrics, HTTP latency, WAL/cache/Bloom and per-level measurements, and structured log redaction. |
 | P6.7 | Consistent backup/checkpoint, restore to new DB, streaming import/export, verification and restore tests. | DONE | V122 verifies snapshot export. V123 verifies persistent-mode capture, durable publication, checkpoint and async jobs, verified new-database restore, interrupted-stage cleanup and atomic streaming import. |
-| P6.8 | OpenAPI 3.1, interactive docs and executable C/Go/Python/Java/JS integration examples. | IN_PROGRESS | V124 verifies the embedded authenticated OpenAPI 3.1 JSON contract for database discovery and creation, raw CRUD, jobs and transfers. Full route coverage, interactive docs and executable language clients remain. |
+| P6.8 | OpenAPI 3.1, interactive docs and executable C/Go/Python/Java/JS integration examples. | DONE | V124–V125 verify all 42 paths and 82 operations, the official OpenAPI schema, the authenticated interactive explorer in Chromium and the C SDK plus Go, Python, Java and JavaScript examples. |
 | P6.9 | API integration, cgo checks, Go race/vet, authorization/security tests, restart and restore validation. | TODO | — |
 
 **P6 exit gate:** Authenticated versioned REST API with real storage, tested lifecycle, permissions, document patches and operational workflows.
@@ -208,7 +208,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
-| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 verify the Go bridge. V109–V123 verify core HTTP routes, jobs, metrics and backup/restore/import/export. V124 verifies the initial OpenAPI contract, including a contract-driven backup and restore smoke. Full coverage and executable client examples remain open. |
+| G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | NOT RUN | V088–V090 and V109–V123 verify the Go bridge and HTTP features. V124–V125 verify the full OpenAPI contract, Chromium explorer and executable examples. The final integration gate review remains part of P6.9. |
 | G14 | Authentication/authorization and security/resource-limit tests | NOT RUN | V091–V092 verify registration limits, native directory confinement and persisted grants. V116–V123 verify bearer access, scoped roles, HTTPS, rate limits, job authorization, protected metrics and transfer permissions. Final security review remains open. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | NOT RUN | — |
@@ -347,6 +347,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V122 | 2026-12-05 / P6.7 export on `09d9efe` | Four test-first 404 failures, pinned Docker build, Release CTest, vet, five full and 20 focused race repetitions, cgocheck2, Go ASan and compiled-server export smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p67-bounded-raw-json-lines-export-v122). | PASS | 152 Go tests and 35 native tests passed. The snapshot held across page boundaries, updates, deletes and inserts. The binary prefix export passed byte, checksum, authorization and cancellation assertions. |
 | V123 | 2026-12-05 / P6.7 completion on `1961228` | Baseline and test-first failures, pinned Docker build, Release CTest, vet, five full and 10 focused race repetitions, cgocheck2, Go ASan, native ASan/UBSan and executable backup/restore/import smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p67-durable-backup-restore-and-streaming-import-v123). | PASS | 157 Go tests and 35 native tests passed. Captures survived later publications, verified restore rejected corruption, interrupted staging recovered and invalid imports wrote nothing. |
 | V124 | 2026-12-05 / P6.8 OpenAPI starter on `c4caa06` | Test-first 404, pinned Docker build, Release CTest, vet, cgocheck2, five full and 20 focused race repetitions, JSON syntax validation and contract-driven executable smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p68-openapi-contract-starter-v124). | PASS | 158 Go tests and 35 native tests passed. The served spec had resolvable local references, matching path parameters and verified binary and backup/restore operations. |
+| V125 | 2026-12-05 / P6.8 completion on `6f4f12d` | Checkpoint rerun, test-first route and example failures, live method parity, official OpenAPI validation, pinned Docker build with vet/cgocheck2/race, all five language examples and Chromium explorer smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p68-full-contract-interactive-docs-and-examples-v125). | PASS | 160 Go tests and 35 native tests passed. All 42 paths, 82 operations and 20 request examples validated. Static/shared C and all four REST clients passed. Chromium exercised authenticated binary writes and reads. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -949,14 +950,20 @@ These are deliberate boundaries, not completed features:
 - Embedded the initial OpenAPI 3.1 document and served it under the versioned API's auth and request admission rules. The Docker test build includes the contract with its binary and JSON Lines media definitions.
 - V124 verified route presence, authentication, HEAD, content type, response validation, local references and executable binary backup/restore calls driven by the contract. P6.8 remains IN_PROGRESS.
 
+### Session 078 — 2026-12-05 — Complete OpenAPI, interactive docs and examples
+
+- Reverified `6f4f12d` with 158 Go tests and 35 native tests. Added route and asset checks and the executable example runner before implementation. The regressions exposed absent documentation and system info routes, missing contract methods, a checkpoint `Allow` discrepancy and absent REST examples.
+- Completed the contract from actual route registration and live method handling. Added server-administrator system info and a first-party same-origin browser explorer. The official schema caught a JSON Lines media annotation at the wrong level, which moved into its schema.
+- V125 verifies the API contract, authenticated browser flow, static and shared C SDK, Go/Python/Java/JavaScript REST round trips, and Docker test stages for reproducing the runs. P6.8 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P6 — REST server, security and operations.
-- **Next task ID:** P6.8.
-- **Next action:** Extend the embedded contract to database lifecycle/configuration, KV batch/CAS/scan, document/schema/index APIs, authorization, diagnostics and probes. Add route parity and full schema validation. Then serve interactive docs and exercise the C, Go, Python, Java and JavaScript examples against the real interfaces.
-- **Next commands:** Compare `server/httpapi/openapi.json` with `server/httpapi/server.go` and the request/response types in each handler. Extend `TestOpenAPIPublishedStorageContract` and run `go test -count=1 -run '^TestOpenAPI' ./server/httpapi` using `fastdb-go-test:p68-openapi`.
-- **Last verified good checkpoint:** V124 initial authenticated OpenAPI contract on top of the complete P6.7 workflows. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p68-openapi-contract-starter-v124) records commands and outcomes.
-- **Working-tree state:** V124 includes the embedded spec, publication route, Docker context inclusion, integration test and documentation. Confirm with `git status --short --branch`.
+- **Next task ID:** P6.9.
+- **Next action:** Verify authorization and revision scope together across authenticated server restart and restore in both persistent modes. Check persisted revocation, fresh destination grants and stale source ETags against restored documents before reviewing the final API integration and security gates.
+- **Next commands:** Add coupled restart/restore integration coverage under `server/httpapi` and run it under `go test`, `go test -race` and `GOEXPERIMENT=cgocheck2` in the pinned Docker Go image. Reuse the existing auth and lifecycle fixtures.
+- **Last verified good checkpoint:** V125 full OpenAPI contract, interactive docs and executable examples. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p68-full-contract-interactive-docs-and-examples-v125) records commands and outcomes.
+- **Working-tree state:** V125 includes the contract, docs assets, system info, client samples and test harnesses. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

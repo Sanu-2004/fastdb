@@ -81,6 +81,11 @@ func (s *Server) databaseCheckpoints(w http.ResponseWriter, r *http.Request) {
 		s.maintain(w, r, "checkpoint")
 		return
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, POST")
+		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "use GET, HEAD or POST")
+		return
+	}
 	if !databaseReadRequest(w, r) {
 		return
 	}

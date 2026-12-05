@@ -3338,3 +3338,51 @@ docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
   --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p68-openapi .
 ctest --test-dir /build --output-on-failure
 ```
+
+## P6.8 full contract, interactive docs and examples (V125)
+
+Started from pushed `6f4f12d`. The prior image passed 158 Go tests and
+35 native Release tests in 14.30 seconds. The test-first route probe
+found missing contracts and 404s for the documentation assets and
+system info. It also exposed a missing POST in the checkpoint handler's
+`Allow` header. The example runner passed both existing C link targets,
+then failed because the Go REST example was absent.
+
+The completed contract contains 42 paths and 82 operations. Live tests
+compare its methods with the server's route registration and `Allow`
+headers. The official [dated OAI OpenAPI 3.1 schema](https://github.com/OAI/spec.openapis.org/blob/main/oas/3.1/schema/2025-11-23)
+caught a preexisting description on the JSON Lines media object.
+Moving the description into the schema resolved the error. The
+official structural check, local reference and parameter checks and
+20 request-example validations then passed. The official fixture's SHA-256
+was `1b8ccc6e34234b17536f2dd0eb3597142a32bd108438cd42471a5fca4c1a07ef`.
+
+The `docs-browser` Docker build passed all 160 Go tests, vet, five full
+race repetitions, cgocheck2, and 35 native Release tests in 14.49
+seconds. Twenty focused contract and docs race repetitions passed.
+The final checkout also passed vet, the full Go suite, five race
+repetitions and the cgocheck2 suite through a read-only mount.
+
+The isolated Docker runs executed static and shared C SDK examples
+and the Go, Python, Java and JavaScript REST clients with a scoped
+write key. The raw scan confirmed all four binary writes. Chromium
+loaded the explorer, rejected unauthenticated access to the contract,
+loaded it with a valid key, created a database, uploaded and read
+binary bytes on the real API, and cleared the key on reload. The final
+mounted verification rebuilt the server from the current checkout
+before repeating Chromium and all client examples. The runtime
+versions were Node.js 18.20.4, Java 17.0.21.1 and Chromium 156.0.8078.129.
+
+```sh
+go test -race -count=20 -run '^TestOpenAPI|^TestInteractiveDocs' ./server/httpapi
+docker build --target docs-browser --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p68-complete .
+go vet ./...
+go test -count=1 ./...
+go test -race -count=5 ./...
+GOEXPERIMENT=cgocheck2 go test -count=1 ./...
+python3 tests/openapi_contract.py server/httpapi/openapi.json .fastdb-openapi-official.json
+go build -o /tmp/fastdb-verified/fastdb-server ./cmd/fastdb-server
+PATH=/tmp/fastdb-verified:$PATH node tests/docs_browser.mjs
+PATH=/tmp/fastdb-verified:$PATH python3 tests/api_examples.py /stage/usr/local
+```

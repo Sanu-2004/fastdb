@@ -42,10 +42,23 @@ can retry `Shutdown` after a timed-out drain.
 
 `GET /api/v1/openapi.json` serves the bundled OpenAPI 3.1 JSON
 document. `HEAD` returns its headers. Use a valid bearer key in
-authenticated mode. The contract covers database listing and creation,
-binary raw KV, checkpoints, backups, restore, raw import and export,
-and maintenance jobs. The endpoint uses the same host, authentication
-and request admission checks as the versioned API.
+authenticated mode. The contract covers all registered operations,
+including probes, metrics, authorization, storage, documents, schemas,
+indexes and data transfers. The specification endpoint uses the same
+host, authentication and request admission checks as the versioned API.
+
+Open `/docs` in a browser to filter operations, inspect each contract,
+edit path, query, and header parameters, upload binary values, and send
+requests to the live API. Enter a valid bearer key to load the contract
+on an authenticated server. The page keeps the key in memory and
+sends it to the same origin. It previews up to 64 KiB of each response,
+with a hexadecimal preview for binary values.
+
+`GET /api/v1/system/info` reports the API version, the version returned
+by the linked native engine, and supported storage modes. It requires
+server administrator access and accepts `HEAD`.
+
+[Executable C, Go, Python, Java and JavaScript examples](../../examples/README.md)
 
 ### Prometheus scrape
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "FastDB HTTP API",
     "version": "1.0.0",
-    "description": "FastDB storage and transfer API. This checkpoint covers database discovery and creation, raw key access, maintenance jobs, and transfers."
+    "description": "FastDB single-node storage API, including binary key-value operations, documents and schema policies, maintenance, backup, restore and transfer. All registered HTTP operations are described."
   },
   "security": [
     {
@@ -110,6 +110,10 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "example": {
+                "name": "example",
+                "mode": "lsm"
               }
             }
           }
@@ -483,6 +487,9 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "example": {
+                "name": "restored"
               }
             }
           }
@@ -567,6 +574,9 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "example": {
+                "format": "raw_jsonl"
               }
             }
           }
@@ -577,9 +587,9 @@
             "content": {
               "application/x-ndjson": {
                 "schema": {
-                  "type": "string"
-                },
-                "description": "UTF-8 JSON Lines with a versioned header, ordered rows and a completion checksum. Binary fields use canonical unpadded base64url."
+                  "type": "string",
+                  "description": "UTF-8 JSON Lines with a versioned header, ordered rows and a completion checksum. Binary fields use canonical unpadded base64url."
+                }
               }
             }
           },
@@ -604,9 +614,9 @@
           "content": {
             "application/x-ndjson": {
               "schema": {
-                "type": "string"
-              },
-              "description": "UTF-8 JSON Lines with a versioned header, ordered rows and a completion checksum. Binary fields use canonical unpadded base64url."
+                "type": "string",
+                "description": "UTF-8 JSON Lines with a versioned header, ordered rows and a completion checksum. Binary fields use canonical unpadded base64url."
+              }
             }
           }
         },
@@ -702,6 +712,1973 @@
           }
         }
       }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Process liveness",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Process liveness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Probe"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headHealth",
+        "summary": "Process liveness headers",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Server readiness",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Server readiness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Probe"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headReadiness",
+        "summary": "Server readiness headers",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "summary": "Read Prometheus metrics",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition, version 0.0.4.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headMetrics",
+        "summary": "Read metrics response headers",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/docs": {
+      "get": {
+        "operationId": "getDocumentation",
+        "summary": "Open the interactive API reference",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "API explorer HTML.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headDocumentation",
+        "summary": "Read documentation headers",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/docs/explorer.js": {
+      "get": {
+        "operationId": "getExplorerScript",
+        "summary": "Read the API explorer script",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "First-party JavaScript.",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headExplorerScript",
+        "summary": "Read script response headers",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/docs/explorer.css": {
+      "get": {
+        "operationId": "getExplorerStyle",
+        "summary": "Read the API explorer stylesheet",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "API explorer CSS.",
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headExplorerStyle",
+        "summary": "Read stylesheet response headers",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/system/info": {
+      "get": {
+        "operationId": "getSystemInfo",
+        "summary": "Read API version, linked native version and storage modes",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Read API version, linked native version and storage modes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headSystemInfo",
+        "summary": "Read API version, linked native version and storage modes headers",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/keys": {
+      "get": {
+        "operationId": "getAPIKeys",
+        "summary": "List active API keys",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "List active API keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/APIKey"
+                      },
+                      "maxItems": 128
+                    }
+                  },
+                  "required": [
+                    "keys"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headAPIKeys",
+        "summary": "List active API keys headers",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "issueAPIKey",
+        "summary": "Issue a named bearer key",
+        "description": "Requires server administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "$ref": "#/components/schemas/DatabaseName"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "name": "service-client"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Key issued. Save its one-time credential.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedAPIKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/keys/{keyID}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/KeyID"
+        }
+      ],
+      "delete": {
+        "operationId": "revokeAPIKey",
+        "summary": "Revoke an API key",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "get": {
+        "operationId": "getDatabase",
+        "summary": "Read registration metadata",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Read registration metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headDatabase",
+        "summary": "Read registration metadata headers",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchDatabase",
+        "summary": "Update a closed database's operation metrics setting",
+        "description": "Requires database administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseConfigPatch"
+              },
+              "example": {
+                "operation_metrics": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration persisted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDatabase",
+        "summary": "Delete a database with ID confirmation",
+        "description": "Requires server administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/permissions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "get": {
+        "operationId": "getDatabasePermissions",
+        "summary": "Read the database's scoped grants",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Read the database's scoped grants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grants"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headDatabasePermissions",
+        "summary": "Read the database's scoped grants headers",
+        "description": "Requires server administrator access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceDatabasePermissions",
+        "summary": "Replace the database's scoped grants",
+        "description": "Requires server administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Grants"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Grants saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grants"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/stats": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "get": {
+        "operationId": "getDatabaseStats",
+        "summary": "Read native database statistics",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Read native database statistics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeStats"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headDatabaseStats",
+        "summary": "Read native database statistics headers",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/storage": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/StorageGeneration"
+        },
+        {
+          "$ref": "#/components/parameters/StorageOffset"
+        },
+        {
+          "$ref": "#/components/parameters/StorageLimit"
+        }
+      ],
+      "get": {
+        "operationId": "getStorage",
+        "summary": "Read one page of manifest-referenced files",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Storage page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoragePage"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headStorage",
+        "summary": "Read storage catalog response headers",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/open": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "openDatabase",
+        "summary": "Open a registered database",
+        "description": "Requires database administrator access.",
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/close": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "closeDatabase",
+        "summary": "Close a database handle",
+        "description": "Requires database administrator access.",
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/flush": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "flushDatabase",
+        "summary": "Flush LSM data or checkpoint persistent memory",
+        "description": "Requires database administrator access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PreferAsync"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Job admitted. Poll the returned Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Preference-Applied": {
+                "schema": {
+                  "type": "string",
+                  "const": "respond-async"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Operation completed."
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/compact": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "compactDatabase",
+        "summary": "Run full LSM compaction",
+        "description": "Requires database administrator access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PreferAsync"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Job admitted. Poll the returned Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Preference-Applied": {
+                "schema": {
+                  "type": "string",
+                  "const": "respond-async"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Operation completed."
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/kv/batch": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "commitRawBatch",
+        "summary": "Commit a conditional raw batch",
+        "description": "Requires database write access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/RawBatchAction"
+                    },
+                    "maxItems": 1024,
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "operations"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "operations": [
+                  {
+                    "op": "put",
+                    "key": "YQ",
+                    "value": "AP8"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Atomic batch committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Commit"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/kv/compare-and-swap": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "compareAndSwapRaw",
+        "summary": "Compare the revision and replace a raw value",
+        "description": "Requires database write access. Expected revision zero checks absence.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "expected_revision": {
+                    "$ref": "#/components/schemas/Revision"
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]*$"
+                  }
+                },
+                "required": [
+                  "key",
+                  "expected_revision",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "key": "YQ",
+                "expected_revision": "0",
+                "value": "AP8"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Conditional write committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Commit"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/kv/scan": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "post": {
+        "operationId": "scanRaw",
+        "summary": "Scan a raw prefix or range",
+        "description": "Requires database read access. Use a prefix or range bounds. The after key is exclusive.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RawScan"
+              },
+              "example": {
+                "prefix": "",
+                "limit": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Raw scan page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RawScanPage"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        }
+      ],
+      "get": {
+        "operationId": "getCollections",
+        "summary": "List collections by name",
+        "description": "Requires database read access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CollectionAfter"
+          },
+          {
+            "$ref": "#/components/parameters/CollectionLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List collections by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headCollections",
+        "summary": "List collections by name headers",
+        "description": "Requires database read access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CollectionAfter"
+          },
+          {
+            "$ref": "#/components/parameters/CollectionLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCollection",
+        "summary": "Create a collection",
+        "description": "Requires database administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "$ref": "#/components/schemas/DatabaseName"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "name": "items"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Collection created.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "get": {
+        "operationId": "getCollection",
+        "summary": "Read collection metadata",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Read collection metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headCollection",
+        "summary": "Read collection metadata headers",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "dropCollection",
+        "summary": "Retire a collection with ID confirmation",
+        "description": "Requires database administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/documents": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "post": {
+        "operationId": "insertDocument",
+        "summary": "Insert a JSON document",
+        "description": "Requires database write access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentInput"
+              },
+              "example": {
+                "_id": "sample",
+                "name": "Example document"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Document inserted.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted document ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/documents/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        },
+        {
+          "$ref": "#/components/parameters/Document"
+        }
+      ],
+      "get": {
+        "operationId": "getDocument",
+        "summary": "Read a JSON document",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Document and revision.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted document ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headDocument",
+        "summary": "Read document response headers",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Document headers.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted document ETag."
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceDocument",
+        "summary": "Replace a JSON document with revision protection",
+        "description": "Requires database write access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentInput"
+              },
+              "example": {
+                "name": "Replacement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Document replaced.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted document ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchDocument",
+        "summary": "Apply JSON Patch or a typed conditional update",
+        "description": "Requires database write access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TypedUpdate"
+              },
+              "example": {
+                "update": {
+                  "$set": {
+                    "/name": "Updated"
+                  }
+                }
+              }
+            },
+            "application/json-patch+json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/JSONPatchOperation"
+                },
+                "maxItems": 128
+              },
+              "example": [
+                {
+                  "op": "replace",
+                  "path": "/name",
+                  "value": "Updated"
+                }
+              ]
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Document updated.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted document ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDocument",
+        "summary": "Delete a document with revision protection",
+        "description": "Requires database write access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/batch": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "post": {
+        "operationId": "commitDocumentBatch",
+        "summary": "Commit an atomic document batch",
+        "description": "Requires database write access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/DocumentBatchAction"
+                    },
+                    "maxItems": 128,
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "operations"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "operations": [
+                  {
+                    "op": "insert",
+                    "id": "sample",
+                    "body": {
+                      "name": "Item"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ordered mutation results.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DocumentRow"
+                      },
+                      "maxItems": 128
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/schema": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "get": {
+        "operationId": "getSchema",
+        "summary": "Read the active or a historical schema",
+        "description": "Requires database read access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchemaVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the active or a historical schema",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemaPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headSchema",
+        "summary": "Read the active or a historical schema headers",
+        "description": "Requires database read access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SchemaVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "publishSchema",
+        "summary": "Publish a revision-guarded schema policy",
+        "description": "Requires database administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchemaChange"
+              },
+              "example": {
+                "expected_version": "0",
+                "mode": "strict",
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Schema published.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemaPublication"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/schema/validate": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "post": {
+        "operationId": "validateDocument",
+        "summary": "Validate a document without writing",
+        "description": "Requires database read access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentInput"
+              },
+              "example": {
+                "name": "Example"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Validation result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/schema/compatibility": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "post": {
+        "operationId": "checkSchemaCompatibility",
+        "summary": "Compare a proposed schema against a stable collection view",
+        "description": "Requires database read access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchemaProposal"
+              },
+              "example": {
+                "mode": "strict",
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compatibility report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Compatibility"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/query": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "post": {
+        "operationId": "queryDocuments",
+        "summary": "Query documents with filters, order and projection",
+        "description": "Requires database read access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              },
+              "example": {
+                "filter": {
+                  "/score": {
+                    "$gte": 10
+                  }
+                },
+                "sort": [
+                  {
+                    "field": "/score",
+                    "direction": "desc"
+                  }
+                ],
+                "limit": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Document page and execution statistics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryPage"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/query/explain": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "post": {
+        "operationId": "explainDocumentQuery",
+        "summary": "Show the document query plan and resource limits",
+        "description": "Requires database read access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              },
+              "example": {
+                "limit": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Query plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryPlan"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/indexes": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        }
+      ],
+      "get": {
+        "operationId": "getIndexes",
+        "summary": "List published secondary indexes",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "List published secondary indexes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "indexes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Index"
+                      }
+                    }
+                  },
+                  "required": [
+                    "indexes"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headIndexes",
+        "summary": "List published secondary indexes headers",
+        "description": "Requires database read access.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createIndex",
+        "summary": "Build and publish a secondary index",
+        "description": "Requires database administrator access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexDefinition"
+              },
+              "example": {
+                "name": "by-score",
+                "fields": [
+                  {
+                    "field": "/score",
+                    "direction": "asc"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Index published.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Index"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/indexes/{index}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        },
+        {
+          "$ref": "#/components/parameters/Index"
+        }
+      ],
+      "delete": {
+        "operationId": "dropIndex",
+        "summary": "Drop the selected index incarnation",
+        "description": "Requires database administrator access.",
+        "responses": {
+          "204": {
+            "description": "Operation completed."
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{db}/collections/{collection}/indexes/{index}/rebuild": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "$ref": "#/components/parameters/Collection"
+        },
+        {
+          "$ref": "#/components/parameters/Index"
+        }
+      ],
+      "post": {
+        "operationId": "rebuildIndex",
+        "summary": "Rebuild and publish a fresh index incarnation",
+        "description": "Requires database administrator access.",
+        "responses": {
+          "200": {
+            "description": "Index rebuilt.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Index"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -754,6 +2731,118 @@
         "schema": {
           "type": "string",
           "const": "respond-async"
+        }
+      },
+      "Collection": {
+        "name": "collection",
+        "in": "path",
+        "required": true,
+        "description": "Collection name.",
+        "schema": {
+          "$ref": "#/components/schemas/DatabaseName"
+        }
+      },
+      "Document": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Canonical unpadded base64url of the UTF-8 document ID.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "Index": {
+        "name": "index",
+        "in": "path",
+        "required": true,
+        "description": "Incarnation and revision of the published index.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}\\.[1-9][0-9]{0,19}$"
+        }
+      },
+      "KeyID": {
+        "name": "keyID",
+        "in": "path",
+        "required": true,
+        "description": "Stable API key identity.",
+        "schema": {
+          "$ref": "#/components/schemas/OpaqueID"
+        }
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "Send the exact strong ETag returned for the document.",
+        "schema": {
+          "type": "string",
+          "pattern": "^\"[a-f0-9]{32}\\.[1-9][0-9]{0,19}\"$"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Optional retry receipt key for typed application/json PATCH only.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
+      },
+      "CollectionAfter": {
+        "name": "after",
+        "in": "query",
+        "description": "Exclusive collection name from next_after.",
+        "schema": {
+          "$ref": "#/components/schemas/DatabaseName"
+        }
+      },
+      "CollectionLimit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum collections to return.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "default": 64
+        }
+      },
+      "SchemaVersion": {
+        "name": "version",
+        "in": "query",
+        "description": "Positive historical schema version. Omit for the active policy.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        }
+      },
+      "StorageGeneration": {
+        "name": "generation",
+        "in": "query",
+        "description": "Catalog generation from the previous page.",
+        "schema": {
+          "$ref": "#/components/schemas/Revision"
+        }
+      },
+      "StorageOffset": {
+        "name": "offset",
+        "in": "query",
+        "description": "Page offset returned by the catalog. A nonzero offset requires its generation.",
+        "schema": {
+          "$ref": "#/components/schemas/Revision"
+        }
+      },
+      "StorageLimit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum referenced files to return.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "default": 64
         }
       }
     },
@@ -915,10 +3004,1226 @@
               },
               "message": {
                 "type": "string"
+              },
+              "violations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Violation"
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "compatibility": {
+                "$ref": "#/components/schemas/Compatibility"
               }
             }
           }
         }
+      },
+      "Probe": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "SystemInfo": {
+        "type": "object",
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "const": "v1"
+          },
+          "native_version": {
+            "type": "string"
+          },
+          "storage_modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageMode"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          }
+        },
+        "required": [
+          "api_version",
+          "native_version",
+          "storage_modes"
+        ]
+      },
+      "APIKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DatabaseName"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "IssuedAPIKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "Bearer credential disclosed once at issuance."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "key"
+        ]
+      },
+      "Grants": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/components/schemas/OpaqueID"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "admin"
+              ]
+            },
+            "maxProperties": 32
+          }
+        },
+        "required": [
+          "grants"
+        ],
+        "additionalProperties": false
+      },
+      "DatabaseConfigPatch": {
+        "type": "object",
+        "properties": {
+          "operation_metrics": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operation_metrics"
+        ],
+        "additionalProperties": false
+      },
+      "Confirmation": {
+        "type": "object",
+        "properties": {
+          "confirm_id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          }
+        },
+        "required": [
+          "confirm_id"
+        ],
+        "additionalProperties": false
+      },
+      "NativeStats": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "record_count": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "memory_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "iterator_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "open_iterators": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "revision",
+          "record_count",
+          "memory_bytes",
+          "iterator_bytes",
+          "open_iterators"
+        ]
+      },
+      "StorageFile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "wal",
+              "sstable",
+              "checkpoint"
+            ]
+          },
+          "bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "sequence_begin": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "sequence_end": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "bytes",
+          "sequence_begin",
+          "sequence_end",
+          "level",
+          "active"
+        ]
+      },
+      "StoragePage": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageFile"
+            },
+            "maxItems": 256
+          },
+          "next_offset": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "generation",
+          "files"
+        ]
+      },
+      "Commit": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      },
+      "RawBatchAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "put"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "value": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]*$"
+              },
+              "ttl_ms": {
+                "$ref": "#/components/schemas/Revision"
+              }
+            },
+            "required": [
+              "op",
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "delete"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              }
+            },
+            "required": [
+              "op",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "expect"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "revision": {
+                "$ref": "#/components/schemas/Revision"
+              }
+            },
+            "required": [
+              "op",
+              "key",
+              "revision"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "RawScan": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]*$"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "after": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "default": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "RawScanPage": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]*$"
+                },
+                "revision": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "revision"
+              ]
+            },
+            "maxItems": 256
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "next_after": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "required": [
+          "records",
+          "more"
+        ]
+      },
+      "Collection": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "id": {
+            "$ref": "#/components/schemas/OpaqueID"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        "required": [
+          "name",
+          "id",
+          "revision"
+        ]
+      },
+      "CollectionPage": {
+        "type": "object",
+        "properties": {
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Collection"
+            },
+            "maxItems": 256
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "next_after": {
+            "$ref": "#/components/schemas/DatabaseName"
+          }
+        },
+        "required": [
+          "collections",
+          "more"
+        ]
+      },
+      "DocumentInput": {
+        "type": "object",
+        "properties": {
+          "_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Document ID, at most 256 UTF-8 bytes."
+          }
+        },
+        "not": {
+          "required": [
+            "_rev"
+          ]
+        },
+        "description": "JSON document. The server assigns the ID on insert when omitted."
+      },
+      "Violation": {
+        "type": "object",
+        "properties": {
+          "instance_path": {
+            "type": "string"
+          },
+          "keyword_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance_path",
+          "keyword_path"
+        ]
+      },
+      "Document": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "object"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Violation"
+            }
+          },
+          "warnings_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "document",
+          "revision"
+        ]
+      },
+      "DocumentRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Document ID, at most 256 UTF-8 bytes."
+          },
+          "document": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Violation"
+            }
+          },
+          "warnings_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "document",
+          "revision"
+        ]
+      },
+      "JSONPatchOperation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "add",
+                  "replace",
+                  "test"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^(|/.*)$",
+                "description": "RFC 6901 JSON Pointer."
+              },
+              "value": {}
+            },
+            "required": [
+              "op",
+              "path",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "remove"
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^(|/.*)$",
+                "description": "RFC 6901 JSON Pointer."
+              }
+            },
+            "required": [
+              "op",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "move",
+                  "copy"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^(|/.*)$",
+                "description": "RFC 6901 JSON Pointer."
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^(|/.*)$",
+                "description": "RFC 6901 JSON Pointer."
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "from"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "Predicate": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "$eq": {},
+          "$ne": {},
+          "$in": {
+            "type": "array",
+            "items": {},
+            "maxItems": 128
+          },
+          "$exists": {
+            "type": "boolean"
+          },
+          "$lt": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "$lte": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "$gt": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "$gte": {
+            "type": [
+              "number",
+              "string"
+            ]
+          }
+        }
+      },
+      "TypedUpdate": {
+        "type": "object",
+        "properties": {
+          "condition": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Predicate"
+            }
+          },
+          "update": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "$set": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {}
+              },
+              "$unset": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "const": true
+                }
+              },
+              "$inc": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "$push": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {}
+              },
+              "$pull": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {}
+              },
+              "$addToSet": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "required": [
+          "update"
+        ],
+        "additionalProperties": false
+      },
+      "DocumentBatchAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "insert"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "Document ID, at most 256 UTF-8 bytes."
+              },
+              "body": {
+                "$ref": "#/components/schemas/DocumentInput"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "replace"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "Document ID, at most 256 UTF-8 bytes."
+              },
+              "if_match": {
+                "type": "string"
+              },
+              "body": {
+                "$ref": "#/components/schemas/DocumentInput"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "if_match",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "update"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "Document ID, at most 256 UTF-8 bytes."
+              },
+              "if_match": {
+                "type": "string"
+              },
+              "body": {
+                "$ref": "#/components/schemas/TypedUpdate"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "if_match",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "delete"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "Document ID, at most 256 UTF-8 bytes."
+              },
+              "if_match": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "if_match"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SchemaPolicy": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "schemaless",
+              "strict",
+              "warn"
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "schema": {
+            "type": [
+              "object",
+              "boolean"
+            ],
+            "description": "JSON Schema Draft 2020-12. Local references are supported."
+          }
+        },
+        "required": [
+          "mode",
+          "version"
+        ]
+      },
+      "SchemaProposal": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "schemaless",
+              "strict",
+              "warn"
+            ]
+          },
+          "schema": {
+            "type": [
+              "object",
+              "boolean"
+            ],
+            "description": "JSON Schema Draft 2020-12. Local references are supported."
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "SchemaChange": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "schemaless",
+              "strict",
+              "warn"
+            ]
+          },
+          "expected_version": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "schema": {
+            "type": [
+              "object",
+              "boolean"
+            ],
+            "description": "JSON Schema Draft 2020-12. Local references are supported."
+          },
+          "allow_incompatible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "expected_version"
+        ],
+        "additionalProperties": false
+      },
+      "Validation": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "violations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Violation"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "violations"
+        ]
+      },
+      "Compatibility": {
+        "type": "object",
+        "properties": {
+          "snapshot_revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "checked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "invalid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "description": "Document ID, at most 256 UTF-8 bytes."
+                },
+                "validation": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              },
+              "required": [
+                "id",
+                "validation"
+              ]
+            }
+          }
+        },
+        "required": [
+          "snapshot_revision",
+          "checked",
+          "invalid",
+          "examples"
+        ]
+      },
+      "SchemaPublication": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "schemaless",
+              "strict",
+              "warn"
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "schema": {
+            "type": [
+              "object",
+              "boolean"
+            ],
+            "description": "JSON Schema Draft 2020-12. Local references are supported."
+          },
+          "compatibility": {
+            "$ref": "#/components/schemas/Compatibility"
+          }
+        },
+        "required": [
+          "mode",
+          "version",
+          "compatibility"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "pattern": "^(|/.*)$",
+            "description": "RFC 6901 JSON Pointer."
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "direction"
+        ],
+        "additionalProperties": false
+      },
+      "QueryFilter": {
+        "type": "object",
+        "properties": {
+          "$and": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueryFilter"
+            },
+            "maxItems": 128,
+            "minItems": 1
+          },
+          "$or": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueryFilter"
+            },
+            "maxItems": 128,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Predicate"
+        }
+      },
+      "Query": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/QueryFilter"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          },
+          "projection": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(|/.*)$",
+              "description": "RFC 6901 JSON Pointer."
+            },
+            "maxItems": 32
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "maxItems": 8
+          },
+          "index": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "QueryStats": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string"
+          },
+          "index": {
+            "type": "string"
+          },
+          "snapshot_revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "pages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "examined": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scanned_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "returned_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "plan",
+          "snapshot_revision",
+          "pages",
+          "examined",
+          "scanned_bytes",
+          "returned_bytes"
+        ]
+      },
+      "QueryPage": {
+        "type": "object",
+        "properties": {
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentRow"
+            },
+            "maxItems": 100
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/QueryStats"
+          }
+        },
+        "required": [
+          "documents",
+          "more",
+          "stats"
+        ]
+      },
+      "QueryPlan": {
+        "type": "object",
+        "properties": {
+          "strategy": {
+            "type": "string"
+          },
+          "index": {
+            "type": "string"
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "maxItems": 9
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_scanned": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_scan_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_result_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_sort_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "strategy",
+          "order",
+          "limit",
+          "max_scanned",
+          "max_scan_bytes",
+          "max_result_bytes",
+          "max_sort_bytes"
+        ]
+      },
+      "Index": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}\\.[1-9][0-9]{0,19}$"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "maxItems": 4,
+            "minItems": 1
+          },
+          "unique": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fields",
+          "unique"
+        ]
+      },
+      "IndexDefinition": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "maxItems": 4,
+            "minItems": 1
+          },
+          "unique": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ],
+        "additionalProperties": false
       }
     }
   }

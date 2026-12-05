@@ -165,17 +165,7 @@ func Open(config Config) (*Server, error) {
 	if config.RequestsPerSecond != 0 {
 		s.requestRate = newRequestLimiter(config.RequestsPerSecond, config.RequestBurst, time.Now)
 	}
-	s.registerRoute("/health", s.probe)
-	s.registerRoute("/ready", s.probe)
-	s.registerRoute("/metrics", s.metrics)
-	s.registerRoute("/api/v1/auth/keys", s.apiKeys)
-	s.registerRoute("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
-	s.registerRoute("/api/v1/jobs/{job}", s.maintenanceJob)
-	s.registerRoute("/api/v1/openapi.json", s.openapi)
-	s.registerRoute("/api/v1/backups/{backup}/restore", s.restoreDatabase)
-	s.registerRoute("/api/v1/databases", s.databases)
-	s.registerRoute("/api/v1/databases/{db}/permissions", s.databasePermissions)
-	s.registerDatabaseRoutes()
+	s.registerRoutes(s.registerRoute)
 	s.registerRoute("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", "route does not exist")
 	})
@@ -192,12 +182,26 @@ func Open(config Config) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) registerDatabaseRoutes() {
+func (s *Server) registerRoutes(register func(string, http.HandlerFunc)) {
+	register("/health", s.probe)
+	register("/ready", s.probe)
+	register("/metrics", s.metrics)
+	register("/docs", documentationAsset("docs/index.html", "text/html; charset=utf-8"))
+	register("/docs/explorer.js", documentationAsset("docs/explorer.js", "text/javascript; charset=utf-8"))
+	register("/docs/explorer.css", documentationAsset("docs/explorer.css", "text/css; charset=utf-8"))
+	register("/api/v1/auth/keys", s.apiKeys)
+	register("/api/v1/auth/keys/{keyID}", s.revokeAPIKey)
+	register("/api/v1/jobs/{job}", s.maintenanceJob)
+	register("/api/v1/openapi.json", s.openapi)
+	register("/api/v1/system/info", s.systemInfo)
+	register("/api/v1/backups/{backup}/restore", s.restoreDatabase)
+	register("/api/v1/databases", s.databases)
+	register("/api/v1/databases/{db}/permissions", s.databasePermissions)
 	const database = "/api/v1/databases/{db}"
 	const collection = database + "/collections/{collection}"
 	const read, write, admin = registry.ReadOnly, registry.ReadWrite, registry.Admin
 	add := func(pattern string, get, change registry.Permission, next http.HandlerFunc) {
-		s.registerRoute(pattern, s.databaseAccess(get, change, next))
+		register(pattern, s.databaseAccess(get, change, next))
 	}
 	add(database, read, admin, s.database)
 	add(database+"/stats", read, read, s.databaseStats)
