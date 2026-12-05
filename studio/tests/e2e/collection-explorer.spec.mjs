@@ -33,7 +33,7 @@ test("browses scoped collections and bounded document pages", async ({ page }) =
     const last = collections.getByRole("rowheader", { name: "item-25", exact: true });
     await expect(last).toBeVisible();
     await expect(collections.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "item-25", exact: true }) })
-      .getByRole("cell")).toHaveText(/^[1-9][0-9]*$/);
+      .getByRole("cell").first()).toHaveText(/^[1-9][0-9]*$/);
     await expect(collections.getByRole("rowheader", { name: "item-24", exact: true })).toHaveCount(0);
     await expect(collections.getByRole("button", { name: "Next page" })).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);

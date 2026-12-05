@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, apiMessage } from "./api.ts";
 import type { CollectionPage, Database, DocumentPage } from "./api.ts";
+import { DocumentEditor } from "./DocumentEditor.tsx";
 
 type Browse = { kind: "collections"; after?: string } | { kind: "documents"; name: string; cursor?: string };
 type View = { kind: "loading" } | { kind: "error"; message: string }
@@ -9,6 +10,19 @@ type View = { kind: "loading" } | { kind: "error"; message: string }
 export function CollectionExplorer({ database, bearer }: { database: Database; bearer: string }) {
   const [browse, setBrowse] = useState<Browse | null>(null);
   const [view, setView] = useState<View>({ kind: "loading" });
+  const [editor, setEditor] = useState<{ id?: string } | null>(null);
+  const [writable, setWritable] = useState(false);
+  const [notice, setNotice] = useState("");
+  const browsing = browse !== null;
+
+  useEffect(() => {
+    if (!browsing) return;
+    const request = new AbortController();
+    void api.getDatabase(database.name, bearer, request.signal).then((details) => {
+      if (!request.signal.aborted) setWritable(details.id === database.id && details.can_write);
+    }, () => { if (!request.signal.aborted) setWritable(false); });
+    return () => request.abort();
+  }, [database, bearer, browsing]);
 
   useEffect(() => {
     if (!browse) return;
@@ -46,13 +60,21 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
       <div className="form-actions">
         {browse?.kind === "documents" &&
           <button className="secondary" onClick={() => load({ kind: "collections" })}>Back to collections</button>}
-        <button className="secondary" aria-expanded={browse !== null} onClick={() => load(browse ? null : { kind: "collections" })}>
+        <button className="secondary" aria-expanded={browse !== null} onClick={() => {
+          if (browse) setWritable(false);
+          setNotice("");
+          load(browse ? null : { kind: "collections" });
+        }}>
           {browse ? "Hide collections" : "Browse collections"}
         </button>
       </div>
     </div>
     {browse && <>
-      {browse.kind === "documents" && <h3 className="collection-heading">Documents in {browse.name}</h3>}
+      {browse.kind === "documents" && <div className="collection-heading form-actions">
+        <h3>Documents in {browse.name}</h3>
+        {writable && <button onClick={() => setEditor({})}>New document</button>}
+      </div>}
+      {notice && !editor && <p className="empty" role="status">{notice}</p>}
       {view.kind === "loading" && <p className="empty" role="status">Loading {browse.kind}…</p>}
       {view.kind === "error" && <p className="empty error" role="alert">{view.message}</p>}
       {view.kind === "collections" && (view.page.collections.length === 0
@@ -72,9 +94,10 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
         ? <p className="empty" role="status">No documents in this collection.</p>
         : <div className="table-wrap" tabIndex={0} role="region" aria-label="Documents">
           <table>
-            <thead><tr><th scope="col">Document ID</th><th scope="col">Revision</th></tr></thead>
+            <thead><tr><th scope="col">Document ID</th><th scope="col">Revision</th><th scope="col">Actions</th></tr></thead>
             <tbody>{view.page.documents.map((document) => <tr key={document.id}>
               <th scope="row">{document.id}</th><td>{document.revision}</td>
+              <td><button className="secondary" onClick={() => setEditor({ id: document.id })}>Inspect document</button></td>
             </tr>)}</tbody>
           </table>
         </div>)}
@@ -84,6 +107,11 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
         <button className="secondary" disabled={!next} onClick={() => load(next)}>Next page</button>
         {view.kind === "error" && <button className="secondary" onClick={() => load({ ...browse })}>Retry page</button>}
       </div>
+      {editor && browse.kind === "documents" && <DocumentEditor database={database} collection={browse.name}
+        id={editor.id} bearer={bearer} writable={writable} dismiss={() => setEditor(null)} changed={(message) => {
+          setNotice(message);
+          load({ kind: "documents", name: browse.name });
+        }} />}
     </>}
   </section>;
 }

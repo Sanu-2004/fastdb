@@ -3669,3 +3669,23 @@ remained at their V133 verified versions.
 Use the V133 Docker CMake, server build and Studio commands with the
 current `studio/src` and `studio/tests` mounted. Run
 `npm test` and `npm run build` from `studio` for the local checks.
+
+### P7.4 document inspection and editing (V135)
+
+On `1a35d42`, a fresh Docker build passed 15 Studio unit tests and all
+ten existing browser flows. Test-first unit cases failed on the missing
+document client. The two new browser cases timed out waiting for the
+absent inspection and creation controls.
+
+The final production bundle passed 17 unit tests and the strict
+TypeScript build. All twelve browser flows passed twice in Docker
+against the compiled FastDB server. The new tests verified exact large
+JSON integers, scoped read-only inspection, inline array editing,
+escaped JSON Pointer paths, JSON Patch and typed operators. They also
+covered strict-mode violations, retained warn-mode insert feedback,
+successful replacement and deletion, and stale edits/deletes followed
+by reload. The native and Go sources were unchanged from V133.
+
+Run the V133 CMake, Go server build and Studio commands from the
+`fastdb-go-test:p72-complete` image with the current checkout mounted.
+The focused browser run used `npm run test:browser -- document-editor`.

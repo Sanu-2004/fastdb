@@ -194,3 +194,43 @@ test("rejects inconsistent collection pagination and document revisions", async 
   await assert.rejects(api.listCollections(db, undefined, ""), invalid);
   await assert.rejects(api.listDocuments(db, "products", undefined, ""), invalid);
 });
+
+test("loads raw document JSON and sends scoped edits without rounding numbers", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const tag = `"${db.id}.9007199254740993"`;
+  const document = '{"_id":"a/😀","details":{"amount":9007199254740993001,"text":"} , ["}}';
+  const patch = '[{"op":"replace","path":"/details/amount","value":9007199254740993001}]';
+  const signal = new AbortController().signal;
+  const api = createApi(async (path, options) => {
+    assert.equal(path, "/api/v1/databases/archive/collections/orders/documents/YS_wn5iA");
+    const headers = new Headers(options?.headers);
+    assert.equal(headers.get("FastDB-Database-ID"), db.id);
+    assert.equal(headers.get("Authorization"), "Bearer scoped");
+    assert.equal(options?.signal, signal);
+    if (options?.method === "PATCH") {
+      assert.equal(headers.get("If-Match"), tag);
+      assert.equal(headers.get("Content-Type"), "application/json-patch+json");
+      assert.equal(options.body, patch);
+    }
+    return new Response(`{"revision":"9007199254740993","document":${document}}`, {
+      headers: { ETag: tag, "Content-Type": "application/json" },
+    });
+  });
+  const current = await api.getDocument(db, "orders", "a/😀", "scoped", signal);
+  assert.equal(current.source, document);
+  assert.equal(current.etag, tag);
+  const changed = await api.writeDocument(db, "orders", { kind: "patch", id: "a/😀", etag: tag, source: patch }, "scoped", signal);
+  assert.equal(changed?.source, document);
+});
+
+test("exposes schema paths and requires a valid scoped validator for document edits", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const violation = { instance_path: "/details/quantity", keyword_path: "/properties/details/properties/quantity/type" };
+  const api = createApi(async (_path, options) => {
+    assert.equal(new Headers(options?.headers).get("If-Match"), `"${db.id}.1"`);
+    return Response.json({ error: { code: "schema_violation", message: "Invalid document", violations: [violation] } }, { status: 422 });
+  });
+  await assert.rejects(api.writeDocument(db, "orders", { kind: "replace", id: "a", etag: `"${db.id}.1"`, source: "{}" }, ""),
+    (error: unknown) => error instanceof StudioApiError && error.status === 422 && error.violations[0]?.instance_path === violation.instance_path);
+  await assert.rejects(api.writeDocument(db, "orders", { kind: "delete", id: "a", etag: "*" }, ""), TypeError);
+});

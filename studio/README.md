@@ -83,6 +83,23 @@ collection to list document IDs and revisions. Studio reads at most
 server. The document list requests an ID-only projection. If the
 server rejects a stale cursor, use **First page** to restart.
 
+**Inspect document** loads the full document and its revision. Expand
+objects and arrays in the tree or open **JSON source** to see the full
+object, including exact integer literals. The tree shows up to 50
+members per expanded branch. Writers can create a document, replace
+its JSON, apply JSON Patch, submit typed operators, or confirm deletion.
+
+Use **Edit field** on a tree member to stage a replacement at its
+JSON Pointer. JSON Patch also supports adding and removing array
+members. Typed operators take an `update` object and an optional
+`condition`. For example, `{"update":{"$inc":{"/quantity":1}}}`
+increments an existing quantity.
+
+Edits and deletes use the scoped ETag from the last document read.
+If another request changes the document, the editor keeps the draft
+and disables writes until you reload. Schema errors and warnings show
+the document and schema paths reported by FastDB.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

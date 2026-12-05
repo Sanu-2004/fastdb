@@ -1,4 +1,5 @@
 import { canonicalBase64URL, encodeBase64URL } from "./binary.ts";
+import { jsonMembers } from "./jsonSource.ts";
 
 export type StorageMode = "memory" | "memory_persistent" | "lsm";
 
@@ -96,21 +97,53 @@ export interface DocumentPage {
   next_cursor?: string;
 }
 
+export interface SchemaViolation {
+  instance_path: string;
+  keyword_path: string;
+}
+
+export interface FullDocument {
+  id: string;
+  source: string;
+  revision: string;
+  etag: string;
+  warnings: SchemaViolation[];
+  warningsTruncated: boolean;
+}
+
+export type DocumentChange =
+  | { kind: "insert"; source: string }
+  | { kind: "replace" | "patch" | "operators"; id: string; etag: string; source: string }
+  | { kind: "delete"; id: string; etag: string };
+
 export class StudioApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly violations: SchemaViolation[];
+  readonly truncated: boolean;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string,
+    violations: SchemaViolation[] = [], truncated = false) {
     super(message);
     this.name = "StudioApiError";
     this.status = status;
     this.code = code;
+    this.violations = violations;
+    this.truncated = truncated;
   }
 }
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | "/api/v1/system/info" | "/ready";
-type Action = { method?: "POST" | "PATCH" | "DELETE"; body?: unknown; databaseID?: string; incarnation?: string };
+type Action = {
+  method?: "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  source?: string;
+  media?: "application/json" | "application/json-patch+json";
+  ifMatch?: string;
+  databaseID?: string;
+  incarnation?: string;
+};
 
 const databaseName = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const databaseID = /^[a-f0-9]{32}$/;
@@ -199,6 +232,42 @@ function documentPage(data: unknown): data is DocumentPage {
     : data.next_cursor === undefined;
 }
 
+function violations(data: unknown): SchemaViolation[] {
+  return Array.isArray(data) ? data.filter((issue): issue is SchemaViolation =>
+    object(issue) && typeof issue.instance_path === "string" && typeof issue.keyword_path === "string") : [];
+}
+
+const scopedRevision = /^"[a-f0-9]{32}\.([0-9]+)"$/;
+
+function documentsPath(database: string, collection: string, id?: string): ApiPath {
+  if (!databaseName.test(collection)) throw new TypeError("Invalid FastDB collection.");
+  const path = `${databasePath(database)}/collections/${collection}/documents` as const;
+  if (id === undefined) return path;
+  const bytes = new TextEncoder().encode(id);
+  if (!bytes.length || bytes.length > 256) throw new TypeError("Invalid FastDB document ID.");
+  return `${path}/${encodeBase64URL(bytes)}`;
+}
+
+async function readDocument(response: Response, expectedID?: string): Promise<FullDocument> {
+  const envelope = await response.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(envelope);
+  } catch {
+    // Use the same invalid response error for malformed and incomplete envelopes.
+  }
+  const etag = response.headers.get("ETag") ?? "";
+  if (!object(data) || !object(data.document) || typeof data.document._id !== "string" ||
+      data.document._id === "" || (expectedID !== undefined && data.document._id !== expectedID) ||
+      !counter(data.revision) || data.revision === "0" || scopedRevision.exec(etag)?.[1] !== data.revision) {
+    throw new StudioApiError(response.status, "invalid_response", "FastDB returned invalid document metadata.");
+  }
+  const source = jsonMembers(envelope).find((member) => member.key === "document")?.source;
+  if (!source) throw new StudioApiError(response.status, "invalid_response", "FastDB returned no document source.");
+  return { id: data.document._id, source, revision: data.revision, etag, warnings: violations(data.warnings),
+    warningsTruncated: data.warnings_truncated === true };
+}
+
 export function createApi(fetcher: Fetch = fetch) {
   async function fetchRequest(path: ApiPath, signal?: AbortSignal, key = "", action?: Action, accept = "application/json"): Promise<Response> {
     const headers = new Headers({ Accept: accept });
@@ -211,16 +280,18 @@ export function createApi(fetcher: Fetch = fetch) {
       if (!databaseID.test(action.incarnation)) throw new TypeError("Invalid FastDB database incarnation.");
       headers.set("FastDB-Database-Incarnation", action.incarnation);
     }
-    if (action?.body !== undefined) headers.set("Content-Type", "application/json");
+    if (action?.body !== undefined || action?.source !== undefined) headers.set("Content-Type", action?.media ?? "application/json");
+    if (action?.ifMatch !== undefined) headers.set("If-Match", action.ifMatch);
     const result = await fetcher(path, {
-      method: action?.method ?? "GET", body: JSON.stringify(action?.body), headers, signal,
+      method: action?.method ?? "GET", body: action?.source ?? JSON.stringify(action?.body), headers, signal,
       credentials: "omit", redirect: "error", cache: "no-store",
     });
     if (!result.ok) {
       const data: unknown = await result.json().catch(() => null);
       const failure = object(data) && object(data.error) ? data.error : {};
       throw new StudioApiError(result.status, typeof failure.code === "string" ? failure.code : "http_error",
-        typeof failure.message === "string" ? failure.message : "FastDB returned HTTP " + result.status + ".");
+        typeof failure.message === "string" ? failure.message : "FastDB returned HTTP " + result.status + ".",
+        violations(failure.violations), failure.truncated === true);
     }
     return result;
   }
@@ -350,6 +421,30 @@ export function createApi(fetcher: Fetch = fetch) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid document page.");
       }
       return data;
+    },
+    async getDocument(database: Pick<Database, "id" | "name">, collection: string, id: string, bearer: string,
+      signal?: AbortSignal): Promise<FullDocument> {
+      const response = await fetchRequest(documentsPath(database.name, collection, id), signal, bearer, { databaseID: database.id });
+      return readDocument(response, id);
+    },
+    async writeDocument(database: Pick<Database, "id" | "name">, collection: string, change: DocumentChange, bearer: string,
+      signal?: AbortSignal): Promise<FullDocument | undefined> {
+      const target = documentsPath(database.name, collection, change.kind === "insert" ? undefined : change.id);
+      const action: Action = { databaseID: database.id };
+      if (change.kind !== "insert") {
+        const revision = scopedRevision.exec(change.etag)?.[1];
+        if (!counter(revision) || revision === "0") throw new TypeError("Invalid FastDB document ETag.");
+        action.ifMatch = change.etag;
+      }
+      if (change.kind === "delete") {
+        const response = await fetchRequest(target, signal, bearer, { ...action, method: "DELETE" });
+        if (response.status !== 204) throw new StudioApiError(response.status, "invalid_response", "FastDB returned an unexpected deletion response.");
+        return undefined;
+      }
+      const method = change.kind === "insert" ? "POST" : change.kind === "replace" ? "PUT" : "PATCH";
+      const response = await fetchRequest(target, signal, bearer, { ...action, method, source: change.source,
+        media: change.kind === "patch" ? "application/json-patch+json" : "application/json" });
+      return readDocument(response, change.kind === "insert" ? undefined : change.id);
     },
     async checkReadiness(signal?: AbortSignal): Promise<void> {
       const data = await request("/ready", signal);
