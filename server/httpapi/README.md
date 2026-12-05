@@ -316,6 +316,11 @@ or restore to queue a job. A
 `Preference-Applied`. Requests without the preference perform maintenance
 synchronously.
 
+Send `FastDB-Database-ID` with a selected registration ID when
+submitting flush, compact or checkpoint, including asynchronous
+requests. A stale registration returns 409 before queue admission.
+Queued backup also accepts this guard.
+
 | Method and path | Contract |
 |---|---|
 | `GET /api/v1/jobs/{id}` | Read state, timestamps and the stable error code for a failed job. Also supports `HEAD`. |

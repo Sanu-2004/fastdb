@@ -43,9 +43,18 @@ func (s *Server) submitMaintenance(w http.ResponseWriter, r *http.Request, opera
 		writeAPIError(w, r, fastdb.InvalidArgument)
 		return
 	}
+	expected, err := databaseTargetID(r)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
 	entry, err := s.registry.Lookup(name)
 	if err != nil {
 		writeAPIError(w, r, err)
+		return
+	}
+	if expected != "" && entry.ID != expected {
+		writeAPIError(w, r, fastdb.Conflict)
 		return
 	}
 	if entry.Config.Mode == fastdb.Memory || (operation == "compact" && entry.Config.Mode != fastdb.LSM) ||

@@ -3814,3 +3814,23 @@ and `GOEXPERIMENT=cgocheck2 go test -count=1 ./...` passed. OpenAPI
 validation covered 46 paths, 90 operations and 20 examples.
 `npm test` passed 24 cases, `npm run build` passed, and Chromium
 passed the 18 flows twice (36/36 in 52.8 seconds).
+
+### P7.8 confirmed storage maintenance (V142)
+
+On `75001f5`, the test-first HTTP case showed an asynchronous flush
+returning 202 for a stale registration ID. The browser case timed
+out waiting for the Maintenance panel. The corrected server rejects
+stale or malformed IDs at admission and accepts the selected ID.
+
+The live browser checked scoped read access, cancellation of the
+confirmation, and actual successful flush, compact and checkpoint
+jobs. It matched each job ID with the server response and verified
+disk artifacts. The first run could observe the previous job's
+terminal status while submitting a new operation. The final
+regression explicitly waits for the new operation and terminal state.
+
+In the V139 Docker workflow, `go vet ./...`, `go test -count=1 ./...`,
+`go test -race -count=3 ./...`, and the OpenAPI check passed. The
+Studio unit suite passed 24 tests and the production build passed.
+`npm run test:browser -- --repeat-each=2` passed all 19 browser
+flows twice (38/38 in 1.0 minute).

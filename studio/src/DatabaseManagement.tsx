@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { api, apiMessage, StudioApiError } from "./api.ts";
 import type { Database, DatabaseDetails } from "./api.ts";
 import { Dialog } from "./Dialog.tsx";
+import { MaintenanceActions } from "./MaintenanceActions.tsx";
 
 type Action = "open" | "close" | "delete";
 type View = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; details: DatabaseDetails };
@@ -84,7 +85,7 @@ export function DatabaseManagement({ database, bearer, serverAdmin, changed, del
     }
   }
 
-  return <section className="panel configuration" aria-labelledby="configuration-title" aria-busy={view.kind === "loading"}>
+  return <><section className="panel configuration" aria-labelledby="configuration-title" aria-busy={view.kind === "loading"}>
     <div className="panel-heading">
       <h2 id="configuration-title">Configuration</h2>
       <button className="secondary" disabled={busy || view.kind === "loading"} onClick={reload}>Refresh configuration</button>
@@ -140,5 +141,8 @@ export function DatabaseManagement({ database, bearer, serverAdmin, changed, del
         </div>
       </form>
     </Dialog>}
-  </section>;
+  </section>
+    {view.kind === "ready" && view.details.open && view.details.can_manage && database.mode !== "memory" &&
+      <MaintenanceActions database={database} bearer={bearer} />}
+  </>;
 }

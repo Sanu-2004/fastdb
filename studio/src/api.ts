@@ -197,6 +197,8 @@ export interface MaintenanceJob {
   resource_id?: string;
 }
 
+export type StorageMaintenance = "flush" | "compact" | "checkpoint";
+
 export interface SchemaViolation {
   instance_path: string;
   keyword_path: string;
@@ -825,6 +827,20 @@ export function createApi(fetcher: Fetch = fetch) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned invalid job status.");
       }
       return data;
+    },
+    async queueStorageMaintenance(database: Pick<Database, "id" | "name">, operation: StorageMaintenance,
+      bearer: string, signal?: AbortSignal): Promise<MaintenanceJob> {
+      const route = operation === "checkpoint" ? "checkpoints" : operation;
+      const response = await fetchRequest(`${databasePath(database.name)}/${route}`, signal, bearer, {
+        method: "POST", async: true, databaseID: database.id,
+      });
+      const job: unknown = await response.json().catch(() => null);
+      if (response.status !== 202 || response.headers.get("Preference-Applied") !== "respond-async" ||
+          !maintenanceJob(job) || job.database !== database.name || job.operation !== operation ||
+          response.headers.get("Location") !== jobsPath(job.id)) {
+        throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid maintenance job.");
+      }
+      return job;
     },
     async cancelJob(id: string, bearer: string, signal?: AbortSignal): Promise<void> {
       await fetchRequest(jobsPath(id), signal, bearer, { method: "DELETE" });

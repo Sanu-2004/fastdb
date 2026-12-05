@@ -173,6 +173,14 @@ and input/output IDs from the latest published compaction. Enable
 Memory databases label disk storage as disabled and offer **Read
 memory stats** to show the active memtable.
 
+## Run storage maintenance
+
+Database administrators can confirm **Flush** or **Compact** on
+an open LSM database, or **Checkpoint** on an open persistent-memory
+database. The Maintenance panel shows the real job ID, current
+state, and error code if the operation fails. Automatic job refresh
+is bounded. If it pauses, choose **Refresh job** to continue tracking.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.
