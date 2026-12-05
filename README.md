@@ -66,6 +66,9 @@ write its directory. Run the offline exporter with
 destination mounts. The Docker `go-test` target builds and tests the
 [loopback development server](server/httpapi/README.md).
 
+The [Studio development package](studio/README.md) provides a browser
+workspace for server readiness and database discovery.
+
 ## Benchmarks
 
 ```sh

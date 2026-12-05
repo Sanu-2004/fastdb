@@ -3442,3 +3442,36 @@ go test -race -count=10 -run '^TestLiveOpenAPI|^TestAuthenticatedRestartAndResto
 python3 tests/openapi_contract.py server/httpapi/openapi.json .fastdb-openapi-official.json
 docker run --rm -i --network none fastdb-go-test:p69-complete python3 -
 ```
+
+## P7.1 Studio shell and live API (V128)
+
+Started from pushed `2b44b31`. The API client tests were added first
+and failed with a missing module. The final lockfile install on
+Node.js 24.21.0 passed five client tests and the strict TypeScript
+and Vite 8.4.1 build. The tests exercise relative requests, bearer
+headers, cancellation signal forwarding, recognizable HTTP errors
+and malformed response handling.
+
+Built `fastdb-go-test:p71-browser` using the existing Dockerfile
+`docs-browser` target. Its server tests, client examples and API
+explorer smoke passed. A temporary adaptation of
+`tests/docs_browser.mjs` served the locked Studio bundle through a
+loopback fixture that forwarded readiness and discovery to the actual
+compiled FastDB server. In Chromium the Studio initially requested a
+key, displayed live readiness, showed exactly the authorized database
+after login, and cleared the credential on reload. The dark theme
+persisted across reload, was rendered at a 360-pixel viewport, and
+the keyboard skip link received focus. No ongoing Studio browser
+runner or production bundle serving was added in this checkpoint.
+
+```sh
+cd studio
+npm ci --ignore-scripts --offline --no-audit --no-fund --cache .npm-cache
+npm test
+npm run build
+cd ..
+docker build --target docs-browser --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p71-browser .
+docker run --rm -i --network none -v D:/codex/fastdb:/repo:ro \
+  fastdb-go-test:p71-browser node --input-type=module -
+```

@@ -5,7 +5,7 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `52772ef` / `main`. V127 verifies the completed P6.9 acceptance checks.
+**Last verified base commit / branch:** `2b44b31` / `main`. V128 verifies the initial Studio workspace.
 **Current milestone:** P7 — FastDB Studio and deployment.\
 **Next task:** P7.1 — Studio shell and authenticated API client.
 
@@ -160,7 +160,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
-| P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | TODO | — |
+| P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | IN_PROGRESS | V128 verifies the independent build, API auth tests, live scoped database list, readiness, keyboard skip link, mobile layout and theme in Chromium. Persistent browser coverage and server integration remain. |
 | P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | TODO | — |
 | P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | TODO | — |
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | TODO | — |
@@ -350,6 +350,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V125 | 2026-12-05 / P6.8 completion on `6f4f12d` | Checkpoint rerun, test-first route and example failures, live method parity, official OpenAPI validation, pinned Docker build with vet/cgocheck2/race, all five language examples and Chromium explorer smoke. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p68-full-contract-interactive-docs-and-examples-v125). | PASS | 160 Go tests and 35 native tests passed. All 42 paths, 82 operations and 20 request examples validated. Static/shared C and all four REST clients passed. Chromium exercised authenticated binary writes and reads. |
 | V126 | 2026-12-05 / P6.9 start on `49b4730` | Full Go suite, vet, race, cgocheck2, native CTest and authenticated restart/restore in both modes. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p69-authenticated-restart-and-restore-isolation-v126). | PASS | 161 Go and 35 native tests passed. Revoked credentials stayed unauthorized and restores rejected source grants and ETags. |
 | V127 | 2026-12-05 / P6.9 completion on `52772ef` | Test-first live response gaps, official OpenAPI schema, Docker Go/native build, vet, full and focused race repetitions, cgocheck2. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p69-live-openapi-and-api-acceptance-v127). | PASS | 163 Go and 35 native tests passed. Verified representative responses, permission changes, request bytes, query limits, rate and concurrency admission, and restart/restore. |
+| V128 | 2026-12-05 / P7.1 Studio starter on `2b44b31` | Test-first missing API client, locked npm install, five unit tests, strict TypeScript/Vite build, Chromium smoke against authenticated FastDB. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p71-studio-shell-and-live-api-v128). | PASS | Scoped discovery and readiness used real server data. Chromium verified reload clears the credential, retains dark theme and fits a 360-pixel viewport with keyboard focus. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -967,14 +968,20 @@ These are deliberate boundaries, not completed features:
 - Pushed `52772ef` after recording the prior restart and restore test. New live response tests caught undocumented 401, 403, 413, 429 and 503 replies. Added reusable OpenAPI error and admission headers, with header-only variants for HEAD.
 - V127 verified the live schema matrix, permission removal, oversized imports and KV writes, bounded queries, throttling, saturation and the prior restart/restore workflow. Marked P6.9 and the applicable REST and security test gates complete.
 
+### Session 081 — 2026-12-05 — Start FastDB Studio
+
+- Pushed P6.9 as `2b44b31`. Added client tests first, then created the React/TypeScript/Vite package with a lockfile and a same-origin API client.
+- The workspace shows scoped database registrations and server readiness. It has loading, sign-in, empty and error states, responsive navigation and a system/light/dark theme. Bearer keys stay in memory. The browser saves the theme preference.
+- V128 passed the locked build and real Chromium smoke. P7.1 stays IN_PROGRESS for server integration and repeatable browser coverage.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.1.
-- **Next action:** Add client tests, then build the starter React/TypeScript/Vite shell with bearer auth, a real database list, readiness and accessible theme and status controls.
-- **Next commands:** Read `server/httpapi/openapi.json` for database discovery and readiness. Add Studio unit tests before the client and shell, then run `npm test` and `npm run build`.
-- **Last verified good checkpoint:** V127 REST integration and live response contract. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p69-live-openapi-and-api-acceptance-v127) records commands and outcomes.
-- **Working-tree state:** V127 includes the live contract tests and API error responses. Confirm with `git status --short --branch`.
+- **Next action:** Add repeatable browser coverage for sign-out, loading and server failure, and wire the built workspace into a same-origin server entry point. Keep database creation and lifecycle UI in P7.2.
+- **Next commands:** From `studio` run `npm ci`, `npm test` and `npm run build`. Start the authenticated server and use the Vite development proxy to exercise `/ready` and `/api/v1/databases`. See `studio/README.md`.
+- **Last verified good checkpoint:** V128 Studio shell and authenticated live API smoke. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p71-studio-shell-and-live-api-v128) records commands and outcomes.
+- **Working-tree state:** V128 includes the Studio package, lockfile, client tests and documentation. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
