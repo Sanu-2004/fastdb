@@ -50,6 +50,16 @@ permanently delete a database by typing its name. Studio sends the
 stable registration ID with these mutations to prevent an old selection
 from modifying a replacement database with the same name.
 
+## Browse raw keys
+
+Select a database and choose **Browse keys** to scan with the current
+credential. Search by UTF-8 text or hexadecimal byte pairs and choose
+a page size of 10, 20, or 50. The table shows up to 24 bytes of each
+key and value as hex, along with the record's exact revision. An empty
+value has its own label. **Next page** resumes after the last key the
+server returned. Each page is a fresh read, so concurrent writes can
+change subsequent pages. This explorer currently supports browsing.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

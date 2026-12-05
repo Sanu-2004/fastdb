@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `155aa76` / `main`. V131 verifies the database creation wizard, configuration and lifecycle.
+**Last verified base commit / branch:** `9b48417` / `main`. V132 verifies the initial read-only KV explorer.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.3 — KV explorer.
+**Next task:** P7.3 — full value inspection, reversible editing and revision-guarded writes with TTL.
 
 ## 1. How to use this file
 
@@ -162,7 +162,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 |---|---|---|---|
 | P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | DONE | V128–V129 verify the independent build, authenticated same-origin serving, a responsive themed shell, loading/error transitions and repeatable Playwright coverage. |
 | P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | DONE | V130–V131 verify the live dashboard, all 11 native mode/profile pairs, settings validation, configuration and confirmed lifecycle actions with scoped authorization. |
-| P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | TODO | — |
+| P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | IN_PROGRESS | V132 verifies real prefix scans, server continuations, bounded hex previews and exact revisions. Full value inspection, reversible editing and TTL remain. |
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | TODO | — |
 | P7.5 | Schema editor, version/dry-run/migration UI. | TODO | — |
 | P7.6 | Query workspace, results, explain, index management and real job status. | TODO | — |
@@ -354,6 +354,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V129 | 2026-12-05 / P7.1 completion on `43558fe` | Test-first serving regressions, pinned Docker build, vet, Go race and cgocheck2, OpenAPI validation, locked Studio build and Playwright. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p71-same-origin-studio-and-playwright-v129). | PASS | 166 Go tests, 35 native tests, five Studio unit tests and three Playwright flows passed. FastDB served the production bundle on the API origin with scoped sign-in, sign-out, loading/error recovery and mobile keyboard/theme checks. |
 | V130 | 2026-12-05 / P7.2 dashboard on `7408521` | Test-first API validation and scoped Chromium flow, strict TypeScript/Vite build, Docker `studio-browser`. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p72-live-database-dashboard-v130). | PASS | Eight Studio unit tests and four Playwright flows passed, with 12/12 browser repetitions. A real write, close and reopen verified refreshing native stats and clearing stale counters. |
 | V131 | 2026-12-05 / P7.2 completion on `155aa76` | Test-first HTTP and browser cases, pinned Docker Go vet/test/race/cgocheck2, CTest, live API examples, strict Studio build, and repeated Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p72-creation-wizard-configuration-and-lifecycle-v131). | PASS | 168 Go tests, 35 native tests, eight Studio unit tests and six Playwright flows passed. Chromium passed 12/12 repeated runs. |
+| V132 | 2026-12-05 / P7.3 read-only browser on `9b48417` | Test-first KV scan validation, strict Studio build, Chromium against the current compiled FastDB server. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p73-read-only-kv-explorer-v132). | PASS | Ten Studio unit tests and seven Playwright flows passed. All 14 browser repetitions passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -996,14 +997,20 @@ These are deliberate boundaries, not completed features:
 - The configuration panel uses the existing closed-handle operation metrics change. Open and close require confirmation, and delete requires typing the registration name. The API uses a stable registration ID under the registry lock to bind these mutations. Read-only keys see settings without management controls.
 - V131 verified native and Go suites, the API contract and examples, and 12 repeated Chromium runs against the current server. P7.2 is DONE.
 
+### Session 085 — 2026-12-05 — Start the key-value explorer
+
+- Pushed completed P7.2 as `9b48417`. Added client and browser tests first for binary-safe scan responses and real prefix pagination.
+- Added on-demand raw KV scanning. The explorer uses the returned cursor, renders bounded hex previews and exact revisions, and cancels pending reads when selection changes. Each page is a fresh server read. The explorer has no mutation controls in this checkpoint.
+- V132 verified a scoped reader browsing binary keys and values from a disposable persistent-memory database. P7.3 remains IN_PROGRESS for full inspection, reversible editing and TTL.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.3.
-- **Next action:** Add failing client and browser tests for scoped KV prefix scans, pagination, and binary keys and values. Implement the read-only explorer against the existing scan route. Continue with guarded edits and TTL afterward.
-- **Next commands:** Inspect `POST /api/v1/databases/{db}/kv/scan` in `server/httpapi/openapi.json`. Run `npm test` and `npm run build` from `studio`, then run the `studio-browser` Docker test target.
-- **Last verified good checkpoint:** V131 database creation wizard, configuration and lifecycle. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p72-creation-wizard-configuration-and-lifecycle-v131) records commands and outcomes.
-- **Working-tree state:** V131 includes the profile REST contract, Studio dialogs and integration tests. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for fetching full raw values with their revision, reversible byte/text/JSON views, and stale writes from concurrent clients. Implement full value inspection, then guarded create, replace and delete with the native batch expectation and TTL write fields.
+- **Next commands:** Inspect `GET /api/v1/databases/{db}/kv/{key}` and `POST /api/v1/databases/{db}/kv/batch` in `server/httpapi/openapi.json`. Run `npm test`, `npm run build` and the `studio-browser` Docker test target.
+- **Last verified good checkpoint:** V132 read-only KV explorer and V131 database management. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p73-read-only-kv-explorer-v132) records commands and outcomes.
+- **Working-tree state:** V132 includes the scan client, key explorer, browser tests and operator instructions. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

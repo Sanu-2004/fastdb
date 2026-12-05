@@ -3538,7 +3538,7 @@ Playwright flows. Before implementation, both new HTTP cases failed
 with `400 invalid_json` for `profile`. Both new browser flows failed on
 the absent wizard or configuration controls.
 
-The Go test Docker stage passed `go vet`, 168 top-level tests, five race
+The `studio-browser` Docker target passed. Its Go stage passed `go vet`, 168 top-level tests, five race
 repetitions per package and `GOEXPERIMENT=cgocheck2`. HTTP tests created
 all 11 supported mode/profile pairs, checked override validation, and
 verified closed-handle configuration, scoped management and registration
@@ -3569,4 +3569,37 @@ docker run --rm --network none -w /work -v "$PWD:/work:ro" \
     python3 tests/openapi_contract.py server/httpapi/openapi.json &&
     python3 tests/api_examples.py /stage/usr/local && node tests/docs_browser.mjs &&
     cd /studio && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=2'
+```
+
+### P7.3 read-only KV explorer (V132)
+
+On `9b48417`, both test-first client cases failed because `scanKeys`
+was absent. The new browser test timed out waiting for **Browse keys**.
+After implementation, corrected a Playwright row locator to search
+relative to each row while retaining the binary byte assertion.
+
+Ten Studio unit tests and the strict production build passed. The
+seven Playwright flows passed two repetitions in Docker (14/14 in
+19.1 seconds). Rebuilding Studio with the current source mounted in the
+completed P7.2 Docker image passed the ten unit tests, the strict build
+and all seven browser cases. The browser used a scoped reader and real binary writes.
+It verified hex and UTF-8 prefixes, malformed hex feedback, the
+exclusive continuation, the last page, empty values, and the 360-pixel
+layout. The native and Go source remained at the verified V131 versions.
+
+```sh
+cd studio
+npm test
+npm run build
+cd ..
+docker run --rm --network none -w /work -v "$PWD:/work:ro" \
+  -v "$PWD/studio/dist:/studio/dist:ro" -v "$PWD/studio/tests/e2e:/studio/tests/e2e:ro" \
+  fastdb-go-test:p72-dashboard sh -c 'go build -o /tmp/fastdb-server ./cmd/fastdb-server &&
+    cd /studio && FASTDB_SERVER=/tmp/fastdb-server \
+    node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=2'
+docker run --rm --network none -v "$PWD/studio/src:/studio/src:ro" \
+  -v "$PWD/studio/tests:/studio/tests:ro" fastdb-go-test:p72-complete sh -c '
+    node /usr/local/lib/node_modules/npm/bin/npm-cli.js test &&
+    node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build &&
+    node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser'
 ```

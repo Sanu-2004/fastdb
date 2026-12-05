@@ -4,6 +4,7 @@ import { api, StudioApiError } from "./api.ts";
 import type { Database, DatabaseStats } from "./api.ts";
 import { DatabaseManagement } from "./DatabaseManagement.tsx";
 import { DatabaseWizard, modes } from "./DatabaseWizard.tsx";
+import { KeyExplorer } from "./KeyExplorer.tsx";
 
 type Theme = "system" | "light" | "dark";
 type View = { kind: "loading" | "sign-in" } | { kind: "error"; message: string } | { kind: "ready"; databases: Database[] };
@@ -178,6 +179,7 @@ export function App() {
             setSelectedID(null);
             void refresh(key);
           }} />
+        <KeyExplorer key={`keys-${selected.id}-${statsVersion}`} name={selected.name} bearer={key} />
       </>}
     </main>
   </div>;

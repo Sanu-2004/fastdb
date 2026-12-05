@@ -1,3 +1,5 @@
+import { canonicalBase64URL } from "./binary.ts";
+
 export type StorageMode = "memory" | "memory_persistent" | "lsm";
 
 export interface Database {
@@ -40,6 +42,24 @@ export interface CreateDatabase {
   mode: StorageMode;
   profile: StorageProfile;
   settings: Partial<DatabaseSettings>;
+}
+
+export interface KVScan {
+  prefix: string;
+  after?: string;
+  limit: number;
+}
+
+interface KVRecord {
+  key: string;
+  value: string;
+  revision: string;
+}
+
+export interface KVPage {
+  records: KVRecord[];
+  more: boolean;
+  next_after?: string;
 }
 
 export class StudioApiError extends Error {
@@ -104,6 +124,18 @@ function counter(value: unknown): value is string {
 function databaseStats(data: unknown): data is DatabaseStats {
   return object(data) && counter(data.revision) && counter(data.record_count) &&
     counter(data.memory_bytes) && counter(data.iterator_bytes) && counter(data.open_iterators);
+}
+
+function kvRecord(data: unknown): data is KVRecord {
+  return object(data) && canonicalBase64URL(data.key) && data.key.length !== 0 &&
+    canonicalBase64URL(data.value) && counter(data.revision);
+}
+
+function kvPage(data: unknown, limit: number): data is KVPage {
+  if (!object(data) || !Array.isArray(data.records) || data.records.length > limit ||
+      !data.records.every(kvRecord) || typeof data.more !== "boolean") return false;
+  const last = data.records.at(-1);
+  return data.more ? last !== undefined && data.next_after === last.key : data.next_after === undefined;
 }
 
 export function createApi(fetcher: Fetch = fetch) {
@@ -180,6 +212,17 @@ export function createApi(fetcher: Fetch = fetch) {
       const data = await request(`${databasePath(name)}/stats`, signal, key);
       if (!databaseStats(data)) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned invalid database statistics.");
+      }
+      return data;
+    },
+    async scanKeys(name: string, scan: KVScan, key: string, signal?: AbortSignal): Promise<KVPage> {
+      if (!Number.isInteger(scan.limit) || scan.limit < 1 || scan.limit > 256 || !canonicalBase64URL(scan.prefix) ||
+          (scan.after !== undefined && (!canonicalBase64URL(scan.after) || scan.after.length === 0))) {
+        throw new TypeError("Invalid FastDB key scan.");
+      }
+      const data = await request(`${databasePath(name)}/kv/scan`, signal, key, { method: "POST", body: scan });
+      if (!kvPage(data, scan.limit)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid key page.");
       }
       return data;
     },

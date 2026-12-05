@@ -80,3 +80,33 @@ test("rejects an invalid database name before requesting stats", async () => {
   const api = createApi(async () => assert.fail("invalid database name reached fetch"));
   await assert.rejects(api.getDatabaseStats("unknown name", ""), TypeError);
 });
+
+test("scans bounded raw KV pages using the current bearer and exact cursor", async () => {
+  const signal = new AbortController().signal;
+  const response = { records: [{ key: "YQAB", value: "AP8K", revision: "18446744073709551615" }], more: true, next_after: "YQAB" };
+  const api = createApi(async (path, options) => {
+    assert.equal(path, "/api/v1/databases/archive/kv/scan");
+    assert.equal(options?.method, "POST");
+    assert.equal(options?.signal, signal);
+    assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer test-only-key");
+    assert.deepEqual(JSON.parse(String(options?.body)), { prefix: "YQA", after: "YQAA", limit: 1 });
+    return Response.json(response);
+  });
+  assert.deepEqual(await api.scanKeys("archive", { prefix: "YQA", after: "YQAA", limit: 1 }, "test-only-key", signal), response);
+});
+
+test("rejects malformed binary records and inconsistent pagination metadata", async () => {
+  const row = { key: "YQA", value: "", revision: "1" };
+  for (const response of [
+    { records: [{ ...row, key: "YQ==" }], more: false },
+    { records: [{ ...row, value: "YR" }], more: false },
+    { records: [{ ...row, revision: 1 }], more: false },
+    { records: [row, row], more: false },
+    { records: [row], more: true },
+    { records: [row], more: true, next_after: "YQ" },
+  ]) {
+    const api = createApi(async () => Response.json(response));
+    await assert.rejects(api.scanKeys("archive", { prefix: "", limit: 1 }, ""), (error: unknown) =>
+      error instanceof StudioApiError && error.code === "invalid_response");
+  }
+});
