@@ -207,20 +207,31 @@ func (r *Registry) usable() error {
 
 // Lookup returns a copy of the registration for name.
 func (r *Registry) Lookup(name string) (Entry, error) {
+	entry, _, err := r.LookupStatus(name)
+	return entry, err
+}
+
+// LookupStatus returns a registration and whether its native handle is open.
+func (r *Registry) LookupStatus(name string) (Entry, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.usable(); err != nil {
-		return Entry{}, err
+		return Entry{}, false, err
 	}
 	entry, ok := r.entries[name]
 	if !ok {
-		return Entry{}, fastdb.NotFound
+		return Entry{}, false, fastdb.NotFound
 	}
-	return copyEntry(entry), nil
+	return copyEntry(entry), r.live[entry.ID] != nil, nil
 }
 
 // SetOperationMetrics persists a reopen-required change on a closed database.
 func (r *Registry) SetOperationMetrics(name string, enabled bool) (Entry, error) {
+	return r.SetOperationMetricsIfID(name, "", enabled)
+}
+
+// SetOperationMetricsIfID also checks the current registration ID when supplied.
+func (r *Registry) SetOperationMetricsIfID(name, expectedID string, enabled bool) (Entry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !ValidName(name) {
@@ -232,6 +243,9 @@ func (r *Registry) SetOperationMetrics(name string, enabled bool) (Entry, error)
 	entry, ok := r.entries[name]
 	if !ok {
 		return Entry{}, fastdb.NotFound
+	}
+	if expectedID != "" && entry.ID != expectedID {
+		return Entry{}, fastdb.Conflict
 	}
 	if r.live[entry.ID] != nil || (entry.State != Ready && entry.State != Registered) {
 		return Entry{}, fastdb.Busy

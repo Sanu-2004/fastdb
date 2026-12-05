@@ -19,8 +19,10 @@ type databaseResponse struct {
 }
 
 type createDatabaseRequest struct {
-	Name string `json:"name"`
-	Mode string `json:"mode"`
+	Name     string            `json:"name"`
+	Mode     string            `json:"mode"`
+	Profile  *string           `json:"profile"`
+	Settings *databaseSettings `json:"settings"`
 }
 
 type databaseStatsResponse struct {
@@ -109,7 +111,12 @@ func (s *Server) createDatabase(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, err)
 		return
 	}
-	entry, err := s.registry.Create(input.Name, fastdb.Options{Mode: mode})
+	options, err := input.options(mode)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	entry, err := s.registry.Create(input.Name, options)
 	if err != nil {
 		writeAPIError(w, r, err)
 		return
@@ -162,12 +169,18 @@ func (s *Server) database(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	entry, err := s.registry.Lookup(name)
+	entry, open, err := s.registry.LookupStatus(name)
 	if err != nil {
 		writeAPIError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, databaseDetails(entry))
+	current := principal(r)
+	writeJSON(w, r, http.StatusOK, struct {
+		databaseResponse
+		Open      bool             `json:"open"`
+		CanManage bool             `json:"can_manage"`
+		Settings  databaseSettings `json:"settings"`
+	}{databaseDetails(entry), open, current.serverAdmin || entry.Permissions[current.keyID] == registry.Admin, configuredDatabase(entry.Config)})
 }
 
 func (s *Server) patchDatabase(w http.ResponseWriter, r *http.Request, name string) {
@@ -186,7 +199,12 @@ func (s *Server) patchDatabase(w http.ResponseWriter, r *http.Request, name stri
 		writeAPIError(w, r, err)
 		return
 	}
-	entry, err := s.registry.SetOperationMetrics(name, *input.OperationMetrics)
+	id, err := databaseTargetID(r)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	entry, err := s.registry.SetOperationMetricsIfID(name, id, *input.OperationMetrics)
 	if err != nil {
 		writeAPIError(w, r, err)
 		return
@@ -239,7 +257,20 @@ func (s *Server) databaseStats(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func databaseLifecycle(action func(string) error) http.HandlerFunc {
+// The optional target ID binds a UI action to the registration it described.
+// The registry checks it under the same lock as the mutation.
+func databaseTargetID(r *http.Request) (string, error) {
+	ids := r.Header.Values("FastDB-Database-ID")
+	if len(ids) == 0 {
+		return "", nil
+	}
+	if len(ids) != 1 || !registry.ValidID(ids[0]) {
+		return "", fastdb.InvalidArgument
+	}
+	return ids[0], nil
+}
+
+func databaseLifecycle(action func(string, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -259,7 +290,12 @@ func databaseLifecycle(action func(string) error) http.HandlerFunc {
 			writeAPIError(w, r, fastdb.InvalidArgument)
 			return
 		}
-		if err := action(name); err != nil {
+		id, err := databaseTargetID(r)
+		if err != nil {
+			writeAPIError(w, r, err)
+			return
+		}
+		if err := action(name, id); err != nil {
 			writeAPIError(w, r, err)
 			return
 		}

@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { createApi, StudioApiError } from "./api.ts";
-import type { Database, DatabaseStats, StorageMode } from "./api.ts";
-
-const api = createApi();
-const labels: Record<StorageMode, string> = {
-  lsm: "LSM",
-  memory: "Memory",
-  memory_persistent: "Persistent memory",
-};
+import { api, StudioApiError } from "./api.ts";
+import type { Database, DatabaseStats } from "./api.ts";
+import { DatabaseManagement } from "./DatabaseManagement.tsx";
+import { DatabaseWizard, modes } from "./DatabaseWizard.tsx";
 
 type Theme = "system" | "light" | "dark";
 type View = { kind: "loading" | "sign-in" } | { kind: "error"; message: string } | { kind: "ready"; databases: Database[] };
@@ -40,6 +35,9 @@ export function App() {
   const [readiness, setReadiness] = useState<"Checking" | "Ready" | "Unavailable">("Checking");
   const [view, setView] = useState<View>({ kind: "loading" });
   const [selectedID, setSelectedID] = useState<string | null>(null);
+  const [serverAdmin, setServerAdmin] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [statsVersion, setStatsVersion] = useState(0);
   const pending = useRef<AbortController | null>(null);
   const selected = view.kind === "ready" ? view.databases.find((db) => db.id === selectedID) : undefined;
 
@@ -48,6 +46,7 @@ export function App() {
     const request = new AbortController();
     pending.current = request;
     setView({ kind: "loading" });
+    setServerAdmin(false);
     setReadiness("Checking");
     void api.checkReadiness(request.signal).then(
       () => { if (!request.signal.aborted) setReadiness("Ready"); },
@@ -56,7 +55,12 @@ export function App() {
 
     try {
       const databases = await api.listDatabases(bearer, request.signal);
-      if (!request.signal.aborted) setView({ kind: "ready", databases });
+      if (request.signal.aborted) return;
+      setView({ kind: "ready", databases });
+      void api.isServerAdmin(bearer, request.signal).then(
+        (admin) => { if (!request.signal.aborted) setServerAdmin(admin); },
+        () => { if (!request.signal.aborted) setServerAdmin(false); },
+      );
     } catch (error) {
       if (request.signal.aborted) return;
       if (error instanceof StudioApiError && error.status === 401) {
@@ -150,7 +154,10 @@ export function App() {
       <section className="panel registry" aria-labelledby="registry-title" aria-busy={view.kind === "loading"}>
         <div className="panel-heading">
           <h2 id="registry-title">Registry {view.kind === "ready" && <span className="count">{view.databases.length}</span>}</h2>
-          <button className="secondary" disabled={view.kind === "loading"} onClick={() => void refresh(key)}>Refresh</button>
+          <div className="form-actions">
+            <button className="secondary" disabled={view.kind === "loading"} onClick={() => void refresh(key)}>Refresh</button>
+            {serverAdmin && <button onClick={() => setCreating(true)}>New database</button>}
+          </div>
         </div>
         {view.kind === "loading" && <p className="empty" role="status">Loading databases…</p>}
         {view.kind === "sign-in" && <p className="empty" role="status">Enter a valid bearer key to view databases.</p>}
@@ -159,7 +166,19 @@ export function App() {
           ? <p className="empty" role="status">No databases are visible to this connection.</p>
           : <DatabaseTable databases={view.databases} selectedID={selectedID} select={setSelectedID} />)}
       </section>
-      {selected && <DatabaseDashboard key={selected.id} name={selected.name} bearer={key} />}
+      {creating && serverAdmin && <DatabaseWizard bearer={key} dismiss={() => setCreating(false)} created={(database) => {
+        setCreating(false);
+        setSelectedID(database.id);
+        void refresh(key);
+      }} />}
+      {selected && <>
+        <DatabaseDashboard key={`${selected.id}-${statsVersion}`} name={selected.name} bearer={key} />
+        <DatabaseManagement key={selected.id} database={selected} bearer={key} serverAdmin={serverAdmin}
+          changed={() => setStatsVersion((previous) => previous + 1)} deleted={() => {
+            setSelectedID(null);
+            void refresh(key);
+          }} />
+      </>}
     </main>
   </div>;
 }
@@ -177,7 +196,7 @@ function DatabaseTable({ databases, selectedID, select }: {
               {database.name}
             </button>
           </th>
-          <td>{labels[database.mode]}</td>
+          <td>{modes[database.mode].label}</td>
           <td><span className="state">{database.state}</span></td>
         </tr>)}
       </tbody>

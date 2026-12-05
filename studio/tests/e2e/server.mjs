@@ -64,7 +64,7 @@ export async function launchStudio() {
     await request("POST", "/api/v1/databases", { name: "private", mode: "lsm" });
     const reader = await request("POST", "/api/v1/auth/keys", { name: "studio-reader" });
     await request("PUT", "/api/v1/databases/showcase/permissions", { grants: { [reader.id]: "read" } });
-    return { origin, reader: reader.key, request, stop };
+    return { origin, admin, reader: reader.key, request, stop };
   } catch (error) {
     await stop();
     throw error;

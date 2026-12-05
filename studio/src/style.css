@@ -74,6 +74,25 @@ thead { color: var(--muted); background: var(--base); }
 .dashboard-stats > div { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; }
 .dashboard-stats dt { color: var(--muted); font-size: .85rem; }
 .dashboard-stats dd { margin: .3rem 0 0; font-size: 1.15rem; font-weight: 670; font-variant-numeric: tabular-nums; }
+.panel-heading, .form-actions { flex-wrap: wrap; }
+.form-actions { display: flex; align-items: center; gap: .55rem; }
+.configuration-actions { display: grid; gap: .8rem; border-top: 1px solid var(--line); padding: 1rem 1.25rem; }
+.configuration-actions form { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.configuration-actions p { font-size: .9rem; }
+.check { display: flex; align-items: center; gap: .4rem; }
+.check input { min-height: 0; width: 1.05rem; height: 1.05rem; accent-color: var(--accent); }
+button.danger { color: var(--error); background: var(--surface); border-color: currentColor; }
+dialog { width: min(100% - 2rem, 35rem); max-height: calc(100dvh - 2rem); padding: 1.25rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: .78rem; overflow-y: auto; }
+dialog::backdrop { background: rgb(10 19 35 / .65); }
+dialog h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
+dialog h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
+.dialog-form, .form-fields { display: grid; gap: .75rem; min-width: 0; }
+.dialog-form { margin-top: .9rem; }
+.dialog-form label { display: grid; min-width: 0; gap: .28rem; font-size: .9rem; font-weight: 620; overflow-wrap: anywhere; }
+.dialog-form input, .dialog-form select { width: 100%; min-width: 0; }
+.dialog-form details > .form-fields { padding-top: .6rem; }
+.dialog-form summary { cursor: pointer; }
+.dialog-form .form-actions { justify-content: end; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; inset: .5rem auto auto .5rem; z-index: 1; padding: .6rem; background: var(--surface); color: var(--ink); }
 

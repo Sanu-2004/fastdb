@@ -33,6 +33,23 @@ tombstones. The memory counter includes reserved engine workspace.
 The dashboard reports when a registration is closed and can refresh
 again after it reopens.
 
+## Create and manage databases
+
+A server administrator can choose **New database**, select a storage
+mode and native profile, and review creation settings. Leave an
+override blank to use the profile value. The wizard shows the applicable
+WAL, cache, and compaction controls and accepts byte and batch limits.
+The server validates the resulting configuration before registering
+the database.
+
+Select a registration to see its native handle state and effective
+settings. Database administrators can confirm opening or closing it
+and edit operation metrics while the handle is closed. Closing a
+memory database discards its records. Server administrators can
+permanently delete a database by typing its name. Studio sends the
+stable registration ID with these mutations to prevent an old selection
+from modifying a replacement database with the same name.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

@@ -238,21 +238,28 @@ Requests already admitted may finish after a revocation or grant change.
 |---|---|
 | `GET /api/v1/databases` | Name-sorted registrations in a `databases` array |
 | `POST /api/v1/databases` | Create and open a database, with status `201` and a `Location` header |
-| `GET /api/v1/databases/{db}` | Registration ID, name, mode and durable lifecycle state |
+| `GET /api/v1/databases/{db}` | Registration, native handle state, effective settings and the caller's management permission |
 | `GET /api/v1/databases/{db}/stats` | Leased native revision, record count, and memory and iterator counters |
 | `POST /api/v1/databases/{db}/open` | Open a registered database and return `204` |
 | `POST /api/v1/databases/{db}/close` | Close its native handle and return `204` |
 
-Create accepts a JSON object containing `name` and `mode`. Supported
-modes are `memory`, `memory_persistent` and `lsm`. The server chooses the
-storage path under the private registry root. Statistics encode counters
+Create accepts `name`, `mode`, and optional `profile` and `settings`.
+`cache` is the profile for `memory`. `memory_persistent` and `lsm`
+support `balanced`, `read_optimized`, `write_optimized`, `durable`,
+and `low_memory`. Omitting the profile uses native mode defaults.
+Overrides apply after the profile and use decimal strings for byte and
+operation limits. WAL durability applies to persistent modes. Block
+cache and compaction settings apply to LSM. The OpenAPI schema lists the
+supported fields. The native engine validates their combined limits
+before registration. The server chooses the storage path under the
+private registry root. Statistics encode counters
 as decimal strings to preserve integer precision. The registration remains
 available after close and server restart. Statistics on a closed handle
 return `503 closed`. An active lease makes close return `503 busy`.
 
 ```sh
 curl -X POST -H 'Content-Type: application/json' \
-  --data '{"name":"example","mode":"lsm"}' \
+  --data '{"name":"example","mode":"lsm","profile":"balanced","settings":{"max_memory_bytes":"100663296"}}' \
   http://127.0.0.1:8080/api/v1/databases
 curl http://127.0.0.1:8080/api/v1/databases/example/stats
 curl -X POST http://127.0.0.1:8080/api/v1/databases/example/close
@@ -273,10 +280,12 @@ The following paths are relative to `/api/v1/databases/{db}`.
 | `GET /checkpoints` | Report current native checkpoint file count and bytes for persistent memory. Also supports `HEAD`. |
 | `POST /checkpoints` | Publish a persistent-memory checkpoint. Returns `204` synchronously or `202` for a job. |
 
-The database metadata includes the operation metrics setting. Close
-and reopen to change it. An active lease makes delete return 503
-busy. A confirmation from an earlier registration returns 409
-conflict. Unsupported modes return `422 unsupported`.
+Close a database before changing operation metrics, then reopen it to
+use the new setting. `PATCH`, `POST /open`, and `POST /close` accept an
+optional `FastDB-Database-ID` header to apply the action only to the
+registration identified by metadata. An active lease makes delete
+return `503 busy`. A registration ID from an earlier database returns
+`409 conflict`. Unsupported modes return `422 unsupported`.
 
 The storage catalog takes an optional limit from 1 to 256 (default
 64). To continue, send the returned decimal-string generation and

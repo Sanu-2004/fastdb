@@ -107,6 +107,11 @@ func (r *Registry) Create(name string, options fastdb.Options) (Entry, error) {
 // OpenDatabase opens the native handle for an existing registration.
 // A metadata-only registration is materialized on this first open.
 func (r *Registry) OpenDatabase(name string) error {
+	return r.OpenDatabaseIfID(name, "")
+}
+
+// OpenDatabaseIfID also checks the current registration ID when supplied.
+func (r *Registry) OpenDatabaseIfID(name, expectedID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.usable(); err != nil {
@@ -115,6 +120,9 @@ func (r *Registry) OpenDatabase(name string) error {
 	entry, ok := r.entries[name]
 	if !ok {
 		return fastdb.NotFound
+	}
+	if expectedID != "" && entry.ID != expectedID {
+		return fastdb.Conflict
 	}
 	if entry.State == Deleting || entry.State == Restoring {
 		return fastdb.Busy
@@ -252,6 +260,11 @@ func requireManifest(dir *os.File) error {
 // CloseDatabase releases an open native handle once all leases are gone.
 // Its registration remains ready and can be reopened.
 func (r *Registry) CloseDatabase(name string) error {
+	return r.CloseDatabaseIfID(name, "")
+}
+
+// CloseDatabaseIfID also checks the current registration ID when supplied.
+func (r *Registry) CloseDatabaseIfID(name, expectedID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.usable(); err != nil {
@@ -260,6 +273,9 @@ func (r *Registry) CloseDatabase(name string) error {
 	entry, ok := r.entries[name]
 	if !ok {
 		return fastdb.NotFound
+	}
+	if expectedID != "" && entry.ID != expectedID {
+		return fastdb.Conflict
 	}
 	return r.closeHandle(entry.ID)
 }

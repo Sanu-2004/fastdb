@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `7408521` / `main`. V130 verifies the initial live database dashboard.
+**Last verified base commit / branch:** `155aa76` / `main`. V131 verifies the database creation wizard, configuration and lifecycle.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.2 — database creation wizard, configuration and lifecycle.
+**Next task:** P7.3 — KV explorer.
 
 ## 1. How to use this file
 
@@ -161,7 +161,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
 | P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | DONE | V128–V129 verify the independent build, authenticated same-origin serving, a responsive themed shell, loading/error transitions and repeatable Playwright coverage. |
-| P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | IN_PROGRESS | V130 verifies the live dashboard, exact native counters, refresh and closed/reopen recovery. Creation, configuration and lifecycle actions remain. |
+| P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | DONE | V130–V131 verify the live dashboard, all 11 native mode/profile pairs, settings validation, configuration and confirmed lifecycle actions with scoped authorization. |
 | P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | TODO | — |
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | TODO | — |
 | P7.5 | Schema editor, version/dry-run/migration UI. | TODO | — |
@@ -353,6 +353,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V128 | 2026-12-05 / P7.1 Studio starter on `2b44b31` | Test-first missing API client, locked npm install, five unit tests, strict TypeScript/Vite build, Chromium smoke against authenticated FastDB. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p71-studio-shell-and-live-api-v128). | PASS | Scoped discovery and readiness used real server data. Chromium verified reload clears the credential, retains dark theme and fits a 360-pixel viewport with keyboard focus. |
 | V129 | 2026-12-05 / P7.1 completion on `43558fe` | Test-first serving regressions, pinned Docker build, vet, Go race and cgocheck2, OpenAPI validation, locked Studio build and Playwright. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p71-same-origin-studio-and-playwright-v129). | PASS | 166 Go tests, 35 native tests, five Studio unit tests and three Playwright flows passed. FastDB served the production bundle on the API origin with scoped sign-in, sign-out, loading/error recovery and mobile keyboard/theme checks. |
 | V130 | 2026-12-05 / P7.2 dashboard on `7408521` | Test-first API validation and scoped Chromium flow, strict TypeScript/Vite build, Docker `studio-browser`. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p72-live-database-dashboard-v130). | PASS | Eight Studio unit tests and four Playwright flows passed, with 12/12 browser repetitions. A real write, close and reopen verified refreshing native stats and clearing stale counters. |
+| V131 | 2026-12-05 / P7.2 completion on `155aa76` | Test-first HTTP and browser cases, pinned Docker Go vet/test/race/cgocheck2, CTest, live API examples, strict Studio build, and repeated Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p72-creation-wizard-configuration-and-lifecycle-v131). | PASS | 168 Go tests, 35 native tests, eight Studio unit tests and six Playwright flows passed. Chromium passed 12/12 repeated runs. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -988,14 +989,21 @@ These are deliberate boundaries, not completed features:
 - Selecting a visible registration fetches its native stats with the current credential. The dashboard preserves unsigned 64-bit precision, labels memtable entries and charged memory, and cancels outstanding reads when selection or connection changes. A closed response clears the displayed counters and offers another refresh.
 - V130 verified the dashboard against the same-origin server using a scoped reader and native writes. P7.2 remains IN_PROGRESS for creation, configuration and lifecycle UI.
 
+### Session 084 — 2026-12-05 — Complete database creation and lifecycle in Studio
+
+- Reverified the clean `155aa76` checkpoint. New HTTP tests first reproduced rejection of `profile`. New browser tests reproduced the missing wizard and configuration view.
+- Added native-profile resolution followed by validated creation-time overrides. Exposed effective settings, handle state and management permission through database metadata. The wizard supports all three storage modes and six native profiles. All 11 valid combinations passed through the REST API.
+- The configuration panel uses the existing closed-handle operation metrics change. Open and close require confirmation, and delete requires typing the registration name. The API uses a stable registration ID under the registry lock to bind these mutations. Read-only keys see settings without management controls.
+- V131 verified native and Go suites, the API contract and examples, and 12 repeated Chromium runs against the current server. P7.2 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
-- **Next task ID:** P7.2.
-- **Next action:** Add failing client and Playwright tests for admin database creation with all supported storage modes and profiles, plus validation errors. Implement the creation wizard against the existing API, then cover configuration and guarded lifecycle actions.
-- **Next commands:** Inspect `POST /api/v1/databases` and the configuration endpoints in `server/httpapi/openapi.json`. Run `npm test` and `npm run build` from `studio`, then `docker build --target studio-browser --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-studio-browser .` from the repository root.
-- **Last verified good checkpoint:** V130 live Studio database dashboard and V129 same-origin serving. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p72-live-database-dashboard-v130) records commands and outcomes.
-- **Working-tree state:** V130 includes the stats client, dashboard, tests and operator instructions. Confirm with `git status --short --branch`.
+- **Next task ID:** P7.3.
+- **Next action:** Add failing client and browser tests for scoped KV prefix scans, pagination, and binary keys and values. Implement the read-only explorer against the existing scan route. Continue with guarded edits and TTL afterward.
+- **Next commands:** Inspect `POST /api/v1/databases/{db}/kv/scan` in `server/httpapi/openapi.json`. Run `npm test` and `npm run build` from `studio`, then run the `studio-browser` Docker test target.
+- **Last verified good checkpoint:** V131 database creation wizard, configuration and lifecycle. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p72-creation-wizard-configuration-and-lifecycle-v131) records commands and outcomes.
+- **Working-tree state:** V131 includes the profile REST contract, Studio dialogs and integration tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

@@ -3530,3 +3530,43 @@ docker build --target studio-browser --build-arg FASTDB_ENABLE_LZ4=ON \
 docker run --rm --network none fastdb-go-test:p72-dashboard \
   node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=3
 ```
+
+### P7.2 creation wizard, configuration and lifecycle (V131)
+
+The starting image for `155aa76` passed eight Studio unit tests and four
+Playwright flows. Before implementation, both new HTTP cases failed
+with `400 invalid_json` for `profile`. Both new browser flows failed on
+the absent wizard or configuration controls.
+
+The Go test Docker stage passed `go vet`, 168 top-level tests, five race
+repetitions per package and `GOEXPERIMENT=cgocheck2`. HTTP tests created
+all 11 supported mode/profile pairs, checked override validation, and
+verified closed-handle configuration, scoped management and registration
+ID guards. All 35 native CTest cases passed in 24.17 seconds. The OpenAPI
+checker passed 45 paths, 88 operations and 20 request examples. The C SDK
+and the four REST examples passed against the current server, as did the
+authenticated documentation explorer.
+
+Eight Studio unit tests and the strict production build passed. Using
+the build served by the freshly compiled FastDB server, the six Chromium
+flows passed two repetitions (12/12 in 14.2 seconds). The wizard browser
+test covered every profile, all three modes, an override, duplicate-name
+feedback, and keyboard focus at a 360-pixel viewport. Lifecycle coverage
+verified read-only settings, confirmation, metrics changes, persistent
+data after reopen, and deletion.
+
+```sh
+cd studio
+npm test
+npm run build
+cd ..
+docker build --target studio-browser --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p72-complete .
+docker run --rm --network none -w /work -v "$PWD:/work:ro" \
+  -v "$PWD/studio/dist:/studio/dist:ro" -v "$PWD/studio/tests/e2e:/studio/tests/e2e:ro" \
+  fastdb-go-test:p72-dashboard sh -c 'go build -o /tmp/fastdb-server ./cmd/fastdb-server &&
+    export PATH=/tmp:$PATH && ctest --test-dir /build --output-on-failure &&
+    python3 tests/openapi_contract.py server/httpapi/openapi.json &&
+    python3 tests/api_examples.py /stage/usr/local && node tests/docs_browser.mjs &&
+    cd /studio && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=2'
+```

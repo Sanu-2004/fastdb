@@ -138,7 +138,7 @@
       "post": {
         "operationId": "createDatabase",
         "summary": "Create and open a database",
-        "description": "Requires server administrator access.",
+        "description": "Requires server administrator access. An optional native profile supplies defaults before settings are applied. The engine validates the combined resource budgets before the registration is published.",
         "requestBody": {
           "required": true,
           "content": {
@@ -155,9 +155,27 @@
                   },
                   "mode": {
                     "$ref": "#/components/schemas/StorageMode"
+                  },
+                  "profile": {
+                    "type": "string",
+                    "enum": ["cache", "balanced", "read_optimized", "write_optimized", "durable", "low_memory"]
+                  },
+                  "settings": {
+                    "$ref": "#/components/schemas/DatabaseSettings"
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {"properties": {"mode": {"const": "memory"}}},
+                    "then": {"properties": {"profile": {"const": "cache"}, "settings": {"properties": {"durability": false}}}},
+                    "else": {"properties": {"profile": {"not": {"const": "cache"}}}}
+                  },
+                  {
+                    "if": {"properties": {"mode": {"enum": ["memory", "memory_persistent"]}}},
+                    "then": {"properties": {"settings": {"properties": {"block_cache_bytes": false, "automatic_compaction": false, "compaction_strategy": false}}}}
+                  }
+                ]
               },
               "example": {
                 "name": "example",
@@ -1472,15 +1490,15 @@
       ],
       "get": {
         "operationId": "getDatabase",
-        "summary": "Read registration metadata",
+        "summary": "Read registration metadata and effective settings",
         "description": "Requires database read access.",
         "responses": {
           "200": {
-            "description": "Read registration metadata",
+            "description": "Registration, native handle state, current principal's management permission and settings.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Database"
+                  "$ref": "#/components/schemas/DatabaseDetails"
                 }
               }
             }
@@ -1531,6 +1549,7 @@
         "operationId": "patchDatabase",
         "summary": "Update a closed database's operation metrics setting",
         "description": "Requires database administrator access.",
+        "parameters": [{"$ref": "#/components/parameters/TargetDatabaseID"}],
         "requestBody": {
           "required": true,
           "content": {
@@ -1876,6 +1895,7 @@
         "operationId": "openDatabase",
         "summary": "Open a registered database",
         "description": "Requires database administrator access.",
+        "parameters": [{"$ref": "#/components/parameters/TargetDatabaseID"}],
         "responses": {
           "204": {
             "description": "Operation completed."
@@ -1908,6 +1928,7 @@
         "operationId": "closeDatabase",
         "summary": "Close a database handle",
         "description": "Requires database administrator access.",
+        "parameters": [{"$ref": "#/components/parameters/TargetDatabaseID"}],
         "responses": {
           "204": {
             "description": "Operation completed."
@@ -3932,6 +3953,12 @@
       }
     },
     "parameters": {
+      "TargetDatabaseID": {
+        "name": "FastDB-Database-ID",
+        "in": "header",
+        "description": "Optional registration ID from database metadata. A different current ID returns 409 without applying the action.",
+        "schema": {"$ref": "#/components/schemas/OpaqueID"}
+      },
       "Database": {
         "name": "db",
         "in": "path",
@@ -4268,6 +4295,40 @@
             "type": "boolean"
           }
         }
+      },
+      "DatabaseSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Creation-time native option overrides. Decimal strings preserve exact integer limits. The server applies mode and combined native resource limits.",
+        "properties": {
+          "max_memory_bytes": {"$ref": "#/components/schemas/Revision"},
+          "max_key_bytes": {"$ref": "#/components/schemas/Revision"},
+          "max_value_bytes": {"$ref": "#/components/schemas/Revision"},
+          "max_batch_operations": {"$ref": "#/components/schemas/Revision"},
+          "durability": {"type": "string", "enum": ["sync", "async", "interval", "group_commit"]},
+          "block_cache_bytes": {"$ref": "#/components/schemas/Revision"},
+          "automatic_compaction": {"type": "boolean"},
+          "compaction_strategy": {"type": "string", "enum": ["leveled", "size_tiered"]}
+        }
+      },
+      "DatabaseDetails": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Database"},
+          {
+            "type": "object",
+            "required": ["open", "can_manage", "settings"],
+            "properties": {
+              "open": {"type": "boolean"},
+              "can_manage": {"type": "boolean"},
+              "settings": {
+                "allOf": [
+                  {"$ref": "#/components/schemas/DatabaseSettings"},
+                  {"required": ["max_memory_bytes", "max_key_bytes", "max_value_bytes", "max_batch_operations"]}
+                ]
+              }
+            }
+          }
+        ]
       },
       "Backup": {
         "type": "object",

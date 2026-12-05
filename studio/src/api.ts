@@ -16,6 +16,32 @@ export interface DatabaseStats {
   open_iterators: string;
 }
 
+export type StorageProfile = "cache" | "balanced" | "read_optimized" | "write_optimized" | "durable" | "low_memory";
+
+export interface DatabaseSettings {
+  max_memory_bytes: string;
+  max_key_bytes: string;
+  max_value_bytes: string;
+  max_batch_operations: string;
+  durability?: "sync" | "async" | "interval" | "group_commit";
+  block_cache_bytes?: string;
+  automatic_compaction?: boolean;
+  compaction_strategy?: "leveled" | "size_tiered";
+}
+
+export interface DatabaseDetails extends Database {
+  open: boolean;
+  can_manage: boolean;
+  settings: DatabaseSettings;
+}
+
+export interface CreateDatabase {
+  name: string;
+  mode: StorageMode;
+  profile: StorageProfile;
+  settings: Partial<DatabaseSettings>;
+}
+
 export class StudioApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -29,20 +55,46 @@ export class StudioApiError extends Error {
 }
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}/stats` | "/ready";
+type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | "/api/v1/system/info" | "/ready";
+type Action = { method: "POST" | "PATCH" | "DELETE"; body?: unknown; databaseID?: string };
 
 const databaseName = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+const databaseID = /^[a-f0-9]{32}$/;
 const maxCounter = 18446744073709551615n;
+
+function databasePath(name: string): `/api/v1/databases/${string}` {
+  if (!databaseName.test(name)) throw new TypeError("Invalid FastDB database name.");
+  return `/api/v1/databases/${name}`;
+}
 
 function object(data: unknown): data is Record<string, unknown> {
   return typeof data === "object" && data !== null && !Array.isArray(data);
 }
 
 function database(data: unknown): data is Database {
-  return object(data) && typeof data.id === "string" && /^[a-f0-9]{32}$/.test(data.id) &&
+  return object(data) && typeof data.id === "string" && databaseID.test(data.id) &&
     typeof data.name === "string" && databaseName.test(data.name) && typeof data.state === "string" &&
     typeof data.operation_metrics === "boolean" &&
     (data.mode === "memory" || data.mode === "memory_persistent" || data.mode === "lsm");
+}
+
+function settings(data: unknown): data is DatabaseSettings {
+  return object(data) && counter(data.max_memory_bytes) && counter(data.max_key_bytes) &&
+    counter(data.max_value_bytes) && counter(data.max_batch_operations) &&
+    (data.durability === undefined || data.durability === "sync" || data.durability === "async" ||
+      data.durability === "interval" || data.durability === "group_commit") &&
+    (data.block_cache_bytes === undefined || counter(data.block_cache_bytes)) &&
+    (data.automatic_compaction === undefined || typeof data.automatic_compaction === "boolean") &&
+    (data.compaction_strategy === undefined || data.compaction_strategy === "leveled" || data.compaction_strategy === "size_tiered");
+}
+
+function databaseDetails(data: unknown): data is DatabaseDetails {
+  return object(data) && typeof data.open === "boolean" && typeof data.can_manage === "boolean" &&
+    settings(data.settings) && database(data);
+}
+
+export function apiMessage(error: unknown): string {
+  return error instanceof StudioApiError ? error.message : "Could not reach the FastDB API.";
 }
 
 function counter(value: unknown): value is string {
@@ -55,10 +107,19 @@ function databaseStats(data: unknown): data is DatabaseStats {
 }
 
 export function createApi(fetcher: Fetch = fetch) {
-  async function get(path: ApiPath, signal?: AbortSignal, key = ""): Promise<unknown> {
+  async function request(path: ApiPath, signal?: AbortSignal, key = "", action?: Action): Promise<unknown> {
     const headers = new Headers({ Accept: "application/json" });
     if (key) headers.set("Authorization", "Bearer " + key);
-    const result = await fetcher(path, { method: "GET", headers, signal, credentials: "omit", redirect: "error", cache: "no-store" });
+    if (action?.databaseID !== undefined) {
+      if (!databaseID.test(action.databaseID)) throw new TypeError("Invalid FastDB database ID.");
+      headers.set("FastDB-Database-ID", action.databaseID);
+    }
+    if (action?.body !== undefined) headers.set("Content-Type", "application/json");
+    const result = await fetcher(path, {
+      method: action?.method ?? "GET", body: JSON.stringify(action?.body), headers, signal,
+      credentials: "omit", redirect: "error", cache: "no-store",
+    });
+    if (result.status === 204) return undefined;
     const data: unknown = await result.json().catch(() => null);
     if (!result.ok) {
       const failure = object(data) && object(data.error) ? data.error : {};
@@ -70,25 +131,65 @@ export function createApi(fetcher: Fetch = fetch) {
 
   return {
     async listDatabases(key: string, signal?: AbortSignal): Promise<Database[]> {
-      const data = await get("/api/v1/databases", signal, key);
+      const data = await request("/api/v1/databases", signal, key);
       if (!object(data) || !Array.isArray(data.databases) || !data.databases.every(database)) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid database list.");
       }
       return data.databases;
     },
+    async isServerAdmin(key: string, signal?: AbortSignal): Promise<boolean> {
+      try {
+        const data = await request("/api/v1/system/info", signal, key);
+        if (!object(data) || data.api_version !== "v1") {
+          throw new StudioApiError(200, "invalid_response", "FastDB returned invalid server information.");
+        }
+        return true;
+      } catch (error) {
+        if (error instanceof StudioApiError && error.status === 403) return false;
+        throw error;
+      }
+    },
+    async getDatabase(name: string, key: string, signal?: AbortSignal): Promise<DatabaseDetails> {
+      const data = await request(databasePath(name), signal, key);
+      if (!databaseDetails(data) || data.name !== name) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned invalid database metadata.");
+      }
+      return data;
+    },
+    async createDatabase(input: CreateDatabase, key: string, signal?: AbortSignal): Promise<Database> {
+      const data = await request("/api/v1/databases", signal, key, { method: "POST", body: input });
+      if (!database(data) || data.name !== input.name || data.mode !== input.mode) {
+        throw new StudioApiError(201, "invalid_response", "FastDB returned invalid database metadata. Refresh the registry before retrying.");
+      }
+      return data;
+    },
+    async setOperationMetrics(database: Database, enabled: boolean, key: string, signal?: AbortSignal): Promise<void> {
+      await request(databasePath(database.name), signal, key, {
+        method: "PATCH", databaseID: database.id, body: { operation_metrics: enabled },
+      });
+    },
+    async changeDatabase(database: Database, action: "open" | "close" | "delete", key: string, signal?: AbortSignal): Promise<void> {
+      const path = databasePath(database.name);
+      if (action === "delete") {
+        await request(path, signal, key, { method: "DELETE", body: { confirm_id: database.id } });
+      } else {
+        await request(`${path}/${action}`, signal, key, { method: "POST", databaseID: database.id });
+      }
+    },
     async getDatabaseStats(name: string, key: string, signal?: AbortSignal): Promise<DatabaseStats> {
-      if (!databaseName.test(name)) throw new TypeError("Invalid FastDB database name.");
-      const data = await get(`/api/v1/databases/${name}/stats`, signal, key);
+      const data = await request(`${databasePath(name)}/stats`, signal, key);
       if (!databaseStats(data)) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned invalid database statistics.");
       }
       return data;
     },
     async checkReadiness(signal?: AbortSignal): Promise<void> {
-      const data = await get("/ready", signal);
+      const data = await request("/ready", signal);
       if (!object(data) || data.status !== "ok") {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid readiness response.");
       }
     },
   };
 }
+
+export const api = createApi();

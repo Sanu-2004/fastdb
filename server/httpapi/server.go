@@ -215,8 +215,8 @@ func (s *Server) registerRoutes(register func(string, http.HandlerFunc)) {
 	}
 	add(database, read, admin, s.database)
 	add(database+"/stats", read, read, s.databaseStats)
-	add(database+"/open", admin, admin, databaseLifecycle(s.registry.OpenDatabase))
-	add(database+"/close", admin, admin, databaseLifecycle(s.registry.CloseDatabase))
+	add(database+"/open", admin, admin, databaseLifecycle(s.registry.OpenDatabaseIfID))
+	add(database+"/close", admin, admin, databaseLifecycle(s.registry.CloseDatabaseIfID))
 	add(database+"/flush", admin, admin, s.databaseFlush)
 	add(database+"/compact", admin, admin, s.databaseCompact)
 	add(database+"/storage", read, read, s.databaseStorage)
