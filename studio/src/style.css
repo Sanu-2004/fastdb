@@ -104,6 +104,7 @@ dialog h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
 .key-metadata { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin: 0; }
 .key-metadata dt { color: var(--muted); font-size: .84rem; }
 .key-metadata dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+.collection-heading { margin: 0 1.25rem 1rem; font-size: .95rem; overflow-wrap: anywhere; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; inset: .5rem auto auto .5rem; z-index: 1; padding: .6rem; background: var(--surface); color: var(--ink); }
 

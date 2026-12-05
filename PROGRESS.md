@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `82a8d1d` / `main`. V133 verifies completed KV inspection and editing.
+**Last verified base commit / branch:** `958f26a` / `main`. V134 verifies the initial collection and document browser.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.4 — collection and document explorer.
+**Next task:** P7.4 — full document inspection and conflict-aware editing.
 
 ## 1. How to use this file
 
@@ -163,7 +163,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.1 | React/TS/Vite shell, API client/auth, accessible responsive light/dark UI and error/loading states. | DONE | V128–V129 verify the independent build, authenticated same-origin serving, a responsive themed shell, loading/error transitions and repeatable Playwright coverage. |
 | P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | DONE | V130–V131 verify the live dashboard, all 11 native mode/profile pairs, settings validation, configuration and confirmed lifecycle actions with scoped authorization. |
 | P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | DONE | V132–V133 verify live scans, full values and expiry, reversible formats, absent-only creation and guarded replacement/deletion across conflicts and volatile reopen. |
-| P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | TODO | — |
+| P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | IN_PROGRESS | V134 verifies scoped collection browsing and paginated document IDs/revisions. Full document inspection and editing remain. |
 | P7.5 | Schema editor, version/dry-run/migration UI. | TODO | — |
 | P7.6 | Query workspace, results, explain, index management and real job status. | TODO | — |
 | P7.7 | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | TODO | — |
@@ -356,6 +356,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V131 | 2026-12-05 / P7.2 completion on `155aa76` | Test-first HTTP and browser cases, pinned Docker Go vet/test/race/cgocheck2, CTest, live API examples, strict Studio build, and repeated Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p72-creation-wizard-configuration-and-lifecycle-v131). | PASS | 168 Go tests, 35 native tests, eight Studio unit tests and six Playwright flows passed. Chromium passed 12/12 repeated runs. |
 | V132 | 2026-12-05 / P7.3 read-only browser on `9b48417` | Test-first KV scan validation, strict Studio build, Chromium against the current compiled FastDB server. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p73-read-only-kv-explorer-v132). | PASS | Ten Studio unit tests and seven Playwright flows passed. All 14 browser repetitions passed. |
 | V133 | 2026-12-05 / P7.3 completion on `82a8d1d` | Native and Go test/race/cgocheck2, OpenAPI, Studio unit and production build, Chromium against the compiled engine. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p73-full-kv-inspection-and-editing-v133). | PASS | 35 native cases, all Go packages, 13 Studio unit tests and 18/18 browser repetitions passed. |
+| V134 | 2026-12-05 / P7.4 read-only catalog on `958f26a` | Test-first client and browser cases, strict Studio build, repeat Chromium against the compiled FastDB server. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p74-collection-and-document-browsing-v134). | PASS | 15 Studio unit tests and ten browser flows passed, including 20/20 repetitions. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1011,14 +1012,20 @@ These are deliberate boundaries, not completed features:
 - Added read-only inspection and scoped editing with hex, base64url, decimal bytes, UTF-8 and JSON source. The editor asks for a replacement expiry policy when the original value expires. Fixed a Chromium regression where newline normalization could strip CR from unchanged JSON after switching formats.
 - V133 passed the native, Go, OpenAPI and Studio suites. P7.3 is DONE.
 
+### Session 087 — 2026-12-05 — Start collection and document browsing
+
+- Pushed P7.3 as `958f26a`. Added failing client and browser tests for the catalog and bounded document pages.
+- Studio lists collections under the selected database and queries document IDs and exact revisions in 25-row pages. The queries keep the current database guard, use the opaque continuation and request only the ID projection.
+- V134 exercised a scoped reader, an empty collection and a 26-document collection at a 360-pixel viewport. P7.4 stays IN_PROGRESS for inspecting full documents and guarded mutations.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.4.
-- **Next action:** Add failing client and browser tests for the collection catalog and projected document pages, then add read-only collection and document browsing.
-- **Next commands:** Inspect the collection list and query routes in `server/httpapi/openapi.json`. Run `npm test`, `npm run build` and the live Studio browser suite.
-- **Last verified good checkpoint:** V133 complete KV editor. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p73-full-kv-inspection-and-editing-v133) records commands and outcomes.
-- **Working-tree state:** V133 includes the native read metadata, batch guards and Studio editor. Confirm with `git status --short --branch`.
+- **Next action:** Test selecting a row and fetching its full document and scoped ETag. Add a lossless JSON view and nested inspection. Then add revision-guarded insert, replace, delete, JSON Patch and operator workflows with schema and conflict feedback.
+- **Next commands:** Inspect GET, PUT, PATCH and DELETE for `/api/v1/databases/{db}/collections/{collection}/documents/{id}` in `server/httpapi/openapi.json`. Run `npm test`, `npm run build` and the live Studio browser suite.
+- **Last verified good checkpoint:** V134 collection and document browsing and V133 complete KV editor. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p74-collection-and-document-browsing-v134) records commands and outcomes.
+- **Working-tree state:** V134 includes the read-only collection explorer, bounded query client, and browser tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

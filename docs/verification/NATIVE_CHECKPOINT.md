@@ -3649,3 +3649,23 @@ node /usr/local/lib/node_modules/npm/bin/npm-cli.js test
 node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build
 FASTDB_SERVER=/tmp/fastdb-server node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=2
 ```
+
+### P7.4 collection and document browsing (V134)
+
+On `958f26a`, the two test-first client cases failed on the missing
+collection API. The new browser case timed out on the absent collection
+control after successfully creating its real fixtures. The final
+15 Studio unit tests and the strict production build passed locally
+and in Docker.
+
+The live browser case used a scoped reader with an empty collection and
+a collection containing 26 documents. It verified that a 25-row page
+carried a server cursor to the last document, the final page stopped
+pagination, revisions were displayed, and sign-out cleared the view.
+The UI stayed within a 360-pixel viewport. All ten Playwright flows
+passed twice (20/20 in 27.4 seconds). The native and Go sources
+remained at their V133 verified versions.
+
+Use the V133 Docker CMake, server build and Studio commands with the
+current `studio/src` and `studio/tests` mounted. Run
+`npm test` and `npm run build` from `studio` for the local checks.

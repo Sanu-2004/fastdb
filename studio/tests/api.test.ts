@@ -161,3 +161,36 @@ test("commits writes as one expectation and mutation with exact TTL", async () =
   });
   assert.equal(await api.writeKey(db, "YQ", "9007199254740993", incarnation, { bytes: new Uint8Array([0, 255]), ttl: "3000" }, ""), "9007199254740994");
 });
+
+test("reads bounded collections and projected documents with scoped cursors", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const collection = { name: "products", id: "33".repeat(16), revision: "2" };
+  const revision = "18446744073709551615";
+  const document = { id: "item-25", revision, etag: `"${db.id}.${revision}"`, document: { _id: "item-25" } };
+  let calls = 0;
+  const api = createApi(async (path, options) => {
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-ID"), db.id);
+    assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer test-only-key");
+    if (++calls === 1) {
+      assert.equal(path, "/api/v1/databases/archive/collections?limit=25&after=parts");
+      assert.equal(options?.method, "GET");
+      return Response.json({ collections: [collection], more: false });
+    }
+    assert.equal(path, "/api/v1/databases/archive/collections/products/query");
+    assert.equal(options?.method, "POST");
+    assert.deepEqual(JSON.parse(String(options?.body)), { limit: 25, projection: ["/_id"], cursor: "YWJj" });
+    return Response.json({ documents: [document], more: false });
+  });
+  assert.deepEqual(await api.listCollections(db, "parts", "test-only-key"), { collections: [collection], more: false });
+  assert.deepEqual(await api.listDocuments(db, "products", "YWJj", "test-only-key"), { documents: [document], more: false });
+});
+
+test("rejects inconsistent collection pagination and document revisions", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const api = createApi(async (path) => String(path).endsWith("/query")
+    ? Response.json({ documents: [{ id: "item", revision: "3", etag: `"${db.id}.2"`, document: { _id: "item" } }], more: false })
+    : Response.json({ collections: [{ name: "products", id: "33".repeat(16), revision: "2" }], more: true, next_after: "other" }));
+  const invalid = (error: unknown) => error instanceof StudioApiError && error.code === "invalid_response";
+  await assert.rejects(api.listCollections(db, undefined, ""), invalid);
+  await assert.rejects(api.listDocuments(db, "products", undefined, ""), invalid);
+});

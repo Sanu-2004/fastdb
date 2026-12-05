@@ -5,6 +5,7 @@ import type { Database, DatabaseStats } from "./api.ts";
 import { DatabaseManagement } from "./DatabaseManagement.tsx";
 import { DatabaseWizard, modes } from "./DatabaseWizard.tsx";
 import { KeyExplorer } from "./KeyExplorer.tsx";
+import { CollectionExplorer } from "./CollectionExplorer.tsx";
 
 type Theme = "system" | "light" | "dark";
 type View = { kind: "loading" | "sign-in" } | { kind: "error"; message: string } | { kind: "ready"; databases: Database[] };
@@ -180,6 +181,7 @@ export function App() {
             void refresh(key);
           }} />
         <KeyExplorer key={`keys-${selected.id}-${statsVersion}`} database={selected} bearer={key} />
+        <CollectionExplorer key={`collections-${selected.id}-${statsVersion}`} database={selected} bearer={key} />
       </>}
     </main>
   </div>;

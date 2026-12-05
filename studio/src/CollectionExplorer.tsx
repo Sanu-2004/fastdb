@@ -1,0 +1,89 @@
+import { useEffect, useState } from "react";
+import { api, apiMessage } from "./api.ts";
+import type { CollectionPage, Database, DocumentPage } from "./api.ts";
+
+type Browse = { kind: "collections"; after?: string } | { kind: "documents"; name: string; cursor?: string };
+type View = { kind: "loading" } | { kind: "error"; message: string }
+  | { kind: "collections"; page: CollectionPage } | { kind: "documents"; page: DocumentPage };
+
+export function CollectionExplorer({ database, bearer }: { database: Database; bearer: string }) {
+  const [browse, setBrowse] = useState<Browse | null>(null);
+  const [view, setView] = useState<View>({ kind: "loading" });
+
+  useEffect(() => {
+    if (!browse) return;
+    const request = new AbortController();
+    const load = async () => {
+      try {
+        const result: View = browse.kind === "collections"
+          ? { kind: "collections", page: await api.listCollections(database, browse.after, bearer, request.signal) }
+          : { kind: "documents", page: await api.listDocuments(database, browse.name, browse.cursor, bearer, request.signal) };
+        if (!request.signal.aborted) setView(result);
+      } catch (error) {
+        if (!request.signal.aborted) setView({ kind: "error", message: apiMessage(error) });
+      }
+    };
+    void load();
+    return () => request.abort();
+  }, [database, bearer, browse]);
+
+  function load(target: Browse | null) {
+    setView({ kind: "loading" });
+    setBrowse(target);
+  }
+
+  const next: Browse | null =
+    browse?.kind === "collections" && view.kind === "collections" && view.page.next_after
+      ? { kind: "collections", after: view.page.next_after }
+      : browse?.kind === "documents" && view.kind === "documents" && view.page.next_cursor
+        ? { kind: "documents", name: browse.name, cursor: view.page.next_cursor }
+        : null;
+  const continued = browse?.kind === "collections" ? browse.after !== undefined : browse?.cursor !== undefined;
+
+  return <section className="panel" aria-labelledby="collections-title">
+    <div className="panel-heading">
+      <h2 id="collections-title">Collection explorer</h2>
+      <div className="form-actions">
+        {browse?.kind === "documents" &&
+          <button className="secondary" onClick={() => load({ kind: "collections" })}>Back to collections</button>}
+        <button className="secondary" aria-expanded={browse !== null} onClick={() => load(browse ? null : { kind: "collections" })}>
+          {browse ? "Hide collections" : "Browse collections"}
+        </button>
+      </div>
+    </div>
+    {browse && <>
+      {browse.kind === "documents" && <h3 className="collection-heading">Documents in {browse.name}</h3>}
+      {view.kind === "loading" && <p className="empty" role="status">Loading {browse.kind}…</p>}
+      {view.kind === "error" && <p className="empty error" role="alert">{view.message}</p>}
+      {view.kind === "collections" && (view.page.collections.length === 0
+        ? <p className="empty" role="status">No collections in this database.</p>
+        : <div className="table-wrap" tabIndex={0} role="region" aria-label="Collections">
+          <table>
+            <thead><tr><th scope="col">Collection</th><th scope="col">Revision</th></tr></thead>
+            <tbody>{view.page.collections.map((collection) => <tr key={collection.id}>
+              <th scope="row"><button className="database-link" onClick={() => load({ kind: "documents", name: collection.name })}>
+                {collection.name}
+              </button></th>
+              <td>{collection.revision}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>)}
+      {view.kind === "documents" && (view.page.documents.length === 0
+        ? <p className="empty" role="status">No documents in this collection.</p>
+        : <div className="table-wrap" tabIndex={0} role="region" aria-label="Documents">
+          <table>
+            <thead><tr><th scope="col">Document ID</th><th scope="col">Revision</th></tr></thead>
+            <tbody>{view.page.documents.map((document) => <tr key={document.id}>
+              <th scope="row">{document.id}</th><td>{document.revision}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>)}
+      <div className="key-pagination form-actions" role="group" aria-label="Collection pagination">
+        <button className="secondary" disabled={!continued || view.kind === "loading"} onClick={() => load(browse.kind === "collections"
+          ? { kind: "collections" } : { kind: "documents", name: browse.name })}>First page</button>
+        <button className="secondary" disabled={!next} onClick={() => load(next)}>Next page</button>
+        {view.kind === "error" && <button className="secondary" onClick={() => load({ ...browse })}>Retry page</button>}
+      </div>
+    </>}
+  </section>;
+}

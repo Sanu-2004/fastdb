@@ -71,6 +71,31 @@ export interface KeyValue {
   incarnation: string;
 }
 
+export interface CollectionSummary {
+  name: string;
+  id: string;
+  revision: string;
+}
+
+export interface CollectionPage {
+  collections: CollectionSummary[];
+  more: boolean;
+  next_after?: string;
+}
+
+interface DocumentSummary {
+  id: string;
+  revision: string;
+  etag: string;
+  document: { _id: string };
+}
+
+export interface DocumentPage {
+  documents: DocumentSummary[];
+  more: boolean;
+  next_cursor?: string;
+}
+
 export class StudioApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -90,6 +115,7 @@ type Action = { method?: "POST" | "PATCH" | "DELETE"; body?: unknown; databaseID
 const databaseName = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const databaseID = /^[a-f0-9]{32}$/;
 const maxCounter = 18446744073709551615n;
+const explorerPageSize = 25;
 
 function databasePath(name: string): `/api/v1/databases/${string}` {
   if (!databaseName.test(name)) throw new TypeError("Invalid FastDB database name.");
@@ -145,6 +171,32 @@ function kvPage(data: unknown, limit: number): data is KVPage {
       !data.records.every(kvRecord) || typeof data.more !== "boolean") return false;
   const last = data.records.at(-1);
   return data.more ? last !== undefined && data.next_after === last.key : data.next_after === undefined;
+}
+
+function collectionSummary(data: unknown): data is CollectionSummary {
+  return object(data) && typeof data.name === "string" && databaseName.test(data.name) &&
+    typeof data.id === "string" && databaseID.test(data.id) && counter(data.revision) && data.revision !== "0";
+}
+
+function collectionPage(data: unknown): data is CollectionPage {
+  if (!object(data) || !Array.isArray(data.collections) || data.collections.length > explorerPageSize ||
+      !data.collections.every(collectionSummary) || typeof data.more !== "boolean") return false;
+  const last = data.collections.at(-1);
+  return data.more ? last !== undefined && data.next_after === last.name : data.next_after === undefined;
+}
+
+function documentSummary(data: unknown): data is DocumentSummary {
+  if (!object(data) || typeof data.id !== "string" || data.id.length === 0 || data.id.length > 256 ||
+      !counter(data.revision) || data.revision === "0" || typeof data.etag !== "string" ||
+      !object(data.document) || data.document._id !== data.id) return false;
+  return /^"[a-f0-9]{32}\.([0-9]+)"$/.exec(data.etag)?.[1] === data.revision;
+}
+
+function documentPage(data: unknown): data is DocumentPage {
+  if (!object(data) || !Array.isArray(data.documents) || data.documents.length > explorerPageSize ||
+      !data.documents.every(documentSummary) || typeof data.more !== "boolean") return false;
+  return data.more ? data.documents.length > 0 && canonicalBase64URL(data.next_cursor) && data.next_cursor.length > 0
+    : data.next_cursor === undefined;
 }
 
 export function createApi(fetcher: Fetch = fetch) {
@@ -272,6 +324,32 @@ export function createApi(fetcher: Fetch = fetch) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid revision. Reload the value before retrying.");
       }
       return data.revision;
+    },
+    async listCollections(database: Pick<Database, "id" | "name">, after: string | undefined, bearer: string,
+      signal?: AbortSignal): Promise<CollectionPage> {
+      const params = new URLSearchParams({ limit: String(explorerPageSize) });
+      if (after !== undefined) {
+        if (!databaseName.test(after)) throw new TypeError("Invalid FastDB collection cursor.");
+        params.set("after", after);
+      }
+      const data = await request(`${databasePath(database.name)}/collections?${params}`, signal, bearer, { databaseID: database.id });
+      if (!collectionPage(data)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid collection page.");
+      }
+      return data;
+    },
+    async listDocuments(database: Pick<Database, "id" | "name">, collection: string, cursor: string | undefined, bearer: string,
+      signal?: AbortSignal): Promise<DocumentPage> {
+      if (!databaseName.test(collection) || (cursor !== undefined && (!cursor || !canonicalBase64URL(cursor)))) {
+        throw new TypeError("Invalid FastDB collection query.");
+      }
+      const data = await request(`${databasePath(database.name)}/collections/${collection}/query`, signal, bearer, {
+        method: "POST", databaseID: database.id, body: { limit: explorerPageSize, projection: ["/_id"], cursor },
+      });
+      if (!documentPage(data)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid document page.");
+      }
+      return data;
     },
     async checkReadiness(signal?: AbortSignal): Promise<void> {
       const data = await request("/ready", signal);

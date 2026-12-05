@@ -75,6 +75,14 @@ Set a TTL in milliseconds or choose no expiry. Replacing a value
 that has an expiry requires choosing the replacement's expiration.
 Large writes still use the server's conditional batch size limit.
 
+## Browse collections and documents
+
+Choose **Browse collections** for the selected database, then pick a
+collection to list document IDs and revisions. Studio reads at most
+25 rows per page and sends the opaque continuation supplied by the
+server. The document list requests an ID-only projection. If the
+server rejects a stale cursor, use **First page** to restart.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.
