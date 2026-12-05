@@ -242,3 +242,8 @@ or set `FASTDB_SERVER` to its executable. Install Chromium using
 `npx playwright install chromium` once or set `FASTDB_CHROMIUM` to an
 installed Chromium executable. Run `npm run build` and
 `npm run test:browser` from `studio/`.
+
+Run `npm run test:browser -- restart-lifecycle` to exercise graceful
+shutdown and startup against the same disposable data directory. The
+test reopens all three storage modes, verifies their expected data
+retention and persisted access grants, and confirms deletion in Studio.

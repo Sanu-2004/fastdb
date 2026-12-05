@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `1846506` / `main`. V143 verifies Studio administration.
+**Last verified base commit / branch:** `9a52b00` / `main`. V144 verifies the restart-capable browser suite.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.9 — end-to-end verification against a real server process.
+**Next task:** P7.9 — complete the UI E2E acceptance coverage against the real server.
 
 ## 1. How to use this file
 
@@ -168,7 +168,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.6 | Query workspace, results, explain, index management and real job status. | DONE | V138 verifies queries and explain. V139 verifies cursor navigation and stale recovery, index creation/rebuild/drop and real queued job outcomes. |
 | P7.7  | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | DONE | V140 verifies the catalog across modes. V141 verifies exact SSTable bounds and physical counts, live native metrics and the inputs and outputs of the latest published compaction. |
 | P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | DONE | V142 verifies confirmed storage jobs. V143 verifies managed backup and restore, bounded binary transfers, and confirmed guarded grant editing. |
-| P7.9 | Playwright against real backend, mode creation, CRUD, nested edit, schema errors, conflicts, maintenance/deletion. | TODO | — |
+| P7.9 | Playwright against real backend, mode creation, CRUD, nested edit, schema errors, conflicts, maintenance/deletion. | IN_PROGRESS | V144 verifies real restart, persistent records, empty memory-only state, retained grants and confirmed deletion. The UI E2E acceptance review remains. |
 | P7.10 | Docker/Compose, persistent volume, non-root runtime, secure defaults, health checks; restart and smoke tests. | IN_PROGRESS | V040 verifies both persistent modes across containers. V042 verifies the rebuilt non-root image and compaction/reopen smoke. Compose, health and service shutdown depend on the server and Studio. |
 
 **P7 exit gate:** Real browser client and documented deployment verified end-to-end, not a mockup.
@@ -366,6 +366,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V141 | 2026-12-06 / P7.7 completion on `2a5f72d` | Test-first native, HTTP and Chromium regressions. Release CTest, targeted ASan/UBSan, Go vet/test/race/cgocheck2, OpenAPI and strict production Studio build. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p77-ranges-metrics-and-compaction-publications-v141). | PASS | 35 native tests, 4 sanitizer cases, all Go packages, 24 Studio unit tests and 36/36 browser runs passed. |
 | V142 | 2026-12-06 / P7.8 maintenance start on `75001f5` | Test-first registration guard and live Studio maintenance. Go vet/test/race, OpenAPI and strict Studio build with Docker Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p78-confirmed-storage-maintenance-v142). | PASS | All Go packages, 24 Studio unit tests and 38/38 browser runs passed. |
 | V143 | 2026-12-06 / P7.8 completion on `1846506` | Test-first HTTP and live browser administration, streaming integrity tests, Go vet/test/race/cgocheck2 and OpenAPI. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p78-backups-transfers-and-permissions-v143). | PASS | All Go packages, 25 Studio unit tests and 44/44 browser runs passed. |
+| V144 | 2026-12-06 / P7.9 process lifecycle on `9a52b00` | Test-first restart fixture, three focused Chromium runs and the full production-build browser suite in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p79-real-server-restart-lifecycle-v144). | PASS | 25 Studio unit tests, 3/3 focused browser runs and 46/46 full-suite browser runs passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1085,14 +1086,21 @@ These are deliberate boundaries, not completed features:
 - Raw import sends the selected file as a request body and relies on server-side verification before one atomic batch. Raw export reads up to 4 MiB incrementally and offers a file only after verifying the terminal record count and SHA-256. This format transfers visible raw keys and values. It carries neither TTL deadlines nor document metadata.
 - Permission editing uses only named key metadata. The server compares the intended registration and reviewed grant map under the same lock as publishing changes. The browser tested read-to-write, removal, and a stale proposal. V143 recorded all verification results.
 
+### Session 097 — 2026-12-06 — Start the UI E2E acceptance milestone
+
+- Pushed P7.8 in `9a52b00`. The test-first restart lifecycle case reached the missing process restart method after creating the memory database and seeding all three modes.
+- The fixture now waits for a clean server exit and starts a new process with the same temporary storage root and bootstrap credential. Fixture registration runs only on first launch. Final teardown removes the temporary root.
+- The focused case passed three times. It reopened all registrations through Studio, inspected binary values in both persistent modes, verified retained scoped grants and empty memory-only data, and confirmed deletion while the other registrations remained visible.
+- V144 rebuilt the server and Studio and passed every browser case twice with the revised process fixture.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.9.
-- **Next action:** Add a process restart lifecycle case to the Playwright harness. Start a new server process against the same temporary root, reopen the previous registrations, and verify binary persistence in both persistent modes, empty volatile data and confirmed deletion.
-- **Next commands:** Review `studio/tests/e2e/server.mjs` and rerun the browser suite against the production bundle and compiled server.
-- **Last verified good checkpoint:** V143 Studio administration. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p78-backups-transfers-and-permissions-v143) records commands and outcomes.
-- **Working-tree state:** V143 includes backup/restore, raw transfer, permission edits and their tests. Confirm with `git status --short --branch`.
+- **Next action:** Map the Playwright cases to the UI E2E row in AGENTS.md. Verify the new administration controls on a mobile viewport, including backup/restore confirmation, transfer errors and permission conflicts. Add any missing acceptance cases and record evidence for login, modes, CRUD, schema, queries, indexes, maintenance and deletion before closing P7.9.
+- **Next commands:** Run `npm run test:browser -- restart-lifecycle` for the new process restart flow and `npm run test:browser -- --repeat-each=2` for all cases against the production bundle and compiled server.
+- **Last verified good checkpoint:** V144 real server restart and V143 Studio administration. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p79-real-server-restart-lifecycle-v144) records commands and outcomes.
+- **Working-tree state:** V144 includes the restart-capable fixture and process lifecycle case. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

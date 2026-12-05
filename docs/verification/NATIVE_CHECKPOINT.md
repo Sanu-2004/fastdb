@@ -3855,3 +3855,24 @@ The V139 Docker workflow passed `go vet ./...`, `go test -count=1 ./...`,
 and the OpenAPI contract for 46 paths, 90 operations and 20 examples.
 Studio passed 25 unit tests, the strict production build, and all 22
 browser flows twice (44/44 in 1.4 minutes).
+
+### P7.9 real server restart lifecycle (V144)
+
+On `9a52b00`, the new browser case created a memory database and
+seeded all three modes before failing on the absent fixture restart
+method. The fixture now requires a clean process exit before
+launching a new server against the same temporary root.
+
+The scenario reopened the unchanged registrations through Studio,
+checked persisted binary bytes in LSM and persistent memory, and
+verified that the memory database was empty. The same scoped reader
+still saw only its granted registration. A wrong delete confirmation
+left the action disabled, and the correct confirmation deleted the
+selected registration.
+
+The V139 Docker workflow rebuilt the native engine, actual server
+and production bundle. The focused
+`npm run test:browser -- restart-lifecycle --repeat-each=3` passed
+all three runs. The complete `npm test` and `npm run build` passed,
+and `npm run test:browser -- --repeat-each=2` passed all 23 flows
+twice (46/46 in 1.3 minutes).
