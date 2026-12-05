@@ -3386,3 +3386,24 @@ go build -o /tmp/fastdb-verified/fastdb-server ./cmd/fastdb-server
 PATH=/tmp/fastdb-verified:$PATH node tests/docs_browser.mjs
 PATH=/tmp/fastdb-verified:$PATH python3 tests/api_examples.py /stage/usr/local
 ```
+
+## P6.9 authenticated restart and restore isolation (V126)
+
+On `49b4730`, `TestAuthenticatedRestartAndRestoreIsolation` passed in
+LSM and persistent memory. Revocation stayed effective after reopen.
+The source retained its grants, document and ETag. Restore retained its
+captured revision, rejected inherited grants and the source ETag, and
+allowed an independent conditional write.
+
+With the checkout mounted in `fastdb-go-test:p68-complete`, all 161 Go
+tests and 35 native tests passed. Vet, five full race repetitions and
+cgocheck2 passed. Twenty focused race repetitions passed in 6.656 seconds.
+
+```sh
+go vet ./...
+go test -count=1 -v ./...
+go test -race -count=5 ./...
+go test -race -count=20 -run '^TestAuthenticatedRestartAndRestoreIsolation' ./server/httpapi
+GOEXPERIMENT=cgocheck2 go test -count=1 ./...
+ctest --test-dir /build --output-on-failure
+```
