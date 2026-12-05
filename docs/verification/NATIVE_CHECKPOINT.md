@@ -4012,3 +4012,38 @@ installed-package test ran the separate static and shared clients in
 every profile. V148 supplies the GCC Release evidence. Its GCC and Clang
 versions match V149's local versions. The Ubuntu CI workflow selects
 GCC 13 and Clang 18.
+
+### P8.2 seeded differential model (V150)
+
+On `327eea8`'s prior test image,
+`ctest --test-dir /build -R '^fastdb_differential$' --no-tests=error` exited
+with status 8 for the absent case. The new executable compares FastDB
+against an independent sorted array of binary keys, values, deadlines and
+revisions. It runs the same seeded workload in all three modes and
+checks point results, bounded scan pages, snapshot time, CAS and
+conditional batches. The persistent modes also execute maintenance and
+reopen with the reference state intact.
+
+The native suites were run in separate Linux containers with a read-only
+checkout, each configured under `/tmp/model` and built with
+`cmake --build /tmp/model --parallel 4`. GCC 12.2.0 used Release with
+LZ4 and Zstd enabled. Clang 14.0.6 used Debug with both codecs disabled.
+`ctest --test-dir /tmp/model --output-on-failure --no-tests=error`
+passed 37/37 in each build.
+
+| Seed | Steps per mode | Modes passed | Final revision per mode |
+|---|---:|---:|---:|
+| `0x92a64e73` | 1,024 | 3 | 442 |
+| `0x4d595df4` | 1,536 | 3 | 699 |
+
+The default run used
+`ctest --test-dir /tmp/model -R '^fastdb_differential$' -V --no-tests=error`.
+The second seed used `/tmp/model/tests/fastdb_differential 0x4d595df4 1536`
+in the GCC Release build. The GCC Debug build with
+`-DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie` passed the
+same default-seed case in 18.52 seconds with `ASAN_OPTIONS=detect_leaks=1`.
+The Clang sanitizer build could compile but could not link because
+this image lacks the Clang ASan runtime archives.
+
+These runs verify the bounded starter. The G08 acceptance run requires
+at least one million model steps with the seed and actual results recorded.

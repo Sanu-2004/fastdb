@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `cfeae72` / `main`. V149 verifies the native compiler matrix.
+**Last verified base commit / branch:** `327eea8` / `main`. V150 verifies the seeded model starter.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.2 — seeded differential reference model.
+**Next task:** P8.2 — scale the differential model to the million-operation release run.
 
 ## 1. How to use this file
 
@@ -178,7 +178,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
 | P8.1 | Complete regression/unit/integration suite on GCC and Clang. | DONE | V148 and V149 verify all 36 cases in the Release and Debug profiles of GCC and Clang with both codecs disabled and enabled. Includes installed static/shared consumers. |
-| P8.2 | Million-operation differential run, reproducible seed and result; snapshot/TTL/batch coverage. | TODO | — |
+| P8.2 | Million-operation differential run, reproducible seed and result; snapshot/TTL/batch coverage. | IN_PROGRESS | V150 verifies two seeds in all three modes, including timed visibility, snapshots, conditional batches, scan pages, checkpoints and reopen. The release-scale workload remains. |
 | P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | TODO | — |
 | P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | TODO | — |
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | TODO | — |
@@ -203,7 +203,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G05 | Multi-level streaming compaction, latest sequence, safe tombstones/TTL, reopen | PASS | V026–V028, V069 and V071 cover streaming compaction, snapshot visibility, TTL/tombstone masking and reopen. V072 adds safe DELETE reclamation, non-resurrection, and WAL coverage checks. V083 verifies the size-tiered strategy. |
 | G06 | Atomic batches/CAS/snapshots/scans, concurrent read/write correctness | PASS | V067–V068 cover complete batches, CAS, memory and LSM snapshots, merged scans and concurrent snapshot/maintenance fixtures. Release stress remains in G08/G09. |
 | G07 | Fault injection and process-kill recovery; acknowledged durable state retained | PASS | V041 covers 28 process-kill scenarios across flush, checkpoint and compaction. V083 adds nine tiered compaction boundaries. |
-| G08 | 1M-operation differential run with seed and reference model | NOT RUN | — |
+| G08 | 1M-operation differential run with seed and reference model | NOT RUN | V150 verified 7,680 model steps across two seeds and three modes. The million-operation run remains. |
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | NOT RUN | V073 covers a deterministic multilevel merge larger than the engine budget. P8.3 tracks release-scale concurrent stress, RSS and FD measurements. |
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
@@ -372,6 +372,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V147 | 2026-12-06 / P7.10 completion on `6de6c14` | Standalone checkpoint repeat, test-first Compose build/config smoke with real trusted TLS, named-volume restart and recreation, and certificate provisioning check. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p710-compose-tls-and-persistence-v147). | PASS | Both standalone and both Compose image configurations passed. |
 | V148 | 2026-12-06 / P8.1 installed SDK and Release matrix on `243551e` | Test-first CTest registration, installed static/shared clients, fresh Release GCC/Clang with both codecs, rebuilt default server image and Compose rerun. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p81-installed-sdk-and-release-compilers-v148). | PASS | 36/36 in both compiler runs and in the default Docker build. The rebuilt image passed the Compose smoke. |
 | V149 | 2026-12-06 / P8.1 completion on `cfeae72` | Fresh Clang Release and GCC/Clang Debug with both codec settings, full native CTest and installed consumers. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p81-native-compiler-matrix-v149). | PASS | 36/36 in each of six profiles, 216/216 total. |
+| V150 | 2026-12-06 / P8.2 differential model on `327eea8` | Test-first reference model, GCC Release/Clang Debug native suites, second seed and GCC ASan/UBSan/LSan. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p82-seeded-differential-model-v150). | PASS | 37/37 in both full suites. Two seeds passed on memory, persistent memory and LSM. The default seed passed sanitizer coverage. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1127,14 +1128,20 @@ These are deliberate boundaries, not completed features:
 - Reverified V148's codec-enabled Clang Release and ran codec-disabled Clang Release, GCC Debug and Clang Debug. Both Debug compilers ran with LZ4 and Zstd disabled, and again with both enabled. All six fresh profiles passed their 36 registered tests, including the isolated installed SDK clients.
 - V149 used Debian GCC 12.2.0 and Clang 14.0.6 in Docker. The CI workflow separately selects GCC 13 and Clang 18 on Ubuntu. P8.1 is DONE.
 
+### Session 103 — 2026-12-06 — Start the differential reference model
+
+- Pushed P8.1 in `327eea8`. The prior CTest registry returned exit 8 for the new model test before registration.
+- The independent reference map keeps binary keys in predefined byte order and model-assigned revisions. An injected clock makes expiry and captured snapshot time reproducible. The workload checks point metadata, sorted range/prefix pages, CAS and atomic batch outcomes, and persistent data after maintenance and reopen. RNG draws are consistent across modes, including when their maintenance schedules release snapshots.
+- V150 exercised 1,024 and 1,536 steps per mode with two distinct seeds. GCC Release and codec-disabled Clang Debug passed 37/37. GCC ASan, UBSan and leak detection passed the default case. The local Clang sanitizer link lacked its compiler-rt archive.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
 - **Next task ID:** P8.2.
-- **Next action:** Add a bounded deterministic CTest against an independent reference map. Check values, revisions and scans across mixed writes, conditional batches, snapshot visibility, TTL changes and persistent reopen. Print the seed and failing operation index, then scale up toward the release run.
-- **Next commands:** Review `tests/native/ttl.c`, `tests/native/disk_fixture.h` and the public C API. Run the model test in isolation before the full native suite.
-- **Last verified good checkpoint:** V149 native compiler matrix, plus V147 Compose TLS and persistence. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p81-native-compiler-matrix-v149) records commands and outcomes.
-- **Working-tree state:** V149 records the six compiler profiles and keeps the verified native and SDK tests. Confirm with `git status --short --branch`.
+- **Next action:** Time a larger deterministic run in an isolated Linux container. Preserve coverage of TTL, snapshots, batches and durable reopen while growing the step count. Execute at least one million summed model steps, then record the seed, per-mode counts, revisions, environment and elapsed time before closing P8.2 and G08.
+- **Next commands:** Build `fastdb_differential` in Release, run `ctest --test-dir <build> -R '^fastdb_differential$' -V`, then run `<build>/tests/fastdb_differential 0x4d595df4 <steps-per-mode>` with a recorded seed and count. The executable prints the last compared revision for each mode and reports seed, mode, step and operation on failure.
+- **Last verified good checkpoint:** V150 differential starter, plus V149 native compiler matrix. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p82-seeded-differential-model-v150) records commands and outcomes.
+- **Working-tree state:** V150 includes the reference model and its CTest registration. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
