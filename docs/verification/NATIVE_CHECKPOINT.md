@@ -3502,3 +3502,31 @@ docker build --target studio-browser --build-arg FASTDB_ENABLE_LZ4=ON \
 docker run --rm --network none fastdb-go-test:p71-studio \
   node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=3
 ```
+
+### P7.2 live database dashboard (V130)
+
+Started from `7408521`. The three test-first client cases failed with
+`api.getDatabaseStats is not a function` while the five existing cases
+passed. The new browser test against `fastdb-go-test:p71-studio`
+timed out waiting for the database selection button after scoped login.
+
+After implementation, eight Studio unit tests and the strict production
+build passed locally and inside Docker. Four Playwright flows passed
+against FastDB serving the built bundle. The dashboard case used
+binary writes to verify revision and memtable changes from 1 to 2,
+checked the closed response and removal of stale counters, reopened
+the persistent database and confirmed the count, and verified scoped
+visibility, sign-out and the 360-pixel layout. All four browser flows
+passed three repetitions (12/12 in 9.7 seconds). The unchanged Go and
+native layers reused the verified V129 build inputs.
+
+```sh
+cd studio
+npm test
+npm run build
+cd ..
+docker build --target studio-browser --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p72-dashboard .
+docker run --rm --network none fastdb-go-test:p72-dashboard \
+  node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser -- --repeat-each=3
+```

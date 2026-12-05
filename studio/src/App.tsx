@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createApi, StudioApiError } from "./api.ts";
-import type { Database, StorageMode } from "./api.ts";
+import type { Database, DatabaseStats, StorageMode } from "./api.ts";
 
 const api = createApi();
 const labels: Record<StorageMode, string> = {
@@ -12,7 +12,16 @@ const labels: Record<StorageMode, string> = {
 
 type Theme = "system" | "light" | "dark";
 type View = { kind: "loading" | "sign-in" } | { kind: "error"; message: string } | { kind: "ready"; databases: Database[] };
+type StatsView = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; stats: DatabaseStats };
 const themeKey = "fastdb-studio-theme";
+const formatCounter = new Intl.NumberFormat();
+const counters: { field: keyof DatabaseStats; label: string; unit?: string }[] = [
+  { field: "revision", label: "Revision" },
+  { field: "record_count", label: "Memtable records" },
+  { field: "memory_bytes", label: "Engine memory", unit: " B" },
+  { field: "open_iterators", label: "Open iterators" },
+  { field: "iterator_bytes", label: "Iterator memory", unit: " B" },
+];
 
 function initialTheme(): Theme {
   try {
@@ -30,7 +39,9 @@ export function App() {
   const [draft, setDraft] = useState("");
   const [readiness, setReadiness] = useState<"Checking" | "Ready" | "Unavailable">("Checking");
   const [view, setView] = useState<View>({ kind: "loading" });
+  const [selectedID, setSelectedID] = useState<string | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const selected = view.kind === "ready" ? view.databases.find((db) => db.id === selectedID) : undefined;
 
   const refresh = useCallback(async (bearer: string) => {
     pending.current?.abort();
@@ -50,6 +61,7 @@ export function App() {
       if (request.signal.aborted) return;
       if (error instanceof StudioApiError && error.status === 401) {
         setKey("");
+        setSelectedID(null);
         setView({ kind: "sign-in" });
       } else {
         setView({
@@ -85,6 +97,7 @@ export function App() {
   function disconnect() {
     setKey("");
     setDraft("");
+    setSelectedID(null);
     void refresh("");
   }
 
@@ -144,23 +157,71 @@ export function App() {
         {view.kind === "error" && <p className="empty error" role="alert">{view.message}</p>}
         {view.kind === "ready" && (view.databases.length === 0
           ? <p className="empty" role="status">No databases are visible to this connection.</p>
-          : <DatabaseTable databases={view.databases} />)}
+          : <DatabaseTable databases={view.databases} selectedID={selectedID} select={setSelectedID} />)}
       </section>
+      {selected && <DatabaseDashboard key={selected.id} name={selected.name} bearer={key} />}
     </main>
   </div>;
 }
 
-function DatabaseTable({ databases }: { databases: Database[] }) {
+function DatabaseTable({ databases, selectedID, select }: {
+  databases: Database[]; selectedID: string | null; select: (id: string) => void;
+}) {
   return <div className="table-wrap" tabIndex={0} role="region" aria-label="Database registrations">
     <table>
       <thead><tr><th scope="col">Name</th><th scope="col">Storage mode</th><th scope="col">Registry state</th></tr></thead>
       <tbody>
         {databases.map((database) => <tr key={database.id}>
-          <th scope="row">{database.name}</th>
+          <th scope="row">
+            <button className="database-link" aria-pressed={database.id === selectedID} onClick={() => select(database.id)}>
+              {database.name}
+            </button>
+          </th>
           <td>{labels[database.mode]}</td>
           <td><span className="state">{database.state}</span></td>
         </tr>)}
       </tbody>
     </table>
   </div>;
+}
+
+function DatabaseDashboard({ name, bearer }: { name: string; bearer: string }) {
+  const [view, setView] = useState<StatsView>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const request = new AbortController();
+    void api.getDatabaseStats(name, bearer, request.signal).then(
+      (stats) => { if (!request.signal.aborted) setView({ kind: "ready", stats }); },
+      (error: unknown) => {
+        if (request.signal.aborted) return;
+        let message = "Could not reach the FastDB API.";
+        if (error instanceof StudioApiError) {
+          message = error.code === "closed" ? "This database is closed." : error.message;
+        }
+        setView({ kind: "error", message });
+      },
+    );
+    return () => request.abort();
+  }, [name, bearer, attempt]);
+
+  function refresh() {
+    setView({ kind: "loading" });
+    setAttempt((previous) => previous + 1);
+  }
+
+  return <section className="panel dashboard" aria-labelledby="dashboard-title" aria-busy={view.kind === "loading"}>
+    <div className="panel-heading">
+      <h2 id="dashboard-title">{name} overview</h2>
+      <button className="secondary" disabled={view.kind === "loading"} onClick={refresh}>Refresh stats</button>
+    </div>
+    {view.kind === "loading" && <p className="empty" role="status">Loading database stats…</p>}
+    {view.kind === "error" && <p className="empty error" role="alert">{view.message}</p>}
+    {view.kind === "ready" && <dl className="dashboard-stats">
+      {counters.map(({ field, label, unit }) => <div key={field}>
+        <dt>{label}</dt>
+        <dd>{formatCounter.format(BigInt(view.stats[field]))}{unit}</dd>
+      </div>)}
+    </dl>}
+  </section>;
 }

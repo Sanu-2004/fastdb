@@ -50,3 +50,33 @@ test("rejects malformed API data on successful HTTP responses", async () => {
   await assert.rejects(api.checkReadiness(), (error: unknown) =>
     error instanceof StudioApiError && error.code === "invalid_response");
 });
+
+const counters = {
+  revision: "18446744073709551615", record_count: "9", memory_bytes: "9007199254740993",
+  iterator_bytes: "0", open_iterators: "0",
+};
+
+test("reads exact native counters with the current scoped credential", async () => {
+  const controller = new AbortController();
+  const api = createApi(async (path, options) => {
+    assert.equal(path, "/api/v1/databases/archive/stats");
+    assert.equal(options?.method, "GET");
+    assert.equal(options?.signal, controller.signal);
+    assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer test-only-key");
+    return Response.json(counters);
+  });
+  assert.deepEqual(await api.getDatabaseStats("archive", "test-only-key", controller.signal), counters);
+});
+
+test("rejects missing, numeric and out-of-range native counters", async () => {
+  for (const invalid of [undefined, 1, "-1", "01", "18446744073709551616", "1\n"]) {
+    const api = createApi(async () => Response.json({ ...counters, revision: invalid }));
+    await assert.rejects(api.getDatabaseStats("archive", ""), (error: unknown) =>
+      error instanceof StudioApiError && error.code === "invalid_response");
+  }
+});
+
+test("rejects an invalid database name before requesting stats", async () => {
+  const api = createApi(async () => assert.fail("invalid database name reached fetch"));
+  await assert.rejects(api.getDatabaseStats("unknown name", ""), TypeError);
+});

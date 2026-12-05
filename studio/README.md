@@ -23,6 +23,16 @@ loopback development mode accepts an empty key. Connect and disconnect
 update the current browser session. Reloading clears the bearer key.
 Only the appearance preference is saved.
 
+## Database dashboard
+
+Select a database in the registry to see its native revision, memtable
+record count, charged engine memory, open iterators and iterator memory.
+Use **Refresh stats** after a write or a lifecycle change. The record
+counter tracks entries in active and frozen memtables, including
+tombstones. The memory counter includes reserved engine workspace.
+The dashboard reports when a registration is closed and can refresh
+again after it reopens.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

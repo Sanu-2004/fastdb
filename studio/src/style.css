@@ -66,6 +66,14 @@ table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9r
 td, th { padding: .85rem 1.25rem; border-top: 1px solid var(--line); }
 thead { color: var(--muted); background: var(--base); }
 .state { font-size: .83rem; padding: .18rem .45rem; border-radius: .35rem; background: var(--tint); }
+.database-link { margin: -.45rem -.6rem; padding: .36rem .6rem; background: transparent; color: var(--accent); text-align: left; }
+.database-link:hover, .database-link[aria-pressed="true"] { background: var(--tint); }
+.dashboard .panel-heading { flex-wrap: wrap; }
+#dashboard-title, .dashboard-stats dd { overflow-wrap: anywhere; }
+.dashboard-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .75rem; margin: 0; padding: 0 1.25rem 1.1rem; }
+.dashboard-stats > div { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; }
+.dashboard-stats dt { color: var(--muted); font-size: .85rem; }
+.dashboard-stats dd { margin: .3rem 0 0; font-size: 1.15rem; font-weight: 670; font-variant-numeric: tabular-nums; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; inset: .5rem auto auto .5rem; z-index: 1; padding: .6rem; background: var(--surface); color: var(--ink); }
 
