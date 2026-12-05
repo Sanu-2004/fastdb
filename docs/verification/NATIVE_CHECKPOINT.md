@@ -4047,3 +4047,37 @@ this image lacks the Clang ASan runtime archives.
 
 These runs verify the bounded starter. The G08 acceptance run requires
 at least one million model steps with the seed and actual results recorded.
+
+### P8.2 million-operation differential run (V151)
+
+Checked `ca59392` in a network-disabled Linux container with the checkout
+mounted read-only and a disposable 512 MiB tmpfs at `/tmp`. The host
+kernel was Linux 6.18.58.1 under WSL2 on x86-64. The compiler was Debian
+GCC 12.2.0. Persistent modes used synchronous WAL settings and exercised
+maintenance and reopen on the same filesystem.
+
+```sh
+CC=gcc cmake -S . -B /tmp/model -DCMAKE_BUILD_TYPE=Release \
+    -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/model --target fastdb_differential --parallel 4
+ctest --test-dir /tmp/model -R '^fastdb_differential$' -V --no-tests=error
+time -p stdbuf -oL /tmp/model/tests/fastdb_differential 0x4d595df4 4096
+time -p stdbuf -oL /tmp/model/tests/fastdb_differential 0x4d595df4 400000
+```
+
+The default CTest passed with 1,024 steps per mode and seed `0x92a64e73`.
+The pilot using `0x4d595df4` passed with final revision 1844 in each mode
+in 0.34 seconds. The release run exited 0 after 33.09 seconds elapsed,
+24.35 seconds user CPU and 8.66 seconds system CPU.
+
+| Mode | Seed | Model steps passed | Final revision |
+|---|---|---:|---:|
+| Memory | `0x4d595df4` | 400,000 | 180210 |
+| Persistent memory | `0x4d595df4` | 400,000 | 180210 |
+| LSM | `0x4d595df4` | 400,000 | 180210 |
+
+The model compared a native point result at every step and also checked
+TTL, snapshot time, CAS, conditional batches, scan pages and reopen.
+The release run passed all 1,200,000 steps. A separate full build with
+the same compiler and options passed 37/37 in 1.29 seconds using
+`ctest --test-dir /tmp/native --output-on-failure --no-tests=error`.
