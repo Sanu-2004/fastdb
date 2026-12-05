@@ -3930,3 +3930,28 @@ SIGTERM exit. Its replacement container reopens the same named volume
 and verifies exact binary records in LSM and persistent memory. The
 native CLI help ran successfully. The Docker Go stage passed gofmt,
 vet, all packages, five race repetitions and `cgocheck2`.
+
+### P7.10 Compose TLS and persistence (V147)
+
+On `6de6c14`, both V146 standalone smoke runs passed. The test-first
+Compose invocation failed because `compose.yaml` did not exist.
+The final definition published HTTPS to host loopback and mounted a
+private configuration directory and a named data volume. Readiness
+used a CA-validated HTTPS request. The deployment guide's local
+certificate also passed OpenSSL IP SAN verification.
+
+```sh
+node tests/compose_smoke.mjs fastdb-compose-verify:p710 --build
+node tests/compose_smoke.mjs fastdb-server-smoke:p710
+```
+
+Both runs passed on Docker Desktop Linux with Compose v5.7.0. The first
+built the default image through Compose. The second used the existing
+dual-codec image. The smoke verifies health, a trusted same-origin
+Studio bundle, actual authenticated HTTPS requests, untrusted-root and
+hostname rejection, wrong-Origin refusal and anonymous API refusal.
+It checks the non-root, read-only and capability settings on the
+service. Exact binary values published to SSTables or checkpoints
+and values written afterward to the WAL survived a Compose service
+restart and replacement container using the same volume. The
+intermediate `docker compose stop` left exit status zero.

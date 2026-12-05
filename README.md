@@ -96,6 +96,15 @@ durable registrations through the API. Run
 authentication, Studio assets, shutdown, and persistence in disposable
 containers and a temporary volume.
 
+### Docker Compose over HTTPS
+
+Provision the four files described in the [Compose deployment guide](docs/DEPLOYMENT.md)
+and point `FASTDB_SECRETS_DIR` at their directory. Run
+`docker compose up --build --wait`, then open
+`https://127.0.0.1:8443/studio/` with the configured CA trusted by your
+browser. Compose publishes only on host loopback, validates its HTTPS
+readiness probe, and stores data in a named volume.
+
 ## Benchmarks
 
 ```sh

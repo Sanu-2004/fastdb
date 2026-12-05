@@ -1,0 +1,40 @@
+services:
+  fastdb:
+    image: ${FASTDB_IMAGE:-fastdb-server:local}
+    build:
+      context: .
+      target: server-runtime
+    environment:
+      FASTDB_CONFIG: /run/fastdb/fastdb.yaml
+      FASTDB_LISTEN: 0.0.0.0:8080
+      FASTDB_TLS_CERT_FILE: /run/fastdb/tls.pem
+      FASTDB_TLS_KEY_FILE: /run/fastdb/tls.key
+    ports:
+      - target: 8080
+        published: "${FASTDB_HTTPS_PORT:-8443}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+    volumes:
+      - fastdb-data:/data
+      - type: bind
+        source: "${FASTDB_SECRETS_DIR:?Set FASTDB_SECRETS_DIR to the TLS and configuration directory}"
+        target: /run/fastdb
+        read_only: true
+        bind:
+          create_host_path: false
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "2", "--cacert", "/run/fastdb/ca.pem", "https://127.0.0.1:8080/ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  fastdb-data:
