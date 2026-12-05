@@ -100,6 +100,13 @@ If another request changes the document, the editor keeps the draft
 and disables writes until you reload. Schema errors and warnings show
 the document and schema paths reported by FastDB.
 
+## Inspect a collection schema
+
+From a collection, choose **View schema** to read the active policy,
+its version, and its JSON source. Paste a sample and choose
+**Validate sample** to dry-run the active policy on the server. The
+report shows the failing document and schema paths.
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

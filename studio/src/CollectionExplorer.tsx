@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, apiMessage } from "./api.ts";
 import type { CollectionPage, Database, DocumentPage } from "./api.ts";
 import { DocumentEditor } from "./DocumentEditor.tsx";
+import { SchemaViewer } from "./SchemaViewer.tsx";
 
 type Browse = { kind: "collections"; after?: string } | { kind: "documents"; name: string; cursor?: string };
 type View = { kind: "loading" } | { kind: "error"; message: string }
@@ -11,6 +12,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
   const [browse, setBrowse] = useState<Browse | null>(null);
   const [view, setView] = useState<View>({ kind: "loading" });
   const [editor, setEditor] = useState<{ id?: string } | null>(null);
+  const [showSchema, setShowSchema] = useState(false);
   const [writable, setWritable] = useState(false);
   const [notice, setNotice] = useState("");
   const browsing = browse !== null;
@@ -72,6 +74,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
     {browse && <>
       {browse.kind === "documents" && <div className="collection-heading form-actions">
         <h3>Documents in {browse.name}</h3>
+        <button className="secondary" onClick={() => setShowSchema(true)}>View schema</button>
         {writable && <button onClick={() => setEditor({})}>New document</button>}
       </div>}
       {notice && !editor && <p className="empty" role="status">{notice}</p>}
@@ -112,6 +115,8 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
           setNotice(message);
           load({ kind: "documents", name: browse.name });
         }} />}
+      {showSchema && browse.kind === "documents" && <SchemaViewer database={database} collection={browse.name}
+        bearer={bearer} dismiss={() => setShowSchema(false)} />}
     </>}
   </section>;
 }

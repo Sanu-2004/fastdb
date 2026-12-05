@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `1a35d42` / `main`. V135 verifies completed document inspection and editing.
+**Last verified base commit / branch:** `d13abfc` / `main`. V136 verifies the active-schema viewer and sample validation.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.5 — schema editor and validation.
+**Next task:** P7.5 — schema version history, editing and migration.
 
 ## 1. How to use this file
 
@@ -164,7 +164,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.2 | DB dashboard and creation wizard for each mode/profile, config and lifecycle actions. | DONE | V130–V131 verify the live dashboard, all 11 native mode/profile pairs, settings validation, configuration and confirmed lifecycle actions with scoped authorization. |
 | P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | DONE | V132–V133 verify live scans, full values and expiry, reversible formats, absent-only creation and guarded replacement/deletion across conflicts and volatile reopen. |
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | DONE | V134–V135 verify scoped browsing, lossless JSON and tree inspection, nested edits, create/replace/delete, Patch/operators, schema feedback and stale ETag handling. |
-| P7.5 | Schema editor, version/dry-run/migration UI. | TODO | — |
+| P7.5 | Schema editor, version/dry-run/migration UI. | IN_PROGRESS | V136 verifies active schema source, version and mode with scoped sample dry-run. Historical inspection, editing and migration remain. |
 | P7.6 | Query workspace, results, explain, index management and real job status. | TODO | — |
 | P7.7 | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | TODO | — |
 | P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | TODO | — |
@@ -358,6 +358,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V133 | 2026-12-05 / P7.3 completion on `82a8d1d` | Native and Go test/race/cgocheck2, OpenAPI, Studio unit and production build, Chromium against the compiled engine. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p73-full-kv-inspection-and-editing-v133). | PASS | 35 native cases, all Go packages, 13 Studio unit tests and 18/18 browser repetitions passed. |
 | V134 | 2026-12-05 / P7.4 read-only catalog on `958f26a` | Test-first client and browser cases, strict Studio build, repeat Chromium against the compiled FastDB server. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p74-collection-and-document-browsing-v134). | PASS | 15 Studio unit tests and ten browser flows passed, including 20/20 repetitions. |
 | V135 | 2026-12-05 / P7.4 completion on `1a35d42` | Test-first document client and browser cases, strict production bundle and live Docker Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p74-document-inspection-and-editing-v135). | PASS | 17 Studio unit tests and 24/24 repeated browser runs passed. |
+| V136 | 2026-12-05 / P7.5 initial schema viewer on `d13abfc` | Test-first schema client and scoped dry-run browser case, strict build, repeat Chromium in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p75-active-schema-and-sample-dry-run-v136). | PASS | 18 Studio unit tests and 26/26 repeated browser runs passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1025,14 +1026,20 @@ These are deliberate boundaries, not completed features:
 - Implemented the tree and source views, inline field/array replacements, JSON Patch and typed operators. Document bodies remain source text through the client, so large numbers are preserved. Confirmed deletes and all edits use the returned scoped ETag. A 412 keeps the draft and blocks writing until reload.
 - Verified read-only inspection, scoped writes, strict-mode errors and warn-mode insert feedback in live Chromium. V135 passed all 17 unit tests and 24 browser repetitions. P7.4 is DONE.
 
+### Session 089 — 2026-12-05 — Start schema inspection and validation
+
+- Pushed P7.4 as `d13abfc`. Added client and browser cases before wiring the schema viewer and sample validation.
+- Studio reads the active policy and displays its exact source, mode and version. It submits sample JSON directly to the dry-run route and displays the server's validation paths.
+- V136 used a scoped reader, a strict active policy, matching and nonmatching samples, and a 360-pixel viewport. The browser checked that the sample requests left the collection empty and the policy at version 1.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.5.
-- **Next action:** Test reading the active collection schema and validating samples with a scoped reader, then implement the initial schema panel. Continue with version history and migration after that.
-- **Next commands:** Inspect GET `/api/v1/databases/{db}/collections/{collection}/schema` and POST `/schema/validate` in `server/httpapi/openapi.json`. Run `npm test`, `npm run build` and the live Studio browser suite.
-- **Last verified good checkpoint:** V135 complete document explorer. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p74-document-inspection-and-editing-v135) records commands and outcomes.
-- **Working-tree state:** V135 includes the document GET/edit client, tree and source views, and e2e tests. Confirm with `git status --short --branch`.
+- **Next action:** Add tests for historical version lookup and schema proposals. Implement mode and JSON Schema editing, compatibility reports, and version-guarded publication with explicit incompatible-change confirmation. Verify that concurrent proposals cannot overwrite a newer policy.
+- **Next commands:** Inspect GET `/schema?version=`, PUT `/schema`, and POST `/schema/compatibility` under the collection routes in `server/httpapi/openapi.json`. Run `npm test`, `npm run build` and the live Studio browser suite.
+- **Last verified good checkpoint:** V136 schema inspection and dry-run plus V135 complete document explorer. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p75-active-schema-and-sample-dry-run-v136) records commands and outcomes.
+- **Working-tree state:** V136 includes the schema viewer, exact-source client and sample tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

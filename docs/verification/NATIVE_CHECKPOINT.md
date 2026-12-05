@@ -3689,3 +3689,18 @@ by reload. The native and Go sources were unchanged from V133.
 Run the V133 CMake, Go server build and Studio commands from the
 `fastdb-go-test:p72-complete` image with the current checkout mounted.
 The focused browser run used `npm run test:browser -- document-editor`.
+
+### P7.5 active schema and sample dry-run (V136)
+
+On `d13abfc`, the new client case failed on the missing schema API.
+The browser test reached its collection and timed out on the missing
+schema control. The final build passed 18 unit tests locally and in
+Docker, along with the strict TypeScript and Vite production build.
+
+The new Chromium test used a scoped reader and a strict collection
+policy. It checked the schema source, mode and revision, dry-ran an
+invalid sample with an instance path and a valid sample, and verified
+an empty collection and active schema version 1 afterward. The full
+suite passed 26/26 browser runs across two repetitions (35.8 seconds).
+Use the V133 Docker CMake, Go server build and Studio commands with the
+current Studio sources and tests mounted.

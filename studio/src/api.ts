@@ -102,6 +102,18 @@ export interface SchemaViolation {
   keyword_path: string;
 }
 
+export interface CollectionSchema {
+  mode: "schemaless" | "strict" | "warn";
+  version: string;
+  source?: string;
+}
+
+export interface SchemaSampleResult {
+  valid: boolean;
+  violations: SchemaViolation[];
+  truncated: boolean;
+}
+
 export interface FullDocument {
   id: string;
   source: string;
@@ -239,9 +251,13 @@ function violations(data: unknown): SchemaViolation[] {
 
 const scopedRevision = /^"[a-f0-9]{32}\.([0-9]+)"$/;
 
-function documentsPath(database: string, collection: string, id?: string): ApiPath {
+function collectionPath(database: string, collection: string) {
   if (!databaseName.test(collection)) throw new TypeError("Invalid FastDB collection.");
-  const path = `${databasePath(database)}/collections/${collection}/documents` as const;
+  return `${databasePath(database)}/collections/${collection}` as const;
+}
+
+function documentsPath(database: string, collection: string, id?: string): ApiPath {
+  const path = `${collectionPath(database, collection)}/documents` as const;
   if (id === undefined) return path;
   const bytes = new TextEncoder().encode(id);
   if (!bytes.length || bytes.length > 256) throw new TypeError("Invalid FastDB document ID.");
@@ -445,6 +461,38 @@ export function createApi(fetcher: Fetch = fetch) {
       const response = await fetchRequest(target, signal, bearer, { ...action, method, source: change.source,
         media: change.kind === "patch" ? "application/json-patch+json" : "application/json" });
       return readDocument(response, change.kind === "insert" ? undefined : change.id);
+    },
+    async getCollectionSchema(database: Pick<Database, "id" | "name">, collection: string, bearer: string,
+      signal?: AbortSignal): Promise<CollectionSchema> {
+      const response = await fetchRequest(`${collectionPath(database.name, collection)}/schema`, signal, bearer, { databaseID: database.id });
+      const envelope = await response.text();
+      let data: unknown;
+      try {
+        data = JSON.parse(envelope);
+      } catch {
+        // Treat malformed JSON like the other invalid schema responses.
+      }
+      if (object(data) && counter(data.version)) {
+        if (data.mode === "schemaless" && data.schema === undefined) {
+          return { mode: data.mode, version: data.version };
+        }
+        if ((data.mode === "strict" || data.mode === "warn") && data.version !== "0" &&
+            (object(data.schema) || typeof data.schema === "boolean")) {
+          const source = jsonMembers(envelope).find((member) => member.key === "schema")?.source;
+          if (source !== undefined) return { mode: data.mode, version: data.version, source };
+        }
+      }
+      throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid collection schema.");
+    },
+    async validateSchemaSample(database: Pick<Database, "id" | "name">, collection: string, source: string, bearer: string,
+      signal?: AbortSignal): Promise<SchemaSampleResult> {
+      const data = await request(`${collectionPath(database.name, collection)}/schema/validate`, signal, bearer, {
+        method: "POST", databaseID: database.id, source,
+      });
+      if (!object(data) || typeof data.valid !== "boolean" || !Array.isArray(data.violations)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid validation report.");
+      }
+      return { valid: data.valid, violations: violations(data.violations), truncated: data.truncated === true };
     },
     async checkReadiness(signal?: AbortSignal): Promise<void> {
       const data = await request("/ready", signal);

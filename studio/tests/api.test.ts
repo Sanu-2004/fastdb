@@ -234,3 +234,27 @@ test("exposes schema paths and requires a valid scoped validator for document ed
     (error: unknown) => error instanceof StudioApiError && error.status === 422 && error.violations[0]?.instance_path === violation.instance_path);
   await assert.rejects(api.writeDocument(db, "orders", { kind: "delete", id: "a", etag: "*" }, ""), TypeError);
 });
+
+test("reads the active schema source and submits a dry-run sample losslessly", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const schema = '{"type":"object","properties":{"n":{"minimum":9007199254740993001}}}';
+  const sample = '{"n":9007199254740993000}';
+  const violation = { instance_path: "/n", keyword_path: "/properties/n/minimum" };
+  const api = createApi(async (path, options) => {
+    const headers = new Headers(options?.headers);
+    assert.equal(headers.get("FastDB-Database-ID"), db.id);
+    assert.equal(headers.get("Authorization"), "Bearer reader");
+    if (options?.method === "GET") {
+      assert.equal(path, "/api/v1/databases/archive/collections/orders/schema");
+      return new Response(`{"mode":"strict","version":"8","schema":${schema}}`);
+    }
+    assert.equal(path, "/api/v1/databases/archive/collections/orders/schema/validate");
+    assert.equal(options?.method, "POST");
+    assert.equal(options?.body, sample);
+    return Response.json({ valid: false, violations: [violation], truncated: true });
+  });
+  assert.deepEqual(await api.getCollectionSchema(db, "orders", "reader"), { mode: "strict", version: "8", source: schema });
+  assert.deepEqual(await api.validateSchemaSample(db, "orders", sample, "reader"), {
+    valid: false, violations: [violation], truncated: true,
+  });
+});
