@@ -5,6 +5,8 @@
 #include "recovery.h"
 #include "sstable_format.h"
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -557,6 +559,63 @@ void fdb_disk_request_stats(const FDBDisk *disk, FastDBRequestStats *out)
     out->bloom.corrupt_partition_observations =
         atomic_load_explicit(&disk->bloom_corrupt_observations, memory_order_relaxed);
     out->bloom.corrupt_partitions_at_open = disk->log.corrupt_filter_partitions;
+}
+
+FastDBStatus fastdb_capture_backup(FastDB *db, FastDBBackupFile *files, size_t capacity,
+                                     size_t *count, uint64_t *revision)
+{
+    if (count != NULL)
+        *count = 0;
+    if (revision != NULL)
+        *revision = 0;
+    if (db == NULL || files == NULL || count == NULL || revision == NULL || capacity == 0)
+        return FASTDB_INVALID_ARGUMENT;
+
+    pthread_mutex_lock(&db->mutex);
+    const FDBDisk *disk = db->disk;
+    FastDBStatus status = FASTDB_OK;
+    if (disk == NULL) {
+        status = FASTDB_UNSUPPORTED;
+    } else if (fdb_disk_poisoned(disk)) {
+        status = FASTDB_COMMIT_UNCERTAIN;
+    } else {
+        const FDBWalSet *set = &disk->log;
+        const FDBManifest *manifest = &set->catalog.view;
+        size_t bound = capacity < FASTDB_BACKUP_MAX_FILES ? capacity : FASTDB_BACKUP_MAX_FILES;
+        if (manifest->count >= bound)
+            status = FASTDB_LIMIT_EXCEEDED;
+        for (size_t i = 0; status == FASTDB_OK && i <= manifest->count; ++i) {
+            FastDBBackupFile *file = &files[i];
+            if (i == 0) {
+                memcpy(file->name, "MANIFEST", sizeof("MANIFEST"));
+            } else {
+                const FDBManifestEntry *entry = &manifest->entries[i - 1];
+                const char *prefix = entry->kind == FDB_FILE_WAL ? "wal" :
+                                     entry->kind == FDB_FILE_SSTABLE ? "sst" : "chk";
+                (void)snprintf(file->name, sizeof(file->name), "%s-%020" PRIu64, prefix, entry->id);
+            }
+            status = fdb_dir_open_file(&disk->dir, file->name, FDB_FILE_READ, &file->fd);
+            if (status != FASTDB_OK)
+                break;
+            ++*count;
+            status = fdb_fs_size(file->fd, &file->size);
+            if (status == FASTDB_OK && i != 0) {
+                uint64_t expected = i - 1 == set->active_index ? set->wal.offset :
+                                    manifest->entries[i - 1].bytes;
+                if (file->size != expected)
+                    status = FASTDB_CORRUPTION;
+            }
+        }
+    }
+    if (status == FASTDB_OK)
+        *revision = db->sequence;
+    pthread_mutex_unlock(&db->mutex);
+    if (status != FASTDB_OK) {
+        for (size_t i = 0; i < *count; ++i)
+            (void)fdb_fs_close(files[i].fd);
+        *count = 0;
+    }
+    return status;
 }
 
 size_t fdb_disk_arena_chunk_bytes(const FDBDisk *disk)

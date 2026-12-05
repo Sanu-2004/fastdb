@@ -3259,3 +3259,51 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
   CGO_CFLAGS=-I/tmp/p67-export-install/include CGO_LDFLAGS=-L/tmp/p67-export-install/lib \
   LD_LIBRARY_PATH=/tmp/p67-export-install/lib go test -asan -count=1 ./...
 ```
+
+## P6.7 durable backup, restore and streaming import (V123)
+
+Started from pushed `1961228`. The checkpoint image passed 152 Go
+tests and 35 native Release tests in 14.38 seconds. The test-first
+capture test failed to compile on the missing API. The backup and
+import tests reached missing routes and received 404. A later test
+reproduced the missing persistent checkpoint route.
+
+The final `fastdb-go-test:p67-complete` image passed 157 Go tests,
+Release CTest, formatting, vet, five full race repetitions, cgocheck2
+and executable compilation. Ten focused race repetitions passed across
+the cgo binding, registry and HTTP packages. Go ASan passed all eight
+packages against the ASan/UBSan native build. All 35 native sanitizer
+tests passed in 21.95 seconds.
+
+Native capture tests reopen the exact committed extents in both
+persistent modes after later writes, publication, source close and
+LSM compaction. HTTP cases cover durable restart discovery, checkpoint
+inventory, scoped grants, async backup and restore, schema and index
+metadata, restore into a new name, duplicate-name and corrupted-WAL
+refusal, continued writes, and atomic binary import with reopen.
+Registry recovery discards abandoned backup/restore staging and an
+unpublished restore while preserving a committed backup for retry.
+
+The compiled executable smoke used
+`docker run --rm -i --network none fastdb-go-test:p67-complete python3 -`.
+It checkpointed persistent memory, copied the active WAL extent,
+restarted, restored earlier values, verified the exported checksum,
+imported bytes into LSM and wrote again to the restore. Data lived in
+a disposable root.
+
+```sh
+go test -race -count=10 -run '^Test(CaptureBackup|DurableBackup|BackupPermissions|RawImport|InterruptedRestore)' \
+  ./bindings/go ./server/registry ./server/httpapi
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON \
+  --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p67-complete .
+cmake -S . -B /tmp/p67-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/tmp/p67-asan-install
+cmake --build /tmp/p67-asan --parallel 6
+cmake --install /tmp/p67-asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  CGO_CFLAGS=-I/tmp/p67-asan-install/include CGO_LDFLAGS=-L/tmp/p67-asan-install/lib \
+  LD_LIBRARY_PATH=/tmp/p67-asan-install/lib go test -asan -count=1 ./...
+ctest --test-dir /tmp/p67-asan --output-on-failure
+```

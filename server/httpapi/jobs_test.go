@@ -16,6 +16,7 @@ import (
 type maintenanceFixture struct {
 	ID, Database, Operation, State string
 	ErrorCode                      string `json:"error_code"`
+	ResourceID                     string `json:"resource_id"`
 }
 
 func enqueueTestJob(t *testing.T, client *http.Client, endpoint, key string) maintenanceFixture {

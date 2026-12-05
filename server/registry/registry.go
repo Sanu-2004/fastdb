@@ -46,6 +46,7 @@ type Entry struct {
 // concurrent use and must not be copied after first use.
 type Registry struct {
 	mu          sync.Mutex
+	transfer    sync.Mutex
 	root        *os.File
 	entries     map[string]Entry
 	keys        map[string]apiKeyRecord
@@ -76,6 +77,11 @@ func Open(path string) (*Registry, error) {
 	}
 	if err := r.recoverLifecycle(); err != nil {
 		return nil, errors.Join(err, root.Close())
+	}
+	for _, name := range []string{backupStage, restoreStage} {
+		if err := r.discardTransferStage(name); err != nil {
+			return nil, errors.Join(err, root.Close())
+		}
 	}
 	return r, nil
 }
@@ -285,6 +291,10 @@ func orderedEntries(entries map[string]Entry) []Entry {
 
 // Close releases the root lock. Repeated calls succeed.
 func (r *Registry) Close() error {
+	if !r.transfer.TryLock() {
+		return fastdb.Busy
+	}
+	defer r.transfer.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.root == nil {

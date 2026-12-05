@@ -47,11 +47,22 @@ func (s *Server) submitMaintenance(w http.ResponseWriter, r *http.Request, opera
 		writeAPIError(w, r, err)
 		return
 	}
-	if entry.Config.Mode == fastdb.Memory || (operation == "compact" && entry.Config.Mode != fastdb.LSM) {
+	if entry.Config.Mode == fastdb.Memory || (operation == "compact" && entry.Config.Mode != fastdb.LSM) ||
+		(operation == "checkpoint" && entry.Config.Mode != fastdb.MemoryPersistent) {
 		writeAPIError(w, r, fastdb.Unsupported)
 		return
 	}
-	job, err := s.jobs.submit(entry, operation, principal(r))
+	s.submitJob(w, r, maintenanceJob{
+		Database: name, Operation: operation, databaseID: entry.ID, submitter: principal(r),
+	})
+}
+
+func (s *Server) submitJob(w http.ResponseWriter, r *http.Request, pending maintenanceJob) {
+	if err := r.Context().Err(); err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	job, err := s.jobs.submit(pending)
 	if err != nil {
 		if errors.Is(err, queueFull) {
 			w.Header().Set("Retry-After", "1")
@@ -67,6 +78,9 @@ func (s *Server) submitMaintenance(w http.ResponseWriter, r *http.Request, opera
 func runMaintenance(db *fastdb.DB, operation string) error {
 	if operation == "compact" {
 		return db.Compact()
+	}
+	if operation == "checkpoint" {
+		return db.Checkpoint()
 	}
 	config, err := db.Config()
 	if err != nil {

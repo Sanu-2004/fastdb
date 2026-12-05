@@ -22,10 +22,11 @@ const (
 	Creating   State = "creating"
 	Ready      State = "ready"
 	Deleting   State = "deleting"
+	Restoring  State = "restoring"
 )
 
 func validState(state State) bool {
-	return state == Registered || state == Creating || state == Ready || state == Deleting
+	return state == Registered || state == Creating || state == Ready || state == Deleting || state == Restoring
 }
 
 // Permission is a database-local grant for a principal ID.
@@ -70,7 +71,7 @@ func (r *Registry) setPermissions(name string, permissions map[string]Permission
 	if !ok {
 		return fastdb.NotFound
 	}
-	if entry.State == Deleting {
+	if entry.State == Deleting || entry.State == Restoring {
 		return fastdb.Busy
 	}
 	if !validPermissions(permissions) {
@@ -115,7 +116,7 @@ func (r *Registry) OpenDatabase(name string) error {
 	if !ok {
 		return fastdb.NotFound
 	}
-	if entry.State == Deleting {
+	if entry.State == Deleting || entry.State == Restoring {
 		return fastdb.Busy
 	}
 	if r.live[entry.ID] != nil {
@@ -168,7 +169,7 @@ func (r *Registry) recoverLifecycle() error {
 				entry.State = Ready
 				err = r.replace(entry)
 			}
-		case Deleting:
+		case Deleting, Restoring:
 			err = r.finishDeletion(entry)
 		}
 		if err != nil {

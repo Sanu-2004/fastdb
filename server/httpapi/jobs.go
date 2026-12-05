@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -33,8 +34,10 @@ type maintenanceJob struct {
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	ErrorCode  string     `json:"error_code,omitempty"`
+	ResourceID string     `json:"resource_id,omitempty"`
 
 	databaseID string
+	backupID   string
 	submitter  requestPrincipal
 }
 
@@ -55,7 +58,7 @@ func newMaintenanceQueue(capacity, history int) *maintenanceQueue {
 	}
 }
 
-func (q *maintenanceQueue) start(execute func(maintenanceJob) error) {
+func (q *maintenanceQueue) start(execute func(maintenanceJob) (string, error)) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.started || q.stopped {
@@ -80,7 +83,7 @@ func (q *maintenanceQueue) prune(now time.Time) {
 	}
 }
 
-func (q *maintenanceQueue) submit(entry registry.Entry, operation string, submitter requestPrincipal) (maintenanceJob, error) {
+func (q *maintenanceQueue) submit(pending maintenanceJob) (maintenanceJob, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.started || q.stopped {
@@ -99,10 +102,8 @@ func (q *maintenanceQueue) submit(entry registry.Entry, operation string, submit
 	if q.jobs[id] != nil {
 		return maintenanceJob{}, fastdb.Conflict
 	}
-	job := &maintenanceJob{
-		ID: id, Database: entry.Name, Operation: operation, State: "queued", CreatedAt: now,
-		databaseID: entry.ID, submitter: submitter,
-	}
+	job := &pending
+	job.ID, job.State, job.CreatedAt = id, "queued", now
 	q.jobs[id] = job
 	q.pending = append(q.pending, job)
 	q.signal()
@@ -172,7 +173,7 @@ func (q *maintenanceQueue) next() (*maintenanceJob, bool) {
 	return job, true
 }
 
-func (q *maintenanceQueue) run(execute func(maintenanceJob) error) {
+func (q *maintenanceQueue) run(execute func(maintenanceJob) (string, error)) {
 	defer close(q.done)
 	for range q.wake {
 		for {
@@ -183,13 +184,15 @@ func (q *maintenanceQueue) run(execute func(maintenanceJob) error) {
 			if job == nil {
 				break
 			}
-			err := execute(*job)
+			resource, err := execute(*job)
 			now := time.Now()
 			q.mu.Lock()
 			job.FinishedAt = &now
 			job.State = "succeeded"
 			if err != nil {
 				job.State, job.ErrorCode = "failed", resolveAPIError(err).code
+			} else {
+				job.ResourceID = resource
 			}
 			q.mu.Unlock()
 		}
@@ -199,6 +202,9 @@ func (q *maintenanceQueue) run(execute func(maintenanceJob) error) {
 func (s *Server) jobAccess(job maintenanceJob, actor requestPrincipal) (func(), error) {
 	if actor.serverAdmin {
 		return func() {}, nil
+	}
+	if job.Operation == "restore" {
+		return nil, registry.ErrAccessDenied
 	}
 	release, err := s.registry.PinAccess(job.Database, actor.keyID, registry.Admin)
 	if err != nil {
@@ -215,25 +221,36 @@ func (s *Server) jobAccess(job maintenanceJob, actor requestPrincipal) (func(), 
 	return release, nil
 }
 
-func (s *Server) executeJob(job maintenanceJob) error {
+func (s *Server) executeJob(job maintenanceJob) (string, error) {
+	if job.Operation == "restore" {
+		if !job.submitter.serverAdmin {
+			return "", registry.ErrAccessDenied
+		}
+		entry, err := s.registry.RestoreBackup(context.Background(), job.backupID, job.Database)
+		return entry.ID, err
+	}
 	entry, err := s.registry.Lookup(job.Database)
 	if errors.Is(err, fastdb.NotFound) || (err == nil && entry.ID != job.databaseID) {
-		return fastdb.Conflict
+		return "", fastdb.Conflict
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	release, err := s.jobAccess(job, job.submitter)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer release()
+	if job.Operation == "backup" {
+		info, err := s.registry.CreateBackup(context.Background(), job.Database, job.databaseID)
+		return info.ID, err
+	}
 	lease, err := s.registry.AcquireByID(job.Database, job.databaseID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer lease.Release()
-	return lease.WithDB(func(db *fastdb.DB) error { return s.maintenanceAction(db, job.Operation) })
+	return "", lease.WithDB(func(db *fastdb.DB) error { return s.maintenanceAction(db, job.Operation) })
 }
 
 func (s *Server) maintenanceJob(w http.ResponseWriter, r *http.Request) {

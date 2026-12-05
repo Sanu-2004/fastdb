@@ -353,6 +353,22 @@ FASTDB_API FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out
 FASTDB_API FastDBStatus fastdb_block_cache_stats(FastDB *db, FastDBBlockCacheStats *out);
 FASTDB_API FastDBStatus fastdb_flush(FastDB *db);
 FASTDB_API FastDBStatus fastdb_checkpoint(FastDB *db);
+
+/* Capture the authoritative manifest and all referenced files at one revision.
+ * Up to FASTDB_BACKUP_MAX_FILES caller-owned read-only POSIX descriptors are
+ * returned. Read exactly size bytes from each descriptor. The active WAL can
+ * grow after capture. Descriptors remain valid across source close or
+ * publication. Close all returned descriptors, including on copy failure.
+ * Failed calls return zero descriptors. Backups of memory mode are unsupported. */
+#define FASTDB_BACKUP_MAX_FILES 64
+typedef struct FastDBBackupFile {
+    char name[25];
+    uint64_t size;
+    int fd;
+} FastDBBackupFile;
+
+FASTDB_API FastDBStatus fastdb_capture_backup(FastDB *db, FastDBBackupFile *files,
+    size_t capacity, size_t *count, uint64_t *revision);
 /* Promote matching SSTables to the last level. Active WAL data is left in place. */
 FASTDB_API FastDBStatus fastdb_compact(FastDB *db);
 /* Select whole files intersecting a scan-style range. A NULL range selects all files. */

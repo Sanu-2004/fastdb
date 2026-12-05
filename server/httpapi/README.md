@@ -247,6 +247,8 @@ The following paths are relative to `/api/v1/databases/{db}`.
 | `GET /storage` | Return a bounded page of manifest-referenced WAL, SSTable and checkpoint files |
 | `POST /flush` | Flush LSM data or checkpoint persistent memory. Returns `204` synchronously or `202` for a job. |
 | `POST /compact` | Run native full LSM compaction. Returns `204` synchronously or `202` for a job. |
+| `GET /checkpoints` | Report current native checkpoint file count and bytes for persistent memory. Also supports `HEAD`. |
+| `POST /checkpoints` | Publish a persistent-memory checkpoint. Returns `204` synchronously or `202` for a job. |
 
 The database metadata includes the operation metrics setting. Close
 and reopen to change it. An active lease makes delete return 503
@@ -265,7 +267,8 @@ Use continuation parameters within the same database incarnation.
 
 ### Maintenance jobs
 
-Send `Prefer: respond-async` on flush or compact to queue a job. A
+Send `Prefer: respond-async` on flush, compact, checkpoint, backup
+or restore to queue a job. A
 `202` response includes the ID, initial state, `Location` and
 `Preference-Applied`. Requests without the preference perform maintenance
 synchronously.
@@ -280,6 +283,8 @@ retains at most 128 records, with terminal records expiring after ten
 minutes. Queue or history saturation returns `503 job_queue_full` with
 a retry hint. Job state lasts until server restart. Read and cancel
 require administrator access to the original database registration.
+Restore jobs require server administrator access. Successful backup
+and restore jobs return the resulting backup or database ID in `resource_id`.
 Before dispatch, the worker rechecks the submitter's grant and acquires
 a native lease against that registration ID. A job targeting a retired
 registration fails with a conflict.
@@ -359,7 +364,56 @@ The per-request limits are 4,096 records and 4 MiB of response bytes,
 including framing. Native snapshot and scan budgets also apply. The
 database lease and its single snapshot slot remain held until the
 request finishes. Independent prefix exports capture independent
-revisions. Durable backup, import and restore are separate work.
+revisions.
+
+### Streaming raw import
+
+`POST /api/v1/databases/{db}/import` requires database administrator
+access and `application/x-ndjson`. Send the complete output of a raw
+export, including its header and completion frame. The receiver parses
+one line at a time, validates canonical binary data, increasing key
+order, row revisions, the record count and SHA-256, and requires EOF
+immediately after the completion frame.
+
+The receiver stages decoded rows in a bounded batch and applies them
+atomically. Invalid, incomplete and over-limit streams apply zero
+mutations. Existing raw keys in the stream are replaced and absent
+ones are inserted. The server assigns new revisions and reports the
+imported row count and final revision. An empty export imports zero
+records and reports revision `"0"`. The applicable limits are 4,096
+records, the smaller of 4 MiB or the configured request body limit,
+and the target database's native limits. For larger transfers, split
+the source by prefix and submit each stream independently.
+
+### Durable backups and verified restore
+
+| Method and path | Result |
+|---|---|
+| `POST /api/v1/databases/{db}/backups` | A durable backup of an open LSM or persistent-memory instance. Returns `201` with its ID, source ID, exact revision and bytes. |
+| `GET /api/v1/databases/{db}/backups` | List backups associated with the current registration ID. Also supports `HEAD` and works while the source is closed. |
+| `POST /api/v1/backups/{backup}/restore` | Restore the managed artifact into a new database named in `{"name":"restored"}`. Returns `201` with the new registration. An existing name returns `409`. |
+
+The source's database administrators can create and list its backups.
+Restore requires server administrator access. Both POST operations
+support `Prefer: respond-async`. The restore destination receives a new
+registration ID and starts with no grants. It keeps the source's
+native configuration, revisions, absolute TTLs, collections, schema
+and indexes. The source registration can be closed or removed before
+restore. Volatile databases support explicit raw export instead.
+
+Artifacts are private directories named `backup-<id>` below the server
+data root. Each holds `BACKUP.json`, the native manifest and the
+authoritative file extents. The root retains up to 16 backups. Creation
+permits at most 64 native files and 512 MiB of native data. One backup
+or restore runs at a time per server. Offline retention and off-host
+storage are operator-managed. Keep each published directory intact and
+private when moving it between compatible installations.
+
+Restore verifies file sizes and SHA-256, opens the staged copy with
+native recovery to validate format and checksums, and verifies its
+revision before publishing the destination. Filesystem durability
+requires the assumptions in the native durability guide. See
+[the backup publication decision](../../docs/adr/0019-physical-backup-publication.md).
 
 ## Collection catalog routes
 

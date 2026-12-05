@@ -82,12 +82,7 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte
 	if r.Body == nil {
 		return nil, nil
 	}
-	// Give MaxBytesReader net/http's original writer so the server can
-	// mark an oversized request and close the connection when required.
-	if observed, ok := w.(*observedResponse); ok {
-		w = observed.Unwrap()
-	}
-	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxRequestBytes))
+	input, err := io.ReadAll(s.limitBody(w, r.Body, s.maxRequestBytes))
 	var overLimit *http.MaxBytesError
 	if errors.As(err, &overLimit) {
 		return nil, &apiError{http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds the configured limit"}
@@ -99,6 +94,14 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte
 		return nil, &apiError{http.StatusBadRequest, "invalid_request", "could not read request body"}
 	}
 	return input, nil
+}
+
+func (s *Server) limitBody(w http.ResponseWriter, body io.ReadCloser, bytes int64) io.ReadCloser {
+	// Pass net/http's original writer so it can close oversized requests.
+	if observed, ok := w.(*observedResponse); ok {
+		w = observed.Unwrap()
+	}
+	return http.MaxBytesReader(w, body, bytes)
 }
 
 func invalidJSON() error {
