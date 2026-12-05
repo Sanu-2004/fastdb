@@ -74,6 +74,8 @@ thead { color: var(--muted); background: var(--base); }
 .dashboard-stats > div { border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; }
 .dashboard-stats dt { color: var(--muted); font-size: .85rem; }
 .dashboard-stats dd { margin: .3rem 0 0; font-size: 1.15rem; font-weight: 670; font-variant-numeric: tabular-nums; }
+.storage-key { overflow-wrap: anywhere; }
+.storage-compaction { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
 .panel-heading, .form-actions { flex-wrap: wrap; }
 .form-actions { display: flex; align-items: center; gap: .55rem; }
 .configuration-actions { display: grid; gap: .8rem; border-top: 1px solid var(--line); padding: 1rem 1.25rem; }

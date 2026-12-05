@@ -294,7 +294,7 @@ static FastDBStatus publish(Build *build, uint32_t levels, size_t outputs)
     FDBWalSet *set = build->set;
     FDBManifest *next = &build->candidate.view;
     uint64_t generation = set->catalog.view.generation;
-    if (outputs == 0)
+    if (outputs == 0 || build->next_output_id - build->output_begin != outputs)
         return FASTDB_CORRUPTION;
     if (generation == UINT64_MAX)
         return FASTDB_LIMIT_EXCEEDED;
@@ -316,6 +316,13 @@ static FastDBStatus publish(Build *build, uint32_t levels, size_t outputs)
                                                             build->input_bytes);
     activity->compaction_output_bytes = fdb_saturating_add_u64(activity->compaction_output_bytes,
                                                              build->output_bytes);
+    if (set->last_compaction_inputs != NULL) {
+        memcpy(set->last_compaction_inputs, build->input_ids, build->plan->count * sizeof(uint64_t));
+        set->last_compaction_output_begin = build->output_begin;
+        set->last_compaction = (FastDBCompactionPublication){
+            next->generation, build->input_bytes, build->output_bytes, build->plan->count, outputs,
+        };
+    }
     status = fdb_wal_set_install_catalog(set, &build->candidate);
     return status == FASTDB_OK ? fdb_storage_reclaim_orphans(set) : status;
 }

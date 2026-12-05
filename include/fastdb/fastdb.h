@@ -238,6 +238,21 @@ typedef struct FastDBStoragePage {
     size_t next_offset;
 } FastDBStoragePage;
 
+typedef struct FastDBSSTableDetails {
+    size_t min_key_bytes;
+    size_t max_key_bytes;
+    uint64_t records;
+    uint64_t tombstones;
+} FastDBSSTableDetails;
+
+typedef struct FastDBCompactionPublication {
+    uint64_t generation;
+    uint64_t input_bytes;
+    uint64_t output_bytes;
+    size_t input_count;
+    size_t output_count;
+} FastDBCompactionPublication;
+
 enum { FASTDB_LATENCY_BUCKETS = 16 };
 
 typedef struct FastDBOperationStats {
@@ -347,6 +362,16 @@ FASTDB_API FastDBStatus fastdb_storage_stats(FastDB *db, FastDBStorageStats *out
 FASTDB_API FastDBStatus fastdb_storage_catalog(FastDB *db, uint64_t generation, size_t offset,
                                               FastDBStorageFile *files, size_t capacity,
                                               FastDBStoragePage *out);
+/* Copy the exact minimum then maximum binary key of one SSTable in the given
+ * catalog generation. On LIMIT_EXCEEDED the key lengths describe the required
+ * space and no bytes are copied. A changed generation returns CONFLICT. */
+FASTDB_API FastDBStatus fastdb_storage_file_details(FastDB *db, uint64_t generation, uint64_t id,
+                                                     void *keys, size_t capacity, FastDBSSTableDetails *out);
+/* Copy the latest successfully published compaction's input IDs followed by
+ * output IDs. A zero generation means none on this open handle. A short
+ * buffer returns LIMIT_EXCEEDED with the required counts and copies nothing. */
+FASTDB_API FastDBStatus fastdb_last_compaction(FastDB *db, uint64_t *ids, size_t capacity,
+                                               FastDBCompactionPublication *out);
 /* Diagnostic counters remain readable when the persistent handle is poisoned. */
 FASTDB_API FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out);
 /* Reports zero fields when the cache is disabled. Counters reset on open. */

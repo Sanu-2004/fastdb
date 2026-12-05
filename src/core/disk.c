@@ -104,6 +104,12 @@ static bool catalog_budget(const FDBManifestLimits *limits, size_t *bytes)
     return true;
 }
 
+static size_t compaction_history_capacity(const FDBDisk *disk)
+{
+    return disk->policy.max_inputs < disk->manifest.max_files ?
+           disk->policy.max_inputs : disk->manifest.max_files;
+}
+
 static FastDBStatus settings(const FastDBOptions *options, FDBDisk *disk, size_t *workspace)
 {
     const FastDBPersistentOptions *storage = &options->storage;
@@ -170,6 +176,9 @@ static FastDBStatus settings(const FastDBOptions *options, FDBDisk *disk, size_t
         !fdb_sst_reader_budget(&disk->table, &reader) ||
         !catalog_budget(&disk->manifest, &catalog) ||
         !fdb_add_size(sizeof(*disk), catalog, workspace))
+        return FASTDB_INVALID_ARGUMENT;
+    if (disk->mode == FASTDB_MODE_LSM &&
+        !fdb_add_size(*workspace, compaction_history_capacity(disk) * sizeof(uint64_t), workspace))
         return FASTDB_INVALID_ARGUMENT;
     if (options->operation_metrics && !fdb_add_size(*workspace, sizeof(FDBOperationMetrics), workspace))
         return FASTDB_INVALID_ARGUMENT;
@@ -392,6 +401,13 @@ FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs
                  fdb_checkpoint_recover(&disk->dir, &disk->manifest, &disk->wal, &disk->table,
                                          &budget, replay, restore, &disk->log);
     }
+    if (status == FASTDB_OK && disk->mode == FASTDB_MODE_LSM) {
+        disk->log.last_compaction_inputs = calloc(compaction_history_capacity(disk), sizeof(uint64_t));
+        if (disk->log.last_compaction_inputs == NULL) {
+            status = FASTDB_OUT_OF_MEMORY;
+            (void)fdb_wal_set_close(&disk->log);
+        }
+    }
     if (status == FASTDB_OK && disk->durability == FASTDB_DURABILITY_INTERVAL) {
         uint32_t interval = configured_interval(options);
         status = fdb_interval_sync_start(&disk->log, &db->mutex, interval, &disk->interval_sync);
@@ -542,6 +558,59 @@ FastDBStatus fdb_disk_storage_catalog(const FDBDisk *disk, uint64_t generation, 
     }
     size_t next = offset + count;
     *out = (FastDBStoragePage){catalog->generation, count, next < catalog->count ? next : 0};
+    return FASTDB_OK;
+}
+
+FastDBStatus fdb_disk_storage_file_details(const FDBDisk *disk, uint64_t generation, uint64_t id,
+                                           void *keys, size_t capacity, FastDBSSTableDetails *out)
+{
+    if (disk == NULL)
+        return FASTDB_CONFLICT;
+    const FDBManifest *catalog = &disk->log.catalog.view;
+    if (catalog->generation != generation)
+        return FASTDB_CONFLICT;
+    const FDBManifestEntry *entry = NULL;
+    for (size_t i = 0; i < catalog->count; ++i) {
+        if (catalog->entries[i].id == id && catalog->entries[i].kind == FDB_FILE_SSTABLE) {
+            entry = &catalog->entries[i];
+            break;
+        }
+    }
+    if (entry == NULL)
+        return FASTDB_NOT_FOUND;
+    out->min_key_bytes = entry->min_key.size;
+    out->max_key_bytes = entry->max_key.size;
+    if (out->min_key_bytes > capacity || out->max_key_bytes > capacity - out->min_key_bytes)
+        return FASTDB_LIMIT_EXCEEDED;
+    FDBSSTReader *reader;
+    FastDBStatus status = fdb_catalog_open_table(&disk->dir, entry, &disk->table, &reader);
+    if (status != FASTDB_OK)
+        return status;
+    const FDBSSTProperties *properties = fdb_sst_reader_properties(reader);
+    out->records = properties->records;
+    out->tombstones = properties->tombstones;
+    status = fdb_sst_reader_close(reader);
+    if (status == FASTDB_OK) {
+        memcpy(keys, entry->min_key.data, entry->min_key.size);
+        memcpy((unsigned char *)keys + entry->min_key.size, entry->max_key.data, entry->max_key.size);
+    }
+    return status;
+}
+
+FastDBStatus fdb_disk_last_compaction(const FDBDisk *disk, uint64_t *ids, size_t capacity,
+                                      FastDBCompactionPublication *out)
+{
+    if (disk == NULL)
+        return FASTDB_OK;
+    const FDBWalSet *set = &disk->log;
+    *out = set->last_compaction;
+    if (out->generation == 0)
+        return FASTDB_OK;
+    if (out->input_count > capacity || out->output_count > capacity - out->input_count)
+        return FASTDB_LIMIT_EXCEEDED;
+    memcpy(ids, set->last_compaction_inputs, out->input_count * sizeof(*ids));
+    for (size_t i = 0; i < out->output_count; ++i)
+        ids[out->input_count + i] = set->last_compaction_output_begin + i;
     return FASTDB_OK;
 }
 

@@ -7,6 +7,11 @@ package fastdb
 */
 import "C"
 
+import (
+	"math"
+	"unsafe"
+)
+
 // StoragePageMax caps the number of files copied per catalog call.
 const StoragePageMax = C.FASTDB_STORAGE_PAGE_MAX
 
@@ -83,6 +88,79 @@ func (db *DB) StorageCatalog(generation uint64, offset, limit uint) (StoragePage
 			Level:         uint32(file.level),
 			Active:        bool(file.active),
 		})
+	}
+	return out, nil
+}
+
+// SSTableDetails contains exact engine key bounds and physical record counters.
+type SSTableDetails struct {
+	MinKey, MaxKey      []byte
+	Records, Tombstones uint64
+}
+
+// StorageFileDetails inspects one SSTable from a specific manifest generation.
+func (db *DB) StorageFileDetails(generation, id uint64) (SSTableDetails, error) {
+	h, err := db.pin()
+	if err != nil {
+		return SSTableDetails{}, err
+	}
+	defer h.mu.RUnlock()
+	var details C.FastDBSSTableDetails
+	err = statusError(C.fastdb_storage_file_details(h.db, C.uint64_t(generation), C.uint64_t(id), nil, 0, &details))
+	if err != LimitExceeded {
+		return SSTableDetails{}, err
+	}
+	minimum, maximum := uint64(details.min_key_bytes), uint64(details.max_key_bytes)
+	if minimum == 0 || maximum == 0 || minimum > math.MaxInt || maximum > math.MaxInt-minimum {
+		return SSTableDetails{}, Corruption
+	}
+	keys := make([]byte, int(minimum+maximum))
+	err = statusError(C.fastdb_storage_file_details(h.db, C.uint64_t(generation), C.uint64_t(id),
+		unsafe.Pointer(&keys[0]), C.size_t(len(keys)), &details))
+	if err != nil {
+		return SSTableDetails{}, err
+	}
+	return SSTableDetails{keys[:minimum:minimum], keys[minimum:], uint64(details.records), uint64(details.tombstones)}, nil
+}
+
+// CompactionPublication reports the files from a successfully published merge.
+type CompactionPublication struct {
+	Generation, InputBytes, OutputBytes uint64
+	Inputs, Outputs                     []uint64
+}
+
+// LastCompaction returns nil until a compaction publishes on this open handle.
+func (db *DB) LastCompaction() (*CompactionPublication, error) {
+	h, err := db.pin()
+	if err != nil {
+		return nil, err
+	}
+	defer h.mu.RUnlock()
+	var publication C.FastDBCompactionPublication
+	if h.catalogFiles == 0 {
+		return nil, nil
+	}
+	if uint64(h.catalogFiles) > uint64(math.MaxInt/2) {
+		return nil, LimitExceeded
+	}
+	ids := make([]C.uint64_t, int(h.catalogFiles)*2)
+	err = statusError(C.fastdb_last_compaction(h.db, &ids[0], C.size_t(len(ids)), &publication))
+	if err != nil || publication.generation == 0 {
+		return nil, err
+	}
+	inputs, outputs := uint(publication.input_count), uint(publication.output_count)
+	if inputs > uint(len(ids)) || outputs > uint(len(ids))-inputs {
+		return nil, Corruption
+	}
+	out := &CompactionPublication{
+		Generation: uint64(publication.generation), InputBytes: uint64(publication.input_bytes),
+		OutputBytes: uint64(publication.output_bytes), Inputs: make([]uint64, inputs), Outputs: make([]uint64, outputs),
+	}
+	for i := range out.Inputs {
+		out.Inputs[i] = uint64(ids[i])
+	}
+	for i := range out.Outputs {
+		out.Outputs[i] = uint64(ids[int(inputs)+i])
 	}
 	return out, nil
 }

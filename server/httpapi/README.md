@@ -275,6 +275,7 @@ The following paths are relative to `/api/v1/databases/{db}`.
 | `PATCH` | Persist `{"operation_metrics":true}` or false on a closed database, then return its metadata |
 | `DELETE` | Remove the registration and its owned data using `{"confirm_id":"<database ID>"}`, then return 204 |
 | `GET /storage` | Return a bounded page of manifest-referenced WAL, SSTable and checkpoint files |
+| `GET /storage/{file}?generation=...` | Read the exact SSTable key bounds and physical record and tombstone counts. Also supports `HEAD`. |
 | `POST /flush` | Flush LSM data or checkpoint persistent memory. Returns `204` synchronously or `202` for a job. |
 | `POST /compact` | Run native full LSM compaction. Returns `204` synchronously or `202` for a job. |
 | `GET /checkpoints` | Report current native checkpoint file count and bytes for persistent memory. Also supports `HEAD`. |
@@ -296,6 +297,16 @@ flag. WAL sequence begin is its preceding revision. The active
 WAL's byte count and end sequence can advance within a catalog
 generation. Memory mode returns an empty page with generation zero.
 Use continuation parameters within the same database incarnation.
+
+The page includes native memtable, WAL, compaction and level counters.
+The measurements have their own generation because they are sampled
+after copying the page. The latest compaction reports exact input
+and output file IDs from the committed manifest edit, including
+automatic compactions. It is per open handle and resets on reopen.
+File details use the page generation and return 409 after a manifest
+edit. Keys are unpadded base64url of the encoded engine keys, including
+their namespace prefixes. Counts include physical versions and
+tombstones, not just visible user records.
 
 ### Maintenance jobs
 

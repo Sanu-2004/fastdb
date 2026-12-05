@@ -101,17 +101,40 @@ static void persistent_inventory(void)
     OK(fastdb_storage_stats(db, &stats));
     CHECK(stats.sstable_files == 2 && stats.activity.flush_files_published == 2);
     uint64_t inputs = stats.sstable_bytes;
+    FastDBStorageFile files[2];
+    FastDBStoragePage page;
+    OK(fastdb_storage_catalog(db, 0, 0, files, 2, &page));
+    CHECK(page.count == 2);
+    FastDBSSTableDetails details;
+    char bounds[2];
+    STATUS(fastdb_storage_file_details(db, page.generation, files[0].id, NULL, 0, &details), FASTDB_LIMIT_EXCEEDED);
+    CHECK(details.min_key_bytes == 1 && details.max_key_bytes == 1);
+    OK(fastdb_storage_file_details(db, page.generation, files[0].id, bounds, sizeof(bounds), &details));
+    CHECK(bounds[0] == 'a' && bounds[1] == 'c' && details.records == 3 && details.tombstones == 0);
+    FastDBCompactionPublication publication;
+    uint64_t ids[3];
     failure = (Failure){FDB_FS_RENAME, 2};
     STATUS(fastdb_compact(db), FASTDB_IO_ERROR);
     OK(fastdb_storage_stats(db, &stats));
     CHECK(stats.sstable_files == 2 && stats.sstable_bytes == inputs);
     CHECK(stats.activity.compaction_job_errors == 1 && stats.activity.compaction_jobs_published == 0 &&
           stats.activity.compaction_input_bytes == 0 && stats.activity.compaction_output_bytes == 0);
+    OK(fastdb_last_compaction(db, NULL, 0, &publication));
+    CHECK(publication.generation == 0);
     OK(fastdb_compact(db));
     OK(fastdb_storage_stats(db, &stats));
     CHECK(stats.sstable_files == 1 && stats.activity.compaction_jobs_published == 1);
     CHECK(stats.activity.compaction_job_errors == 1 && stats.activity.compaction_input_bytes == inputs &&
           stats.activity.compaction_output_bytes == stats.sstable_bytes);
+    STATUS(fastdb_last_compaction(db, NULL, 0, &publication), FASTDB_LIMIT_EXCEEDED);
+    CHECK(publication.input_count == 2 && publication.output_count == 1);
+    OK(fastdb_last_compaction(db, ids, 3, &publication));
+    CHECK(publication.generation == stats.catalog_generation && publication.input_bytes == inputs &&
+          publication.output_bytes == stats.sstable_bytes);
+    CHECK((ids[0] == files[0].id && ids[1] == files[1].id) || (ids[0] == files[1].id && ids[1] == files[0].id));
+    STATUS(fastdb_storage_file_details(db, page.generation, files[0].id, bounds, sizeof(bounds), &details), FASTDB_CONFLICT);
+    OK(fastdb_storage_catalog(db, 0, 0, files, 2, &page));
+    CHECK(page.count == 1 && ids[2] == files[0].id);
     uint64_t first_output = stats.sstable_bytes;
 
     OK(fastdb_put(db, "e", 1, payload, sizeof(payload)));
@@ -124,6 +147,8 @@ static void persistent_inventory(void)
     CHECK(stats.sstable_files == 1 && stats.activity.compaction_jobs_published == 2);
     CHECK(stats.activity.compaction_job_errors == 2 && stats.activity.compaction_input_bytes == inputs &&
           stats.activity.compaction_output_bytes == first_output + stats.sstable_bytes);
+    OK(fastdb_last_compaction(db, ids, 3, &publication));
+    CHECK(publication.generation == stats.catalog_generation && publication.output_bytes == stats.sstable_bytes);
     CHECK(stats.sstable_bytes < stored_file_bytes(path, "sst-"));
     uint64_t bytes = stats.sstable_bytes;
     OK(fastdb_close(db));
@@ -134,6 +159,8 @@ static void persistent_inventory(void)
     CHECK(stats.sstable_bytes == stored_file_bytes(path, "sst-"));
     CHECK(stats.activity.flush_files_published == 0 && stats.activity.compaction_job_errors == 0 &&
           stats.activity.compaction_jobs_published == 0);
+    OK(fastdb_last_compaction(db, ids, 3, &publication));
+    CHECK(publication.generation == 0);
     expect_value(db, (FastDBSlice){"e", 1}, (FastDBSlice){payload, sizeof(payload)}, 5);
     OK(fastdb_close(db));
     fastdb_options_destroy(options);

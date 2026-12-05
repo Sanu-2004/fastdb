@@ -163,8 +163,15 @@ The active WAL is labeled and its size and end sequence can advance
 within the same generation.
 
 Use **Next page** to continue with the same manifest generation. After
-a catalog change, **Refresh catalog** starts a fresh traversal. Memory
-databases show that disk storage is disabled without fetching files.
+a catalog change, **Refresh catalog** starts a fresh traversal.
+
+Select an SSTable ID to read its exact binary key bounds as base64url,
+physical record count, and tombstone count. The storage view shows
+actual native memtable and WAL measurements, SSTable totals by level,
+and input/output IDs from the latest published compaction. Enable
+**Live updates** for up to 15 refreshes at two-second intervals.
+Memory databases label disk storage as disabled and offer **Read
+memory stats** to show the active memtable.
 
 ## Serve the production bundle
 

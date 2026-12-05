@@ -33,6 +33,33 @@ export interface StoragePage {
   generation: string;
   files: StorageFile[];
   next_offset?: string;
+  stats?: StorageMetrics;
+  last_compaction?: StorageCompaction;
+}
+
+const storageCounters = [
+  "generation", "active_memtable_bytes", "frozen_memtable_bytes", "wal_files", "wal_bytes",
+  "active_wal_bytes", "wal_frame_bytes_appended", "compaction_workspace_bytes",
+  "compaction_jobs_published", "compaction_job_errors",
+] as const;
+
+export type StorageMetrics = Record<typeof storageCounters[number], string> & {
+  levels: { files: string; bytes: string }[];
+};
+
+export interface StorageCompaction {
+  generation: string;
+  input_ids: string[];
+  output_ids: string[];
+  input_bytes: string;
+  output_bytes: string;
+}
+
+export interface SSTableDetails {
+  min_key: string;
+  max_key: string;
+  records: string;
+  tombstones: string;
 }
 
 interface StorageScan {
@@ -312,11 +339,28 @@ function storageFile(data: unknown): data is StorageFile {
 
 function storagePage(data: unknown, scan: StorageScan): data is StoragePage {
   if (!object(data) || !counter(data.generation) || !Array.isArray(data.files) || data.files.length > scan.limit ||
-      !data.files.every(storageFile)) return false;
+      !data.files.every(storageFile) || (data.stats !== undefined && !storageMetrics(data.stats)) ||
+      (data.last_compaction !== undefined && !storageCompaction(data.last_compaction))) return false;
   if (scan.generation && scan.generation !== "0" && data.generation !== scan.generation) return false;
   if (data.generation === "0" && data.files.length !== 0) return false;
   return data.next_offset === undefined || (counter(data.next_offset) && data.generation !== "0" &&
     data.files.length === scan.limit && BigInt(data.next_offset) === BigInt(scan.offset ?? "0") + BigInt(data.files.length));
+}
+
+function storageMetrics(value: unknown): value is StorageMetrics {
+  return object(value) && storageCounters.every((name) => counter(value[name])) &&
+    Array.isArray(value.levels) && value.levels.length <= 32 &&
+    value.levels.every((level) => object(level) && counter(level.files) && counter(level.bytes));
+}
+
+function fileIDs(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 256 &&
+    value.every((id) => counter(id) && id !== "0") && new Set(value).size === value.length;
+}
+
+function storageCompaction(value: unknown): value is StorageCompaction {
+  return object(value) && counter(value.generation) && value.generation !== "0" &&
+    fileIDs(value.input_ids) && fileIDs(value.output_ids) && counter(value.input_bytes) && counter(value.output_bytes);
 }
 
 function kvRecord(data: unknown): data is KVRecord {
@@ -635,6 +679,20 @@ export function createApi(fetcher: Fetch = fetch) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid storage catalog page.");
       }
       return data;
+    },
+    async inspectSSTable(database: Pick<Database, "id" | "name">, generation: string, id: string,
+      key: string, signal?: AbortSignal): Promise<SSTableDetails> {
+      if (!counter(id) || id === "0" || !counter(generation) || generation === "0") {
+        throw new TypeError("Invalid FastDB SSTable selection.");
+      }
+      const data = await request(`${databasePath(database.name)}/storage/${id}?generation=${generation}`,
+        signal, key, { databaseID: database.id });
+      if (!object(data) || !canonicalBase64URL(data.min_key) || !data.min_key ||
+          !canonicalBase64URL(data.max_key) || !data.max_key || !counter(data.records) || !counter(data.tombstones) ||
+          BigInt(data.tombstones) > BigInt(data.records)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned invalid SSTable metadata.");
+      }
+      return { min_key: data.min_key, max_key: data.max_key, records: data.records, tombstones: data.tombstones };
     },
     async scanKeys(name: string, scan: KVScan, key: string, signal?: AbortSignal, id?: string): Promise<KVPage> {
       if (!Number.isInteger(scan.limit) || scan.limit < 1 || scan.limit > 256 || !canonicalBase64URL(scan.prefix) ||

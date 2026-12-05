@@ -3790,3 +3790,27 @@ verified the volatile-mode message.
 workflow with current sources. The build passed 24 unit tests and
 all 17 browser flows twice (34/34 in 48.2 seconds) using
 `npm run test:browser -- --repeat-each=2`.
+
+### P7.7 ranges, metrics and compaction publications (V141)
+
+Rebuilt `2a5f72d` in the Docker image described in V139. All 35 native
+tests and the 17 existing browser flows passed. The new HTTP test
+failed on missing WAL and memtable measurements before implementation.
+
+The native fault case verified no publication after rename failure,
+the exact committed files after retry, continued reporting when
+reclamation failed after a later publish, and empty telemetry after
+reopen. The HTTP test checked binary min/max keys, delta in WAL and
+memtable gauges after flush, physical record/tombstone counts, actual
+inputs and outputs, 409 for a stale generation, and 404 for the old
+file in the current generation. The browser compared live input/output
+IDs, waited for bounded polling, and inspected the output's range.
+
+Release `ctest --test-dir /tmp/native --output-on-failure` passed all
+35 tests. The Debug ASan/UBSan build with non-PIE test executables
+passed the four cases selected by `-R "storage_stats|compaction|background_flush"`.
+`go vet ./...`, `go test -count=1 ./...`, `go test -race -count=5 ./...`,
+and `GOEXPERIMENT=cgocheck2 go test -count=1 ./...` passed. OpenAPI
+validation covered 46 paths, 90 operations and 20 examples.
+`npm test` passed 24 cases, `npm run build` passed, and Chromium
+passed the 18 flows twice (36/36 in 52.8 seconds).

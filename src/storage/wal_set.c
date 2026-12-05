@@ -219,6 +219,7 @@ FastDBStatus fdb_wal_set_close(FDBWalSet *set)
     if (status == FASTDB_OK && set->poisoned)
         status = FASTDB_COMMIT_UNCERTAIN;
     fdb_manifest_release(&set->catalog);
+    free(set->last_compaction_inputs);
     *set = (FDBWalSet){.wal.fd = -1, .active_index = SIZE_MAX};
     return status;
 }

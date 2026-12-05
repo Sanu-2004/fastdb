@@ -51,6 +51,10 @@ void fdb_disk_cache_stats(const FDBDisk *disk, FastDBBlockCacheStats *out);
 void fdb_disk_storage_stats(const FDBDisk *disk, FastDBStorageStats *out);
 FastDBStatus fdb_disk_storage_catalog(const FDBDisk *disk, uint64_t generation, size_t offset,
                                       FastDBStorageFile *files, size_t capacity, FastDBStoragePage *out);
+FastDBStatus fdb_disk_storage_file_details(const FDBDisk *disk, uint64_t generation, uint64_t id,
+                                           void *keys, size_t capacity, FastDBSSTableDetails *out);
+FastDBStatus fdb_disk_last_compaction(const FDBDisk *disk, uint64_t *ids, size_t capacity,
+                                      FastDBCompactionPublication *out);
 void fdb_disk_request_stats(const FDBDisk *disk, FastDBRequestStats *out);
 size_t fdb_disk_arena_chunk_bytes(const FDBDisk *disk);
 size_t fdb_disk_memtable_key_bytes(const FDBDisk *disk, bool frozen);

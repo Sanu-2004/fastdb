@@ -220,6 +220,7 @@ func (s *Server) registerRoutes(register func(string, http.HandlerFunc)) {
 	add(database+"/flush", admin, admin, s.databaseFlush)
 	add(database+"/compact", admin, admin, s.databaseCompact)
 	add(database+"/storage", read, read, s.databaseStorage)
+	add(database+"/storage/{file}", read, read, s.databaseStorageFile)
 	add(database+"/backups", admin, admin, s.databaseBackups)
 	add(database+"/checkpoints", admin, admin, s.databaseCheckpoints)
 	add(database+"/export", admin, admin, s.exportRaw)

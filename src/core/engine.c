@@ -843,6 +843,32 @@ FastDBStatus fastdb_request_stats(FastDB *db, FastDBRequestStats *out)
     return FASTDB_OK;
 }
 
+FastDBStatus fastdb_storage_file_details(FastDB *db, uint64_t generation, uint64_t id,
+                                         void *keys, size_t capacity, FastDBSSTableDetails *out)
+{
+    if (db == NULL || out == NULL || generation == 0 || id == 0 || (capacity != 0 && keys == NULL))
+        return FASTDB_INVALID_ARGUMENT;
+    *out = (FastDBSSTableDetails){0};
+    pthread_mutex_lock(&db->mutex);
+    FastDBStatus status = fdb_disk_poisoned(db->disk) ? FASTDB_COMMIT_UNCERTAIN :
+        fdb_disk_storage_file_details(db->disk, generation, id, keys, capacity, out);
+    pthread_mutex_unlock(&db->mutex);
+    return status;
+}
+
+FastDBStatus fastdb_last_compaction(FastDB *db, uint64_t *ids, size_t capacity,
+                                   FastDBCompactionPublication *out)
+{
+    if (db == NULL || out == NULL || (capacity != 0 && ids == NULL))
+        return FASTDB_INVALID_ARGUMENT;
+    *out = (FastDBCompactionPublication){0};
+    pthread_mutex_lock(&db->mutex);
+    FastDBStatus status = fdb_disk_poisoned(db->disk) ? FASTDB_COMMIT_UNCERTAIN :
+        fdb_disk_last_compaction(db->disk, ids, capacity, out);
+    pthread_mutex_unlock(&db->mutex);
+    return status;
+}
+
 FastDBStatus fastdb_flush(FastDB *db)
 {
     if (db == NULL)

@@ -1891,6 +1891,89 @@
         }
       }
     },
+    "/api/v1/databases/{db}/storage/{file}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Database"
+        },
+        {
+          "name": "file",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        {
+          "name": "generation",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        },
+        {
+          "$ref": "#/components/parameters/TargetDatabaseID"
+        }
+      ],
+      "get": {
+        "operationId": "getStorageFile",
+        "summary": "Read exact key ranges and counters for one SSTable",
+        "description": "Requires database read access and a nonzero manifest generation. A generation change returns 409. File IDs identify SSTables in that generation.",
+        "responses": {
+          "200": {
+            "description": "SSTable details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SSTableDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "head": {
+        "operationId": "headStorageFile",
+        "summary": "Read SSTable details response headers",
+        "description": "Requires database read access and a nonzero manifest generation. A generation change returns 409. File IDs identify SSTables in that generation.",
+        "responses": {
+          "200": {
+            "description": "Response headers."
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequiredHeaders"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDeniedHeaders"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitedHeaders"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableHeaders"
+          },
+          "default": {
+            "$ref": "#/components/responses/ErrorHeaders"
+          }
+        }
+      }
+    },
     "/api/v1/databases/{db}/open": {
       "parameters": [
         {
@@ -4720,14 +4803,149 @@
             },
             "maxItems": 256
           },
+          "stats": {"$ref": "#/components/schemas/StorageMetrics"},
+          "last_compaction": {"$ref": "#/components/schemas/CompactionPublication"},
           "next_offset": {
             "$ref": "#/components/schemas/Revision"
           }
         },
         "required": [
           "generation",
-          "files"
+          "files",
+          "stats"
         ]
+      },
+      "StorageMetrics": {
+        "type": "object",
+        "description": "Native measurement sampled after reading the catalog page. The generation may advance between the two reads.",
+        "required": [
+          "generation",
+          "active_memtable_bytes",
+          "frozen_memtable_bytes",
+          "wal_files",
+          "wal_bytes",
+          "active_wal_bytes",
+          "wal_frame_bytes_appended",
+          "compaction_workspace_bytes",
+          "compaction_jobs_published",
+          "compaction_job_errors",
+          "levels"
+        ],
+        "properties": {
+          "generation": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "active_memtable_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "frozen_memtable_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "wal_files": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "wal_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "active_wal_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "wal_frame_bytes_appended": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "compaction_workspace_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "compaction_jobs_published": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "compaction_job_errors": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "levels": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "required": [
+                "files",
+                "bytes"
+              ],
+              "properties": {
+                "files": {
+                  "$ref": "#/components/schemas/Revision"
+                },
+                "bytes": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          }
+        }
+      },
+      "CompactionPublication": {
+        "type": "object",
+        "description": "Most recent native compaction publication on the open handle, including automatic jobs. This telemetry resets on reopen.",
+        "required": [
+          "generation",
+          "input_ids",
+          "output_ids",
+          "input_bytes",
+          "output_bytes"
+        ],
+        "properties": {
+          "generation": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "input_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Revision"
+            },
+            "minItems": 1
+          },
+          "output_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Revision"
+            },
+            "minItems": 1
+          },
+          "input_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "output_bytes": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        }
+      },
+      "SSTableDetails": {
+        "type": "object",
+        "description": "Physical SSTable counters and exact, nonempty engine keys including namespace prefixes.",
+        "required": [
+          "min_key",
+          "max_key",
+          "records",
+          "tombstones"
+        ],
+        "properties": {
+          "min_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Unpadded base64url."
+          },
+          "max_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Unpadded base64url."
+          },
+          "records": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "tombstones": {
+            "$ref": "#/components/schemas/Revision"
+          }
+        }
       },
       "Commit": {
         "type": "object",

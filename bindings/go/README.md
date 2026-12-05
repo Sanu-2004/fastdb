@@ -7,6 +7,13 @@ returns Conflict. The active WAL can grow within the same generation.
 Memory mode returns an empty catalog. The page contains values owned by
 Go and can be used after closing the database.
 
+`DB.StorageFileDetails(generation, id)` returns copied binary key
+bounds and physical record and tombstone counts for one SSTable.
+`DB.LastCompaction()` reports the exact inputs and outputs of the
+latest compaction that published on the current handle. The report
+starts empty after reopen. A failure during obsolete-file cleanup
+can follow a successful publication.
+
 `Batch.CommitWithRevision` returns the last mutation revision from the
 committed batch. The engine captures it during that batch, including for
 group durability. A check-only batch or any error returns revision zero.

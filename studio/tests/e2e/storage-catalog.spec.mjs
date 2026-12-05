@@ -53,3 +53,45 @@ test("shows real LSM files, persistent memory checkpoints and volatile mode", as
     await server.stop();
   }
 });
+
+test("shows manifest keys, live counters, and actual compaction publications", async ({ page }) => {
+  const server = await launchStudio();
+  const db = "/api/v1/databases/inspect";
+  const storage = db + "/storage";
+  const put = (key) => server.request("PUT", db + "/kv/" + key, new Uint8Array([1]), "application/octet-stream");
+  try {
+    await server.request("POST", "/api/v1/databases", { name: "inspect", mode: "lsm",
+      settings: { compaction_strategy: "size_tiered" } });
+    await put("AA");
+    await put("_w");
+    await page.goto(server.origin + "/studio/");
+    await page.getByLabel("Bearer key").fill(server.admin);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("button", { name: "inspect", exact: true }).click();
+    const catalog = page.getByRole("region", { name: "Storage catalog" });
+    await catalog.getByRole("button", { name: "Browse storage files" }).click();
+    await expect(catalog.getByRole("region", { name: "Storage metrics" }).getByText("Active memtable bytes")).toBeVisible();
+    await expect(catalog.getByText("Active WAL bytes", { exact: true })).toBeVisible();
+    await catalog.getByRole("button", { name: "Live updates" }).click();
+
+    await server.request("POST", db + "/flush");
+    await server.request("DELETE", db + "/kv/_w");
+    await server.request("POST", db + "/flush");
+    const inputs = (await server.request("GET", storage)).files.map((file) => file.id);
+    await server.request("POST", db + "/compact");
+    const result = await server.request("GET", storage);
+    const job = catalog.getByRole("region", { name: "Latest published compaction" });
+    for (const id of inputs) await expect(job.getByRole("list", { name: "Input files" }).getByText(id, { exact: true })).toBeVisible();
+    const output = result.files[0];
+    await expect(job.getByRole("list", { name: "Output files" }).getByText(output.id, { exact: true })).toBeVisible();
+    await catalog.getByRole("button", { name: `Inspect SSTable ${output.id}` }).click();
+    const details = catalog.getByRole("region", { name: `SSTable ${output.id} details` });
+    await expect(details.getByText("Minimum key", { exact: true })).toBeVisible();
+    const native = await server.request("GET", `${storage}/${output.id}?generation=${result.generation}`);
+    await expect(details.getByText(native.min_key, { exact: true })).toBeVisible();
+    await expect(details.getByText(native.max_key, { exact: true })).toBeVisible();
+    await expect(details.getByText("Tombstones", { exact: true })).toBeVisible();
+  } finally {
+    await server.stop();
+  }
+});
