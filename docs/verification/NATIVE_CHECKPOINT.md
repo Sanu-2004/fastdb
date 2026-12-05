@@ -3984,3 +3984,31 @@ Using `docker build --target server-runtime -t fastdb-compose-verify:p81 .`
 verified the default codec-disabled build and 36/36 CTest cases.
 `node tests/compose_smoke.mjs fastdb-compose-verify:p81` passed the
 TLS, health, named-volume and restart checks on that rebuilt image.
+
+### P8.1 native compiler matrix (V149)
+
+Mounted `cfeae72` read-only in Linux containers using Debian GCC
+12.2.0, Clang 14.0.6 and CMake 3.25.1. Each profile configured and
+built from scratch with warnings as errors. The enabled Clang
+Release run repeated the V148 checkpoint.
+
+```sh
+profile() {
+    CC="$1" cmake -S . -B "/tmp/$4" -DCMAKE_BUILD_TYPE="$2" \
+        -DFASTDB_ENABLE_LZ4="$3" -DFASTDB_ENABLE_ZSTD="$3" &&
+    cmake --build "/tmp/$4" --parallel 4 &&
+    ctest --test-dir "/tmp/$4" --output-on-failure --no-tests=error
+}
+profile clang Release OFF clang-release-off
+profile clang Release ON clang-release-on
+profile gcc Debug OFF gcc-debug-off
+profile gcc Debug ON gcc-debug-on
+profile clang Debug OFF clang-debug-off
+profile clang Debug ON clang-debug-on
+```
+
+All six profiles passed 36/36 tests, for 216 total executions. The
+installed-package test ran the separate static and shared clients in
+every profile. V148 supplies the GCC Release evidence. Its GCC and Clang
+versions match V149's local versions. The Ubuntu CI workflow selects
+GCC 13 and Clang 18.

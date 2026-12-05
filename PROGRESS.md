@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `243551e` / `main`. V148 verifies the initial native release matrix.
+**Last verified base commit / branch:** `cfeae72` / `main`. V149 verifies the native compiler matrix.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.1 — remaining Debug and codec-disabled compiler profiles.
+**Next task:** P8.2 — seeded differential reference model.
 
 ## 1. How to use this file
 
@@ -177,7 +177,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 
 | ID | Task and minimum exit criterion | Status | Evidence / next action |
 |---|---|---|---|
-| P8.1 | Complete regression/unit/integration suite on GCC and Clang. | IN_PROGRESS | V148 verifies the 36-case Release suite on GCC and Clang with both codecs, a default-codec GCC Docker build, and installed static/shared consumers. Remaining Debug and codec-disabled profiles are in the handoff. |
+| P8.1 | Complete regression/unit/integration suite on GCC and Clang. | DONE | V148 and V149 verify all 36 cases in the Release and Debug profiles of GCC and Clang with both codecs disabled and enabled. Includes installed static/shared consumers. |
 | P8.2 | Million-operation differential run, reproducible seed and result; snapshot/TTL/batch coverage. | TODO | — |
 | P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | TODO | — |
 | P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | TODO | — |
@@ -196,7 +196,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 
 | Gate | Required evidence | Status | Evidence ID |
 |---|---|---|---|
-| G01 | Reproducible GCC + Clang build, C API/CLI and warnings check | PASS | V148 Release GCC and Clang with warnings as errors, CLI regression and installed static/shared C clients. |
+| G01 | Reproducible GCC + Clang build, C API/CLI and warnings check | PASS | V148–V149 verify Release and Debug GCC/Clang with warnings as errors, CLI regression and installed static/shared C clients. |
 | G02 | Native memory CRUD, binary values and mode isolation/no accidental persistence | PASS | V019–V021. V074 revalidates the 512-byte memory fixture after adding the LSM allocator. |
 | G03 | Persistent-memory checkpoint and reopen; LSM WAL replay and sequence recovery | PASS | V019–V021. V076–V077 revalidate WAL reopen and revisions with interval and group commit. |
 | G04 | SSTable block/index/filter correctness and corrupt input safety | PASS | V019–V021, V075, and V078–V081. V079 validates directory and leaves. V080 and V081 check both codecs, corrupt payloads and lengths, disabled/unknown codecs, and mixed compaction. |
@@ -371,6 +371,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V146 | 2026-12-06 / P7.10 server runtime on `9d1ad09` | Test-first runtime build, Release CTest in both codec configurations, standalone server/Studio volume smoke, native CLI and Go Docker stages. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p710-standalone-server-container-v146). | PASS | 35 native cases passed in each build. Both runtime smokes and Go vet/test/race/cgocheck2 passed. |
 | V147 | 2026-12-06 / P7.10 completion on `6de6c14` | Standalone checkpoint repeat, test-first Compose build/config smoke with real trusted TLS, named-volume restart and recreation, and certificate provisioning check. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p710-compose-tls-and-persistence-v147). | PASS | Both standalone and both Compose image configurations passed. |
 | V148 | 2026-12-06 / P8.1 installed SDK and Release matrix on `243551e` | Test-first CTest registration, installed static/shared clients, fresh Release GCC/Clang with both codecs, rebuilt default server image and Compose rerun. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p81-installed-sdk-and-release-compilers-v148). | PASS | 36/36 in both compiler runs and in the default Docker build. The rebuilt image passed the Compose smoke. |
+| V149 | 2026-12-06 / P8.1 completion on `cfeae72` | Fresh Clang Release and GCC/Clang Debug with both codec settings, full native CTest and installed consumers. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p81-native-compiler-matrix-v149). | PASS | 36/36 in each of six profiles, 216/216 total. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1121,14 +1122,19 @@ These are deliberate boundaries, not completed features:
 - The new CTest installs the SDK under a disposable staging prefix, configures the separate C example against the exported package, and runs its static and shared consumers. It exercises the relocatable, uninstrumented Linux SDK. Docker copies the example into the native build stage so the same test runs there.
 - GCC 12.2 and Clang 14.0.6 each passed 36/36 Release tests with both codecs and warnings as errors. The default Docker Release build passed 36/36 and its server image passed the trusted Compose smoke again.
 
+### Session 102 — 2026-12-06 — Complete the native compiler matrix
+
+- Reverified V148's codec-enabled Clang Release and ran codec-disabled Clang Release, GCC Debug and Clang Debug. Both Debug compilers ran with LZ4 and Zstd disabled, and again with both enabled. All six fresh profiles passed their 36 registered tests, including the isolated installed SDK clients.
+- V149 used Debian GCC 12.2.0 and Clang 14.0.6 in Docker. The CI workflow separately selects GCC 13 and Clang 18 on Ubuntu. P8.1 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.1.
-- **Next action:** Verify codec-disabled Clang Release and the Debug suites on GCC and Clang. Review the supported CI compiler versions and remaining regression evidence before closing P8.1.
-- **Next commands:** Repeat the fresh configure/build/CTest workflow in V148 with `CC=clang` and both codec options `OFF`. Run clean Debug profiles with each compiler, including `fastdb_installed_package`.
-- **Last verified good checkpoint:** V148 installed SDK and Release compilers, plus V147 Compose TLS and persistence. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p81-installed-sdk-and-release-compilers-v148) records commands and outcomes.
-- **Working-tree state:** V148 includes the installed SDK CTest and Docker fixture. Confirm with `git status --short --branch`.
+- **Next task ID:** P8.2.
+- **Next action:** Add a bounded deterministic CTest against an independent reference map. Check values, revisions and scans across mixed writes, conditional batches, snapshot visibility, TTL changes and persistent reopen. Print the seed and failing operation index, then scale up toward the release run.
+- **Next commands:** Review `tests/native/ttl.c`, `tests/native/disk_fixture.h` and the public C API. Run the model test in isolation before the full native suite.
+- **Last verified good checkpoint:** V149 native compiler matrix, plus V147 Compose TLS and persistence. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p81-native-compiler-matrix-v149) records commands and outcomes.
+- **Working-tree state:** V149 records the six compiler profiles and keeps the verified native and SDK tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
