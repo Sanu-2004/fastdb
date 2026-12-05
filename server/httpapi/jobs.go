@@ -28,6 +28,7 @@ var queueFull = &apiError{503, "job_queue_full", "the maintenance queue or histo
 type maintenanceJob struct {
 	ID         string     `json:"id"`
 	Database   string     `json:"database"`
+	Collection string     `json:"collection,omitempty"`
 	Operation  string     `json:"operation"`
 	State      string     `json:"state"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -39,6 +40,7 @@ type maintenanceJob struct {
 	databaseID string
 	backupID   string
 	submitter  requestPrincipal
+	index      indexJob
 }
 
 type maintenanceQueue struct {
@@ -250,6 +252,15 @@ func (s *Server) executeJob(job maintenanceJob) (string, error) {
 		return "", err
 	}
 	defer lease.Release()
+	if job.Operation == "create_index" || job.Operation == "rebuild_index" {
+		var resource string
+		err := lease.WithDB(func(db *fastdb.DB) error {
+			var err error
+			resource, err = executeIndexJob(db, lease.IncarnationID(), job)
+			return err
+		})
+		return resource, err
+	}
 	return "", lease.WithDB(func(db *fastdb.DB) error { return s.maintenanceAction(db, job.Operation) })
 }
 

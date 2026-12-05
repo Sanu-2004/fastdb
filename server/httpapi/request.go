@@ -15,6 +15,8 @@ import (
 	"github.com/Sanu-2004/fastdb/server/registry"
 )
 
+const databaseIncarnationHeader = "FastDB-Database-Incarnation"
+
 // withDatabase holds the native handle until the synchronous callback
 // returns. Callers must copy results and close native resources inside it.
 func (s *Server) withDatabase(r *http.Request, work func(*fastdb.DB) error) error {
@@ -35,6 +37,10 @@ func (s *Server) withDatabaseIncarnation(r *http.Request, work func(*fastdb.DB, 
 	if !registry.ValidName(name) || work == nil {
 		return fastdb.InvalidArgument
 	}
+	expected := r.Header.Values(databaseIncarnationHeader)
+	if len(expected) > 1 || (len(expected) == 1 && !registry.ValidID(expected[0])) {
+		return fastdb.InvalidArgument
+	}
 	id, err := databaseTargetID(r)
 	if err != nil {
 		return err
@@ -49,11 +55,15 @@ func (s *Server) withDatabaseIncarnation(r *http.Request, work func(*fastdb.DB, 
 		return err
 	}
 	defer lease.Release()
+	incarnation := lease.IncarnationID()
+	if len(expected) == 1 && expected[0] != incarnation {
+		return fastdb.Conflict
+	}
 	return lease.WithDB(func(db *fastdb.DB) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return work(db, lease.IncarnationID())
+		return work(db, incarnation)
 	})
 }
 

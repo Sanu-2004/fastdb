@@ -4,6 +4,8 @@ package httpapi
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -55,4 +57,38 @@ func TestSchemaPublicationChecksReviewedSnapshotAndCollection(t *testing.T) {
 	if got := version(); got != "1" {
 		t.Fatalf("guarded publication version = %s", got)
 	}
+}
+
+func TestSchemaPublicationRejectsReopenedVolatileIncarnation(t *testing.T) {
+	s, _ := openTestServer(t, 0)
+	client, base, _ := startTestServer(t, s)
+	const db = "/api/v1/databases/store"
+	const catalog = db + "/collections"
+	const path = catalog + "/items/schema"
+	_ = readResponse[apiDatabaseFixture](t, sendJSON(t, client, "POST", base+"/api/v1/databases", `{"name":"store","mode":"memory"}`), 201)
+	load := func() (id, incarnation, revision string) {
+		t.Helper()
+		entry := readResponse[collectionResponse](t, sendJSON(t, client, "POST", base+catalog, `{"name":"items"}`), 201)
+		response := sendJSON(t, client, "GET", base+path, "")
+		_ = readResponse[map[string]any](t, response, 200)
+		report := readResponse[compatibilityResponse](t, sendJSON(t, client, "POST", base+path+"/compatibility",
+			`{"mode":"strict","schema":true}`), 200)
+		return entry.ID, response.Header.Get("FastDB-Database-Incarnation"), report.SnapshotRevision
+	}
+	oldID, oldIncarnation, oldRevision := load()
+	assertBytes(t, sendJSON(t, client, "POST", base+db+"/close", ""), 204, nil)
+	assertBytes(t, sendJSON(t, client, "POST", base+db+"/open", ""), 204, nil)
+	newID, newIncarnation, newRevision := load()
+	if newID != oldID || newRevision != oldRevision || oldIncarnation == "" || newIncarnation == "" || oldIncarnation == newIncarnation {
+		t.Fatalf("expected reused catalog ID and revision but distinct native incarnations: %q %q, %q %q, %q %q",
+			oldID, newID, oldRevision, newRevision, oldIncarnation, newIncarnation)
+	}
+	request, err := http.NewRequest("PUT", base+path, strings.NewReader(fmt.Sprintf(
+		`{"mode":"strict","schema":true,"expected_version":"0","expected_collection_id":%q,"expected_snapshot_revision":%q}`, oldID, oldRevision)))
+	check(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("FastDB-Database-Incarnation", oldIncarnation)
+	response, err := client.Do(request)
+	check(t, err)
+	assertHTTP(t, response, 409, "conflict")
 }

@@ -113,7 +113,9 @@ func (s *Server) getSchema(w http.ResponseWriter, r *http.Request) {
 	}
 	collection := r.PathValue("collection")
 	var policy documents.SchemaVersion
-	err = s.withDocuments(r, func(store *documents.Store, _ string) error {
+	var identity string
+	err = s.withDocuments(r, func(store *documents.Store, incarnation string) error {
+		identity = incarnation
 		var err error
 		if version == 0 {
 			policy, err = store.GetSchema(collection)
@@ -126,6 +128,7 @@ func (s *Server) getSchema(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, err)
 		return
 	}
+	w.Header().Set(databaseIncarnationHeader, identity)
 	writeJSON(w, r, http.StatusOK, schemaDetails(policy))
 }
 
@@ -170,7 +173,9 @@ func (s *Server) putSchema(w http.ResponseWriter, r *http.Request) {
 	}
 	var policy documents.SchemaVersion
 	var report documents.Compatibility
-	err = s.withDocuments(r, func(store *documents.Store, _ string) error {
+	var identity string
+	err = s.withDocuments(r, func(store *documents.Store, incarnation string) error {
+		identity = incarnation
 		var err error
 		policy, report, err = store.SetSchema(r.PathValue("collection"), expected, spec, options)
 		return err
@@ -192,6 +197,7 @@ func (s *Server) putSchema(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, err)
 		return
 	}
+	w.Header().Set(databaseIncarnationHeader, identity)
 	writeJSON(w, r, http.StatusOK, struct {
 		schemaResponse
 		Compatibility compatibilityResponse `json:"compatibility"`

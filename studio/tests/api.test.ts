@@ -287,13 +287,14 @@ test("loads schema history and pins policy publication to the reviewed snapshot"
     assert.equal(input.expected_snapshot_revision, report.snapshot_revision);
     assert.equal(input.expected_collection_id, entry.id);
     assert.equal(input.allow_incompatible, true);
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-Incarnation"), "ff".repeat(16));
     return new Response(`{"mode":"strict","version":"9007199254740994","schema":${source},"compatibility":${JSON.stringify(report)}}`);
   });
   assert.deepEqual(await api.getCollectionSchema(db, "orders", "", undefined, "9007199254740993"),
     { mode: "warn", version: "9007199254740993", source: "false" });
   assert.deepEqual(await api.previewSchema(db, "orders", proposal, "scope"), report);
   assert.deepEqual(await api.publishSchema(db, entry, { proposal, version: "9007199254740993",
-    snapshot: report.snapshot_revision, allowIncompatible: true }, "scope"),
+    snapshot: report.snapshot_revision, allowIncompatible: true, incarnation: "ff".repeat(16) }, "scope"),
   { mode: "strict", version: "9007199254740994", source });
 });
 
@@ -319,4 +320,47 @@ test("runs and explains an exact structured query for the selected database", as
   assert.deepEqual(await api.queryCollection(db, "orders", source, "scoped"), {
     rows: [{ id: "a", revision: "9", source: result }], stats, more: true, nextCursor: "YWJj",
   });
+});
+
+test("adds and clears a query cursor without rounding the query numbers", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const source = '{"filter":{"/n":{"$gte":9007199254740993000}},"limit":1}';
+  const api = createApi(async (_path, options) => {
+    const sent = String(options?.body);
+    assert.match(sent, /9007199254740993000/);
+    assert.equal(JSON.parse(sent).cursor, sent.includes("discard") ? undefined : "YWJj");
+    return Response.json({ documents: [], more: false, stats: {
+      plan: "collection_scan", snapshot_revision: "9", pages: 1, examined: 0, scanned_bytes: 0, returned_bytes: 0,
+    } });
+  });
+  await api.queryCollection(db, "orders", source, "scoped", undefined, "YWJj");
+  await api.queryCollection(db, "orders", source.slice(0, -1) + ',"cursor":"ZWZnaA","index":"discard"}', "scoped", undefined, null);
+});
+
+test("queues an index build and validates actual job status", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const collection = { id: "22".repeat(16), name: "orders" };
+  const id = "33".repeat(16);
+  const definition = { name: "n_up", unique: true, fields: [{ field: "/n", direction: "asc" as const }] };
+  const pending = { id, database: db.name, collection: collection.name, operation: "create_index",
+    state: "queued", created_at: "2026-12-05T12:00:00Z" };
+  const api = createApi(async (path, options) => {
+    const headers = new Headers(options?.headers);
+    assert.equal(headers.get("Authorization"), "Bearer scoped");
+    if (options?.method === "POST") {
+      assert.equal(path, "/api/v1/databases/archive/collections/orders/indexes");
+      assert.equal(headers.get("FastDB-Database-ID"), db.id);
+      assert.equal(headers.get("FastDB-Collection-ID"), collection.id);
+      assert.equal(headers.get("FastDB-Database-Incarnation"), "ff".repeat(16));
+      assert.equal(headers.get("Prefer"), "respond-async");
+      assert.deepEqual(JSON.parse(String(options.body)), definition);
+      return Response.json(pending, { status: 202, headers: { Location: "/api/v1/jobs/" + id } });
+    }
+    assert.equal(path, "/api/v1/jobs/" + id);
+    return Response.json({ ...pending, state: "failed", error_code: "conflict", finished_at: "2026-12-05T12:00:01Z" });
+  });
+  assert.deepEqual(await api.createIndexJob(db, collection, definition, "scoped", undefined, "ff".repeat(16)), pending);
+  const job = await api.getJob(id, "scoped");
+  assert.equal(job.state, "failed");
+  assert.equal(job.error_code, "conflict");
 });

@@ -127,6 +127,9 @@ JSON query. **Run query** shows the returned documents, their revisions,
 and FastDB's execution statistics. **Explain query** shows the planned
 strategy, ordering and limits. The workspace preserves exact numeric
 literals in the query and returned JSON.
+Use **Next page** to continue with FastDB's cursor or **First page** to
+read from a fresh snapshot. A changed database can invalidate a cursor.
+Use **Restart query** when Studio reports a stale continuation.
 
 ```json
 {
@@ -136,6 +139,19 @@ literals in the query and returned JSON.
   "limit": 25
 }
 ```
+
+## Manage collection indexes
+
+Choose **Manage indexes** to inspect published field order and uniqueness.
+Database administrators can create compound indexes with up to four JSON
+Pointer fields, rebuild an existing index, and confirm a drop.
+
+Creation and rebuild return a server job ID. Studio polls the job at
+bounded intervals, shows its current status or error code, and refreshes
+the catalog after success. A uniqueness conflict appears as a failed job.
+Queued work can be canceled. Use **Track job ID** when reopening the
+view. FastDB retains completed status for ten minutes in the running
+server process.
 
 ## Serve the production bundle
 

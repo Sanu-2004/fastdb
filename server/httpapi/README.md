@@ -569,6 +569,17 @@ These routes accept UTF-8 `application/json` when they take a body.
 | `POST /indexes/{id}/rebuild` | Rebuild the current index by ID, returning `200` and the new ID and Location. |
 | `DELETE /indexes/{id}` | Drop the current index by ID, returning `204`. |
 
+Send `Prefer: respond-async` on index creation or rebuild to receive
+`202` and track the operation at its `/api/v1/jobs/{id}` location.
+The job carries its collection name and, on success, the scoped ID of
+the published index. Supply the selected catalog ID as
+`FastDB-Collection-ID` and the native incarnation from the index list
+as `FastDB-Database-Incarnation` to guard admission. Execution checks the
+stored database and collection identities and rechecks the caller's
+administrative access. Index conflicts appear in the job's
+`error_code`. The synchronous create and rebuild responses are
+available through the same routes.
+
 Batch requests contain an `operations` array. Each operation includes a
 distinct JSON string `id` and an `op` of `insert`, `replace`, `update` or
 `delete`. For insert and replace, `body` is the document. For update,
@@ -585,8 +596,10 @@ or warn. Compatibility refusals return `409 incompatible_schema` with
 `error.compatibility`. An explicit override preserves existing documents.
 The validator resolves local references and embedded meta-schemas.
 Supply the catalog ID and the `snapshot_revision` returned by the
-compatibility preview when publishing a reviewed change. A replaced
-collection, an updated schema, or a database write after the review
+compatibility preview when publishing a reviewed change. Send the
+`FastDB-Database-Incarnation` header from the schema read to guard
+against a volatile database reopening. A replaced collection, an
+updated schema, or a database write after the review
 can cause `409 conflict`. Reload and review the current state before
 reconfirming the change.
 

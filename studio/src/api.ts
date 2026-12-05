@@ -125,6 +125,29 @@ export interface QueryPlan {
   max_sort_bytes: number;
 }
 
+export interface IndexDefinition {
+  name: string;
+  fields: QueryPlan["order"];
+  unique: boolean;
+}
+
+export interface CollectionIndex extends IndexDefinition {
+  id: string;
+}
+
+export interface MaintenanceJob {
+  id: string;
+  database: string;
+  collection?: string;
+  operation: "create_index" | "rebuild_index" | "flush" | "compact" | "checkpoint" | "backup" | "restore";
+  state: "queued" | "running" | "succeeded" | "failed" | "canceled";
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+  error_code?: string;
+  resource_id?: string;
+}
+
 export interface SchemaViolation {
   instance_path: string;
   keyword_path: string;
@@ -134,6 +157,7 @@ export interface CollectionSchema {
   mode: "schemaless" | "strict" | "warn";
   version: string;
   source?: string;
+  incarnation?: string;
 }
 
 export interface SchemaSampleResult {
@@ -159,6 +183,7 @@ interface SchemaPublication {
   version: string;
   snapshot: string;
   allowIncompatible: boolean;
+  incarnation?: string;
 }
 
 export interface FullDocument {
@@ -193,7 +218,7 @@ export class StudioApiError extends Error {
 }
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | "/api/v1/system/info" | "/ready";
+type ApiPath = "/api/v1/databases" | `/api/v1/databases/${string}` | `/api/v1/jobs/${string}` | "/api/v1/system/info" | "/ready";
 type Action = {
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
@@ -201,6 +226,8 @@ type Action = {
   media?: "application/json" | "application/json-patch+json";
   ifMatch?: string;
   databaseID?: string;
+  collectionID?: string;
+  async?: boolean;
   incarnation?: string;
 };
 
@@ -308,6 +335,53 @@ function queryPlan(data: unknown): data is QueryPlan {
     count(data.limit) && count(data.max_scanned) && count(data.max_scan_bytes) && count(data.max_result_bytes) && count(data.max_sort_bytes);
 }
 
+function queryCursorSource(source: string, cursor?: string | null): string {
+  if (cursor === undefined) return source;
+  if (!object(JSON.parse(source)) || (cursor !== null && (!cursor || !canonicalBase64URL(cursor)))) {
+    throw new TypeError("Invalid FastDB query cursor.");
+  }
+  const fields = jsonMembers(source, Infinity).filter((member) => member.key !== "cursor")
+    .map(({ key, source }) => JSON.stringify(key) + ":" + source);
+  if (cursor !== null) fields.push('"cursor":' + JSON.stringify(cursor));
+  return "{" + fields.join(",") + "}";
+}
+
+function indexID(value: unknown): value is string {
+  return typeof value === "string" && counter(/^[a-f0-9]{32}\.([1-9][0-9]*)$/.exec(value)?.[1]);
+}
+
+function indexDefinition(value: unknown): value is IndexDefinition {
+  return object(value) && typeof value.name === "string" && databaseName.test(value.name) && typeof value.unique === "boolean" &&
+    Array.isArray(value.fields) && value.fields.length > 0 && value.fields.length <= 4 && value.fields.every((item) =>
+      object(item) && typeof item.field === "string" && item.field.startsWith("/") &&
+      (item.direction === "asc" || item.direction === "desc"));
+}
+
+function collectionIndex(value: unknown): value is CollectionIndex {
+  return object(value) && indexID(value.id) && indexDefinition(value);
+}
+
+function maintenanceJob(value: unknown): value is MaintenanceJob {
+  if (!object(value) || typeof value.id !== "string" || !databaseID.test(value.id) ||
+      typeof value.database !== "string" || !databaseName.test(value.database) ||
+      typeof value.created_at !== "string" || typeof value.state !== "string" ||
+      !["queued", "running", "succeeded", "failed", "canceled"].includes(value.state)) return false;
+  const index = value.operation === "create_index" || value.operation === "rebuild_index";
+  if (!index && (typeof value.operation !== "string" || !["flush", "compact", "checkpoint", "backup", "restore"].includes(value.operation))) return false;
+  if (index && (typeof value.collection !== "string" || !databaseName.test(value.collection) ||
+      (value.state === "succeeded" && !indexID(value.resource_id)))) return false;
+  return (value.started_at === undefined || typeof value.started_at === "string") &&
+    (value.finished_at === undefined || typeof value.finished_at === "string") &&
+    (value.error_code === undefined || typeof value.error_code === "string") &&
+    (value.resource_id === undefined || (index ? indexID(value.resource_id) :
+      typeof value.resource_id === "string" && databaseID.test(value.resource_id)));
+}
+
+function jobsPath(id: string): ApiPath {
+  if (!databaseID.test(id)) throw new TypeError("Invalid FastDB job ID.");
+  return `/api/v1/jobs/${id}`;
+}
+
 function violations(data: unknown): SchemaViolation[] {
   return Array.isArray(data) ? data.filter((issue): issue is SchemaViolation =>
     object(issue) && typeof issue.instance_path === "string" && typeof issue.keyword_path === "string") : [];
@@ -348,14 +422,16 @@ async function readCollectionSchema(response: Response): Promise<CollectionSchem
   } catch {
     // Treat malformed JSON like the other invalid schema responses.
   }
-  if (object(data) && counter(data.version)) {
+  const incarnation = response.headers.get("FastDB-Database-Incarnation");
+  const identity = incarnation === null ? {} : { incarnation };
+  if (object(data) && counter(data.version) && (incarnation === null || databaseID.test(incarnation))) {
     if (data.mode === "schemaless" && data.schema === undefined) {
-      return { mode: data.mode, version: data.version };
+      return { mode: data.mode, version: data.version, ...identity };
     }
     if ((data.mode === "strict" || data.mode === "warn") && data.version !== "0" &&
         (object(data.schema) || typeof data.schema === "boolean")) {
       const source = jsonMembers(envelope).find((member) => member.key === "schema")?.source;
-      if (source !== undefined) return { mode: data.mode, version: data.version, source };
+      if (source !== undefined) return { mode: data.mode, version: data.version, source, ...identity };
     }
   }
   throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid collection schema.");
@@ -404,6 +480,11 @@ export function createApi(fetcher: Fetch = fetch) {
       if (!databaseID.test(action.databaseID)) throw new TypeError("Invalid FastDB database ID.");
       headers.set("FastDB-Database-ID", action.databaseID);
     }
+    if (action?.collectionID !== undefined) {
+      if (!databaseID.test(action.collectionID)) throw new TypeError("Invalid FastDB collection ID.");
+      headers.set("FastDB-Collection-ID", action.collectionID);
+    }
+    if (action?.async) headers.set("Prefer", "respond-async");
     if (action?.incarnation !== undefined) {
       if (!databaseID.test(action.incarnation)) throw new TypeError("Invalid FastDB database incarnation.");
       headers.set("FastDB-Database-Incarnation", action.incarnation);
@@ -427,6 +508,23 @@ export function createApi(fetcher: Fetch = fetch) {
   async function request(path: ApiPath, signal?: AbortSignal, key = "", action?: Action): Promise<unknown> {
     const result = await fetchRequest(path, signal, key, action);
     return result.status === 204 ? undefined : result.json().catch(() => null);
+  }
+
+  async function queueIndexJob(database: Pick<Database, "id" | "name">, collection: { id: string; name: string },
+    bearer: string, signal?: AbortSignal, target?: string, definition?: IndexDefinition, incarnation?: string): Promise<MaintenanceJob> {
+    if (target !== undefined && !indexID(target)) throw new TypeError("Invalid FastDB index ID.");
+    if (target === undefined && !indexDefinition(definition)) throw new TypeError("Invalid FastDB index definition.");
+    const suffix = target === undefined ? "" : `/${target}/rebuild`;
+    const response = await fetchRequest(`${collectionPath(database.name, collection.name)}/indexes${suffix}`, signal, bearer, {
+      method: "POST", body: definition, databaseID: database.id, collectionID: collection.id, async: true, incarnation,
+    });
+    const data: unknown = await response.json().catch(() => null);
+    if (response.status !== 202 || !maintenanceJob(data) || data.database !== database.name || data.collection !== collection.name ||
+        data.operation !== (target === undefined ? "create_index" : "rebuild_index") ||
+        response.headers.get("Location") !== jobsPath(data.id)) {
+      throw new StudioApiError(response.status, "invalid_response", "FastDB returned an invalid index job.");
+    }
+    return data;
   }
 
   return {
@@ -551,9 +649,9 @@ export function createApi(fetcher: Fetch = fetch) {
       return data;
     },
     async queryCollection(database: Pick<Database, "id" | "name">, collection: string, source: string, bearer: string,
-      signal?: AbortSignal): Promise<QueryResult> {
+      signal?: AbortSignal, cursor?: string | null): Promise<QueryResult> {
       const response = await fetchRequest(`${collectionPath(database.name, collection)}/query`, signal, bearer, {
-        method: "POST", databaseID: database.id, source,
+        method: "POST", databaseID: database.id, source: queryCursorSource(source, cursor),
       });
       const invalid = () => new StudioApiError(response.status, "invalid_response", "FastDB returned invalid query results.");
       const envelope = await response.text();
@@ -581,6 +679,42 @@ export function createApi(fetcher: Fetch = fetch) {
       });
       if (!queryPlan(data)) throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid query plan.");
       return data;
+    },
+    async listIndexes(database: Pick<Database, "id" | "name">, collection: string, bearer: string,
+      signal?: AbortSignal): Promise<{ indexes: CollectionIndex[]; incarnation: string }> {
+      const response = await fetchRequest(`${collectionPath(database.name, collection)}/indexes`, signal, bearer, { databaseID: database.id });
+      const incarnation = response.headers.get("FastDB-Database-Incarnation");
+      const data: unknown = await response.json().catch(() => null);
+      if (!incarnation || !databaseID.test(incarnation) || !object(data) || !Array.isArray(data.indexes) ||
+          data.indexes.length > 8 || !data.indexes.every(collectionIndex)) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid index catalog.");
+      }
+      return { indexes: data.indexes, incarnation };
+    },
+    async createIndexJob(database: Pick<Database, "id" | "name">, collection: { id: string; name: string },
+      definition: IndexDefinition, bearer: string, signal?: AbortSignal, incarnation?: string): Promise<MaintenanceJob> {
+      return queueIndexJob(database, collection, bearer, signal, undefined, definition, incarnation);
+    },
+    async rebuildIndexJob(database: Pick<Database, "id" | "name">, collection: { id: string; name: string },
+      id: string, bearer: string, signal?: AbortSignal): Promise<MaintenanceJob> {
+      return queueIndexJob(database, collection, bearer, signal, id);
+    },
+    async dropIndex(database: Pick<Database, "id" | "name">, collection: string, id: string, bearer: string,
+      signal?: AbortSignal): Promise<void> {
+      if (!indexID(id)) throw new TypeError("Invalid FastDB index ID.");
+      await fetchRequest(`${collectionPath(database.name, collection)}/indexes/${id}`, signal, bearer, {
+        method: "DELETE", databaseID: database.id,
+      });
+    },
+    async getJob(id: string, bearer: string, signal?: AbortSignal): Promise<MaintenanceJob> {
+      const data = await request(jobsPath(id), signal, bearer);
+      if (!maintenanceJob(data) || data.id !== id) {
+        throw new StudioApiError(200, "invalid_response", "FastDB returned invalid job status.");
+      }
+      return data;
+    },
+    async cancelJob(id: string, bearer: string, signal?: AbortSignal): Promise<void> {
+      await fetchRequest(jobsPath(id), signal, bearer, { method: "DELETE" });
     },
     async getDocument(database: Pick<Database, "id" | "name">, collection: string, id: string, bearer: string,
       signal?: AbortSignal): Promise<FullDocument> {
@@ -634,7 +768,7 @@ export function createApi(fetcher: Fetch = fetch) {
       const source = schemaProposalBody(change.proposal, { expected_collection_id: collection.id, expected_version: change.version,
         expected_snapshot_revision: change.snapshot, allow_incompatible: change.allowIncompatible });
       const response = await fetchRequest(`${collectionPath(database.name, collection.name)}/schema`, signal, bearer, {
-        method: "PUT", databaseID: database.id, source,
+        method: "PUT", databaseID: database.id, source, incarnation: change.incarnation,
       });
       const schema = await readCollectionSchema(response);
       if (schema.mode !== change.proposal.mode || BigInt(schema.version) !== BigInt(change.version) + 1n) {

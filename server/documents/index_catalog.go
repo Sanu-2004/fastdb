@@ -49,6 +49,12 @@ type resolvedIndex struct {
 	fields []querySortField
 }
 
+// ValidateIndexSpec checks a bounded index definition without starting a build.
+func ValidateIndexSpec(spec IndexSpec) error {
+	_, err := resolveIndex(Index{IndexSpec: spec})
+	return err
+}
+
 func resolveIndex(index Index) (resolvedIndex, error) {
 	if !indexName.MatchString(index.Name) || len(index.Fields) == 0 {
 		return resolvedIndex{}, fastdb.InvalidArgument

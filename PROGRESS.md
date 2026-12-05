@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-05\
-**Last verified base commit / branch:** `c1fdbb0` / `main`. V138 verifies the initial query workspace.
+**Last verified base commit / branch:** `92c190d` / `main`. V139 verifies query pagination and index jobs.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.6 — query pagination, indexes and job status.
+**Next task:** P7.7 — storage catalog and LSM visualization.
 
 ## 1. How to use this file
 
@@ -165,7 +165,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.3 | KV explorer with prefix/pagination and reversible binary/text/JSON editing, TTL/revision. | DONE | V132–V133 verify live scans, full values and expiry, reversible formats, absent-only creation and guarded replacement/deletion across conflicts and volatile reopen. |
 | P7.4 | Collection/document explorer with nested edits, JSON Patch/operator editing, schema errors and revision conflicts. | DONE | V134–V135 verify scoped browsing, lossless JSON and tree inspection, nested edits, create/replace/delete, Patch/operators, schema feedback and stale ETag handling. |
 | P7.5 | Schema editor, version/dry-run/migration UI. | DONE | V136–V137 verify active and historical policies, dry-run, compatibility reports, conflict recovery and confirmed incompatible publication. |
-| P7.6 | Query workspace, results, explain, index management and real job status. | IN_PROGRESS | V138 verifies scoped query execution, lossless projected results, native counters and explain plans. Cursor navigation, indexes and jobs remain. |
+| P7.6 | Query workspace, results, explain, index management and real job status. | DONE | V138 verifies queries and explain. V139 verifies cursor navigation and stale recovery, index creation/rebuild/drop and real queued job outcomes. |
 | P7.7 | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | TODO | — |
 | P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | TODO | — |
 | P7.9 | Playwright against real backend, mode creation, CRUD, nested edit, schema errors, conflicts, maintenance/deletion. | TODO | — |
@@ -361,6 +361,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V136 | 2026-12-05 / P7.5 initial schema viewer on `d13abfc` | Test-first schema client and scoped dry-run browser case, strict build, repeat Chromium in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p75-active-schema-and-sample-dry-run-v136). | PASS | 18 Studio unit tests and 26/26 repeated browser runs passed. |
 | V137 | 2026-12-05 / P7.5 completion on `70b0571` | Test-first HTTP, client and live Studio regressions, Go vet/test/race/cgocheck2 and OpenAPI validation. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p75-schema-history-and-guarded-publication-v137). | PASS | All Go packages, 19 Studio unit tests and 28/28 browser repetitions passed. |
 | V138 | 2026-12-05 / P7.6 query workspace on `c1fdbb0` | Test-first query client and scoped live browser case, strict Vite/TS build and repeated Docker Chromium. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p76-query-workspace-and-explain-v138). | PASS | 20 Studio unit tests and 30/30 repeated browser runs passed. |
+| V139 | 2026-12-05 / P7.6 completion on `92c190d` | Test-first client, HTTP and browser regressions, Go vet/test/race/cgocheck2, OpenAPI and production build in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p76-query-pagination-and-index-jobs-v139). | PASS | All Go packages, 22 Studio unit tests and 32/32 browser runs passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1046,14 +1047,21 @@ These are deliberate boundaries, not completed features:
 - Studio forwards structured query source and shows the first result page, exact revisions, scan statistics and native plan details. Filter and projection numbers remain in JSON source. The query client retains the server continuation for a subsequent pagination control.
 - V138 exercised a scoped reader, invalid JSON, filter/projection/sort, a real explain plan with effective order, bounded results and large integer literals.
 
+### Session 092 — 2026-12-05 — Complete query pagination and index jobs
+
+- Reverified V138 on `92c190d` and reproduced gaps with failing cursor, index and HTTP job regressions before implementing them.
+- Studio sends the opaque query cursor without converting numeric literals and can restart after the server rejects a continuation. It shows published indexes and supports scoped creation, rebuild, and confirmed drop.
+- Asynchronous index creation and rebuild use the existing bounded maintenance queue through `Prefer: respond-async`. Existing synchronous clients retain their responses. The worker rechecks authorization and the target incarnation. Studio shows actual terminal errors and index IDs and can cancel queued work.
+- Guarded schema publication now also carries the native database incarnation, which prevents publishing an old review after a volatile reopen reuses collection and revision numbers. V139 verified the HTTP regressions, Go and Studio suites.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
-- **Next task ID:** P7.6.
-- **Next action:** Test advancing and restarting query results with the opaque cursor, including a stale cursor after a write. Add those controls, then test index listing, create/rebuild/drop, uniqueness, and server-backed job status for supported operations.
-- **Next commands:** Review POST `/query`, collection `/indexes` and `/api/v1/jobs/{id}` in `server/httpapi/openapi.json`. Run `npm test`, `npm run build` and the live Studio browser suite.
-- **Last verified good checkpoint:** V138 query workspace and V137 guarded schema publication. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p76-query-workspace-and-explain-v138) records commands and outcomes.
-- **Working-tree state:** V138 includes the query and explain client, workspace and browser tests. Confirm with `git status --short --branch`.
+- **Next task ID:** P7.7.
+- **Next action:** Test and connect the dashboard to the native manifest storage catalog, including LSM and persistent-memory file data and the volatile-mode display. Continue with actual key ranges, memtable state and compaction jobs.
+- **Next commands:** Review GET `/storage` and `/stats`, then run `npm test`, `npm run build` and the live Studio browser suite.
+- **Last verified good checkpoint:** V139 query pagination and index jobs. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p76-query-pagination-and-index-jobs-v139) records commands and outcomes.
+- **Working-tree state:** V139 includes the query, index controls, asynchronous API and regression tests. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

@@ -23,7 +23,13 @@ const (
 
 // CreateIndex builds and publishes a bounded index in one native commit.
 func (s *Store) CreateIndex(ctx context.Context, collection string, spec IndexSpec) (Index, error) {
-	return s.changeIndex(ctx, collection, spec.Name, spec, 0, indexCreate)
+	return s.CreateIndexForCollection(ctx, collection, namespace.CollectionID{}, spec)
+}
+
+// CreateIndexForCollection guards a queued build against collection replacement.
+// A zero ID uses the current registration for synchronous clients.
+func (s *Store) CreateIndexForCollection(ctx context.Context, collection string, id namespace.CollectionID, spec IndexSpec) (Index, error) {
+	return s.changeIndex(ctx, collection, spec.Name, spec, 0, indexCreate, id)
 }
 
 // RebuildIndex replaces the specified incarnation with a fresh index.
@@ -31,7 +37,7 @@ func (s *Store) RebuildIndex(ctx context.Context, collection, name string, expec
 	if name == "" {
 		return Index{}, fastdb.InvalidArgument
 	}
-	return s.changeIndex(ctx, collection, name, IndexSpec{}, expectedID, indexRebuild)
+	return s.changeIndex(ctx, collection, name, IndexSpec{}, expectedID, indexRebuild, namespace.CollectionID{})
 }
 
 // DropIndex removes the specified incarnation and its live entries.
@@ -39,27 +45,27 @@ func (s *Store) DropIndex(ctx context.Context, collection, name string, expected
 	if name == "" {
 		return fastdb.InvalidArgument
 	}
-	_, err := s.changeIndex(ctx, collection, name, IndexSpec{}, expectedID, indexDrop)
+	_, err := s.changeIndex(ctx, collection, name, IndexSpec{}, expectedID, indexDrop, namespace.CollectionID{})
 	return err
 }
 
 // RebuildIndexByID selects the index in the same snapshot used for the rebuild.
 func (s *Store) RebuildIndexByID(ctx context.Context, collection string, expectedID uint64) (Index, error) {
-	return s.changeIndex(ctx, collection, "", IndexSpec{}, expectedID, indexRebuild)
+	return s.changeIndex(ctx, collection, "", IndexSpec{}, expectedID, indexRebuild, namespace.CollectionID{})
 }
 
 // DropIndexByID selects the index in the same snapshot used for the removal.
 func (s *Store) DropIndexByID(ctx context.Context, collection string, expectedID uint64) error {
-	_, err := s.changeIndex(ctx, collection, "", IndexSpec{}, expectedID, indexDrop)
+	_, err := s.changeIndex(ctx, collection, "", IndexSpec{}, expectedID, indexDrop, namespace.CollectionID{})
 	return err
 }
 
-func (s *Store) changeIndex(ctx context.Context, collection, name string, spec IndexSpec, expected uint64, change indexChange) (Index, error) {
+func (s *Store) changeIndex(ctx context.Context, collection, name string, spec IndexSpec, expected uint64, change indexChange, collectionID namespace.CollectionID) (Index, error) {
 	if ctx == nil || (name != "" && !indexName.MatchString(name)) || (change != indexCreate && expected == 0) {
 		return Index{}, fastdb.InvalidArgument
 	}
 	if change == indexCreate {
-		if _, err := resolveIndex(Index{IndexSpec: spec}); err != nil {
+		if err := ValidateIndexSpec(spec); err != nil {
 			return Index{}, err
 		}
 	}
@@ -71,6 +77,9 @@ func (s *Store) changeIndex(ctx context.Context, collection, name string, spec I
 	entry, err := s.catalog.Get(collection)
 	if err != nil {
 		return Index{}, err
+	}
+	if collectionID != (namespace.CollectionID{}) && entry.ID != collectionID {
+		return Index{}, fastdb.Conflict
 	}
 	space, err := indexSpace(entry)
 	if err != nil {

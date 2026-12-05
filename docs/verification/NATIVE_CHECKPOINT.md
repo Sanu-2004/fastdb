@@ -3745,3 +3745,29 @@ scan counters, and notice of additional matches. All fifteen
 Playwright flows passed twice (30/30 in 41.3 seconds). Use the
 V133 Docker CMake, Go build and Studio commands with the current
 Studio sources and tests mounted.
+
+### P7.6 query pagination and index jobs (V139)
+
+Rebuilt `92c190d` before editing. The baseline passed 20 Studio unit
+tests, the strict production build and 15 browser flows. The test-first
+regressions exposed the missing query continuation and index controls,
+and the synchronous 201 response when an index job was requested.
+
+The updated query flow traversed a real continuation, rejected a cursor
+after a write, and restarted against current data. The index flow
+verified scoped reads, a real failed unique build, successful creation
+and rebuild with a fresh index ID, a query using that index, and drop
+confirmation. HTTP regressions checked that queued work rejects a
+recreated collection and that an old schema review fails after a volatile
+database reopens with the same collection ID and revision.
+
+The three focused HTTP tests, `go vet ./...`, `go test -count=1 ./...`,
+`go test -race -count=5 ./...`, and
+`GOEXPERIMENT=cgocheck2 go test -count=1 ./...` passed. The OpenAPI
+contract check passed for 45 paths, 88 operations and 20 examples.
+
+The production bundle passed 22 Studio unit tests and all 16 browser
+flows twice (32/32 in 53.5 seconds). The V133 CMake build and Studio
+commands ran in `fastdb-go-test:p72-complete`, with current server,
+Studio sources and tests mounted. Browser repetitions used
+`npm run test:browser -- --repeat-each=2`.

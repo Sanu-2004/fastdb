@@ -40,6 +40,18 @@ test("explains and runs a scoped query with projected values and live statistics
     await expect(results.locator("pre")).toContainText("9007199254740993001");
     await expect(results.locator("pre")).toContainText('"large"');
     await expect(results.locator("pre")).not.toContainText("hidden");
+    await workspace.getByRole("button", { name: "Next page" }).click();
+    await expect(results.locator("pre")).toContainText('"small"');
+    await expect(workspace.getByRole("button", { name: "Next page" })).toBeDisabled();
+    await workspace.getByRole("button", { name: "First page" }).click();
+    await expect(results.locator("pre")).toContainText('"large"');
+    await server.request("POST", path + "/documents", { _id: "middle", n: 5 });
+    await workspace.getByRole("button", { name: "Next page" }).click();
+    await expect(workspace.getByRole("alert")).toContainText("continuation is stale");
+    await workspace.getByRole("button", { name: "Restart query" }).click();
+    await expect(results.locator("pre")).toContainText('"large"');
+    await workspace.getByRole("button", { name: "Next page" }).click();
+    await expect(results.locator("pre")).toContainText('"middle"');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   } finally {
     await server.stop();

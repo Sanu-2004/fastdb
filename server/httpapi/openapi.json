@@ -3051,6 +3051,7 @@
         "responses": {
           "200": {
             "description": "Read the active or a historical schema",
+            "headers": {"FastDB-Database-Incarnation": {"$ref": "#/components/headers/RawIncarnation"}},
             "content": {
               "application/json": {
                 "schema": {
@@ -3110,6 +3111,7 @@
         "operationId": "publishSchema",
         "summary": "Publish a revision-guarded schema policy",
         "description": "Requires database administrator access.",
+        "parameters": [{"$ref": "#/components/parameters/RawTargetIncarnation"}],
         "requestBody": {
           "required": true,
           "content": {
@@ -3130,6 +3132,7 @@
         "responses": {
           "200": {
             "description": "Schema published.",
+            "headers": {"FastDB-Database-Incarnation": {"$ref": "#/components/headers/RawIncarnation"}},
             "content": {
               "application/json": {
                 "schema": {
@@ -3427,6 +3430,7 @@
         "responses": {
           "200": {
             "description": "List published secondary indexes",
+            "headers": {"FastDB-Database-Incarnation": {"$ref": "#/components/headers/RawIncarnation"}},
             "content": {
               "application/json": {
                 "schema": {
@@ -3492,6 +3496,12 @@
         "operationId": "createIndex",
         "summary": "Build and publish a secondary index",
         "description": "Requires database administrator access.",
+        "parameters": [
+          {"$ref": "#/components/parameters/PreferAsync"},
+          {"$ref": "#/components/parameters/TargetDatabaseID"},
+          {"$ref": "#/components/parameters/RawTargetIncarnation"},
+          {"$ref": "#/components/parameters/TargetCollectionID"}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3512,6 +3522,7 @@
           }
         },
         "responses": {
+          "202": {"$ref": "#/components/responses/IndexJobAccepted"},
           "201": {
             "description": "Index published.",
             "headers": {
@@ -3610,7 +3621,14 @@
         "operationId": "rebuildIndex",
         "summary": "Rebuild and publish a fresh index incarnation",
         "description": "Requires database administrator access.",
+        "parameters": [
+          {"$ref": "#/components/parameters/PreferAsync"},
+          {"$ref": "#/components/parameters/TargetDatabaseID"},
+          {"$ref": "#/components/parameters/RawTargetIncarnation"},
+          {"$ref": "#/components/parameters/TargetCollectionID"}
+        ],
         "responses": {
+          "202": {"$ref": "#/components/responses/IndexJobAccepted"},
           "200": {
             "description": "Index rebuilt.",
             "headers": {
@@ -3978,10 +3996,16 @@
       }
     },
     "parameters": {
+      "TargetCollectionID": {
+        "name": "FastDB-Collection-ID",
+        "in": "header",
+        "description": "Optional collection incarnation to check when accepting an asynchronous index job.",
+        "schema": {"$ref": "#/components/schemas/OpaqueID"}
+      },
       "RawTargetIncarnation": {
         "name": "FastDB-Database-Incarnation",
         "in": "header",
-        "description": "Optional incarnation from a raw read or scan. A different incarnation returns 409 before the action.",
+        "description": "Optional native database incarnation from the corresponding read. A different incarnation returns 409 before the action.",
         "schema": {"$ref": "#/components/schemas/OpaqueID"}
       },
       "TargetDatabaseID": {
@@ -4147,6 +4171,16 @@
       }
     },
     "responses": {
+      "IndexJobAccepted": {
+        "description": "Index job accepted for execution. Track the returned job until a terminal state.",
+        "headers": {
+          "Location": {"schema": {"type": "string"}},
+          "Preference-Applied": {"schema": {"const": "respond-async"}}
+        },
+        "content": {
+          "application/json": {"schema": {"$ref": "#/components/schemas/Job"}}
+        }
+      },
       "Error": {
         "description": "FastDB error response with a stable code.",
         "content": {
@@ -4401,6 +4435,9 @@
           "database": {
             "$ref": "#/components/schemas/DatabaseName"
           },
+          "collection": {
+            "$ref": "#/components/schemas/DatabaseName"
+          },
           "operation": {
             "type": "string",
             "enum": [
@@ -4408,7 +4445,9 @@
               "compact",
               "checkpoint",
               "backup",
-              "restore"
+              "restore",
+              "create_index",
+              "rebuild_index"
             ]
           },
           "state": {
@@ -4437,7 +4476,10 @@
             "type": "string"
           },
           "resource_id": {
-            "$ref": "#/components/schemas/OpaqueID"
+            "anyOf": [
+              {"$ref": "#/components/schemas/OpaqueID"},
+              {"type": "string", "pattern": "^[a-f0-9]{32}\\.[1-9][0-9]{0,19}$"}
+            ]
           }
         }
       },

@@ -3,11 +3,14 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
+	"github.com/Sanu-2004/fastdb/server/collections"
 	"github.com/Sanu-2004/fastdb/server/documents"
+	"github.com/Sanu-2004/fastdb/server/namespace"
 )
 
 type indexResponse struct {
@@ -15,6 +18,12 @@ type indexResponse struct {
 	Name   string          `json:"name"`
 	Fields []documentOrder `json:"fields"`
 	Unique bool            `json:"unique"`
+}
+
+type indexJob struct {
+	spec         documents.IndexSpec
+	collectionID namespace.CollectionID
+	target       scopedRevision
 }
 
 func indexDetails(incarnation string, entry documents.Index) indexResponse {
@@ -42,7 +51,9 @@ func (s *Server) listIndexes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var result []indexResponse
+	var identity string
 	err := s.withDocuments(r, func(store *documents.Store, incarnation string) error {
+		identity = incarnation
 		indexes, err := store.ListIndexes(r.PathValue("collection"))
 		if err != nil {
 			return err
@@ -57,6 +68,7 @@ func (s *Server) listIndexes(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, r, err)
 		return
 	}
+	w.Header().Set(databaseIncarnationHeader, identity)
 	writeJSON(w, r, http.StatusOK, struct {
 		Indexes []indexResponse `json:"indexes"`
 	}{Indexes: result})
@@ -79,6 +91,14 @@ func (s *Server) createIndex(w http.ResponseWriter, r *http.Request) {
 	spec := documents.IndexSpec{Name: input.Name, Unique: input.Unique}
 	for _, field := range input.Fields {
 		spec.Fields = append(spec.Fields, documents.QueryOrder(field))
+	}
+	if r.Header.Get("Prefer") == "respond-async" {
+		if err := documents.ValidateIndexSpec(spec); err != nil {
+			writeAPIError(w, r, err)
+			return
+		}
+		s.submitIndexJob(w, r, "create_index", indexJob{spec: spec})
+		return
 	}
 	var result indexResponse
 	err := s.withDocuments(r, func(store *documents.Store, incarnation string) error {
@@ -129,6 +149,10 @@ func (s *Server) editIndex(w http.ResponseWriter, r *http.Request, rebuild bool)
 		writeAPIError(w, r, err)
 		return
 	}
+	if rebuild && r.Header.Get("Prefer") == "respond-async" {
+		s.submitIndexJob(w, r, "rebuild_index", indexJob{target: target})
+		return
+	}
 	var result indexResponse
 	err = s.withDocuments(r, func(store *documents.Store, incarnation string) error {
 		if target.incarnation != incarnation {
@@ -151,4 +175,69 @@ func (s *Server) editIndex(w http.ResponseWriter, r *http.Request, rebuild bool)
 		return
 	}
 	writeNoContent(w)
+}
+
+func (s *Server) submitIndexJob(w http.ResponseWriter, r *http.Request, operation string, task indexJob) {
+	name := r.PathValue("db")
+	entry, err := s.registry.Lookup(name)
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	collection := r.PathValue("collection")
+	err = s.withDatabaseIncarnation(r, func(db *fastdb.DB, incarnation string) error {
+		if task.target.incarnation != "" && incarnation != task.target.incarnation {
+			return fastdb.Conflict
+		}
+		catalog, err := collections.Open(db)
+		if err != nil {
+			return err
+		}
+		current, err := catalog.Get(collection)
+		if err != nil {
+			return err
+		}
+		headers := r.Header.Values("FastDB-Collection-ID")
+		if len(headers) > 1 {
+			return fastdb.InvalidArgument
+		}
+		if len(headers) == 1 {
+			expected, err := parseCollectionID(headers[0])
+			if err != nil {
+				return err
+			}
+			if expected != current.ID {
+				return fastdb.Conflict
+			}
+		}
+		task.collectionID, task.target.incarnation = current.ID, incarnation
+		return nil
+	})
+	if err != nil {
+		writeAPIError(w, r, err)
+		return
+	}
+	s.submitJob(w, r, maintenanceJob{Database: name, Collection: collection, Operation: operation,
+		databaseID: entry.ID, submitter: principal(r), index: task})
+}
+
+func executeIndexJob(db *fastdb.DB, incarnation string, job maintenanceJob) (string, error) {
+	task := job.index
+	if incarnation != task.target.incarnation {
+		return "", fastdb.Conflict
+	}
+	store, err := documents.Open(db)
+	if err != nil {
+		return "", err
+	}
+	var index documents.Index
+	if job.Operation == "create_index" {
+		index, err = store.CreateIndexForCollection(context.Background(), job.Collection, task.collectionID, task.spec)
+	} else {
+		index, err = store.RebuildIndexByID(context.Background(), job.Collection, task.target.revision)
+	}
+	if err != nil {
+		return "", err
+	}
+	return incarnationRevision(incarnation, index.ID), nil
 }

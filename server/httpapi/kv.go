@@ -12,7 +12,6 @@ import (
 
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
 	"github.com/Sanu-2004/fastdb/server/kv"
-	"github.com/Sanu-2004/fastdb/server/registry"
 )
 
 const (
@@ -20,7 +19,6 @@ const (
 	defaultKVScanLimit   = 100
 	maxKVScanLimit       = 256
 	binaryMediaType      = "application/octet-stream"
-	rawIncarnationHeader = "FastDB-Database-Incarnation"
 )
 
 var binaryEncoding = base64.RawURLEncoding.Strict()
@@ -53,14 +51,7 @@ func (s *Server) withRaw(r *http.Request, work func(*kv.Raw) error) error {
 }
 
 func (s *Server) withRawIncarnation(r *http.Request, work func(*kv.Raw, string) error) error {
-	expected := r.Header.Values(rawIncarnationHeader)
-	if len(expected) > 1 || (len(expected) == 1 && !registry.ValidID(expected[0])) {
-		return fastdb.InvalidArgument
-	}
 	return s.withDatabaseIncarnation(r, func(db *fastdb.DB, incarnation string) error {
-		if len(expected) == 1 && expected[0] != incarnation {
-			return fastdb.Conflict
-		}
 		raw, err := kv.Open(db)
 		if err != nil {
 			return err
@@ -133,7 +124,7 @@ func (s *Server) kvKey(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("ETag", strconv.Quote(decimal(revision)))
 		w.Header().Set("Content-Type", binaryMediaType)
-		w.Header().Set(rawIncarnationHeader, incarnation)
+		w.Header().Set(databaseIncarnationHeader, incarnation)
 		w.Header().Set("FastDB-Expires-At-Ms", decimal(expiry))
 		w.Header().Set("Content-Length", strconv.Itoa(len(value)))
 		w.Header().Set("Cache-Control", "no-store")
@@ -365,6 +356,6 @@ func (s *Server) kvScan(w http.ResponseWriter, r *http.Request) {
 	if page.More {
 		output.NextAfter = output.Records[len(output.Records)-1].Key
 	}
-	w.Header().Set(rawIncarnationHeader, incarnation)
+	w.Header().Set(databaseIncarnationHeader, incarnation)
 	writeJSON(w, r, http.StatusOK, output)
 }

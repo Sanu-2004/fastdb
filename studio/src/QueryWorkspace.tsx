@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, apiMessage } from "./api.ts";
+import { api, apiMessage, StudioApiError } from "./api.ts";
 import type { Database, QueryPlan, QueryResult } from "./api.ts";
 import { Dialog } from "./Dialog.tsx";
 
@@ -48,16 +48,21 @@ export function QueryWorkspace({ database, collection, bearer, dismiss }: {
   const [output, setOutput] = useState<Output>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [restart, setRestart] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  async function run(kind: Output["kind"]) {
+  async function run(kind: Output["kind"], cursor?: string | null, nextPage = 1) {
     if (busy) return;
     setOutput(undefined);
     setError("");
+    setRestart(false);
+    let continuing = typeof cursor === "string";
     try {
       const input: unknown = JSON.parse(source);
       if (typeof input !== "object" || input === null || Array.isArray(input)) throw new SyntaxError();
+      continuing ||= cursor === undefined && Object.hasOwn(input, "cursor");
     } catch {
       setError("Enter a valid JSON query object.");
       return;
@@ -67,11 +72,20 @@ export function QueryWorkspace({ database, collection, bearer, dismiss }: {
     setBusy(true);
     try {
       const completed: Output = kind === "query"
-        ? { kind, result: await api.queryCollection(database, collection, source, bearer, pending.signal) }
+        ? { kind, result: await api.queryCollection(database, collection, source, bearer, pending.signal, cursor) }
         : { kind, plan: await api.explainCollectionQuery(database, collection, source, bearer, pending.signal) };
-      if (!pending.signal.aborted) setOutput(completed);
+      if (!pending.signal.aborted) {
+        setOutput(completed);
+        setPage(nextPage);
+      }
     } catch (error) {
-      if (!pending.signal.aborted) setError(apiMessage(error));
+      if (!pending.signal.aborted) {
+        if (kind === "query" && continuing && error instanceof StudioApiError &&
+            (error.status === 409 || error.status === 400)) {
+          setRestart(true);
+          setError("The query continuation is stale or invalid. Restart the query from the first page.");
+        } else setError(apiMessage(error));
+      }
     } finally {
       if (!pending.signal.aborted) setBusy(false);
     }
@@ -82,7 +96,7 @@ export function QueryWorkspace({ database, collection, bearer, dismiss }: {
       <div className="key-value-field">
         <label htmlFor="collection-query">Query JSON</label>
         <textarea id="collection-query" rows={7} value={source} spellCheck={false} disabled={busy}
-          onChange={(event) => { setOutput(undefined); setError(""); setSource(event.target.value); }} />
+          onChange={(event) => { setOutput(undefined); setError(""); setRestart(false); setSource(event.target.value); }} />
       </div>
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={dismiss}>Close</button>
@@ -91,7 +105,17 @@ export function QueryWorkspace({ database, collection, bearer, dismiss }: {
       </div>
       {busy && <p role="status">Waiting for FastDB…</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {output?.kind === "query" && <QueryRows result={output.result} />}
+      {restart && <div className="form-actions">
+        <button type="button" className="secondary" onClick={() => void run("query", null)}>Restart query</button>
+      </div>}
+      {output?.kind === "query" && <>
+        <QueryRows result={output.result} />
+        <div className="form-actions" role="group" aria-label="Query pagination">
+          <button type="button" className="secondary" disabled={page === 1} onClick={() => void run("query", null)}>First page</button>
+          <button type="button" className="secondary" disabled={!output.result.nextCursor}
+            onClick={() => void run("query", output.result.nextCursor, page + 1)}>Next page</button>
+        </div>
+      </>}
       {output?.kind === "explain" && <Explain plan={output.plan} />}
     </form>
   </Dialog>;

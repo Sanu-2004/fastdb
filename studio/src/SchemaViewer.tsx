@@ -101,9 +101,13 @@ export function SchemaViewer({ database, collection, bearer, editable, dismiss }
 
   function publish() {
     if (!schema || !proposal || !report || stale || (report.invalid > 0 && !confirmed)) return;
+    if (!schema.incarnation) {
+      setError("FastDB did not supply the database incarnation. Reload the active schema before publishing.");
+      return;
+    }
     void run(async (signal) => {
       const updated = await api.publishSchema(database, collection, {
-        proposal, version: schema.version, snapshot: report.snapshot_revision, allowIncompatible: confirmed,
+        proposal, version: schema.version, snapshot: report.snapshot_revision, allowIncompatible: confirmed, incarnation: schema.incarnation,
       }, bearer, signal);
       if (signal.aborted) return;
       setSchema(updated);
