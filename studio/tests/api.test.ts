@@ -296,3 +296,27 @@ test("loads schema history and pins policy publication to the reviewed snapshot"
     snapshot: report.snapshot_revision, allowIncompatible: true }, "scope"),
   { mode: "strict", version: "9007199254740994", source });
 });
+
+test("runs and explains an exact structured query for the selected database", async () => {
+  const db = { id: "11".repeat(16), name: "archive" };
+  const source = '{"filter":{"/n":{"$gte":9007199254740993000}},"limit":1}';
+  const plan = { strategy: "collection_scan", order: [{ field: "/_id", direction: "asc" }],
+    limit: 1, max_scanned: 10000, max_scan_bytes: 65536, max_result_bytes: 32768, max_sort_bytes: 0 };
+  const stats = { plan: "collection_scan", snapshot_revision: "9", pages: 1, examined: 2, scanned_bytes: 90, returned_bytes: 37 };
+  const result = '{"_id":"a","n":9007199254740993001}';
+  const route = "/api/v1/databases/archive/collections/orders/query";
+  const api = createApi(async (path, options) => {
+    assert.equal(options?.method, "POST");
+    assert.equal(options?.body, source);
+    assert.equal(new Headers(options?.headers).get("FastDB-Database-ID"), db.id);
+    assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer scoped");
+    if (path === route + "/explain") return Response.json(plan);
+    assert.equal(path, route);
+    const etag = JSON.stringify('"' + db.id + '.9"');
+    return new Response(`{"documents":[{"document":${result},"revision":"9","id":"a","etag":${etag}}],"more":true,"next_cursor":"YWJj","stats":${JSON.stringify(stats)}}`);
+  });
+  assert.deepEqual(await api.explainCollectionQuery(db, "orders", source, "scoped"), plan);
+  assert.deepEqual(await api.queryCollection(db, "orders", source, "scoped"), {
+    rows: [{ id: "a", revision: "9", source: result }], stats, more: true, nextCursor: "YWJj",
+  });
+});

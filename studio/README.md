@@ -120,6 +120,23 @@ incompatible change** before publishing. This publishes the new policy
 for future writes. Use a separate document migration to repair
 existing records.
 
+## Run and explain collection queries
+
+Choose **Query workspace** inside a collection and enter a structured
+JSON query. **Run query** shows the returned documents, their revisions,
+and FastDB's execution statistics. **Explain query** shows the planned
+strategy, ordering and limits. The workspace preserves exact numeric
+literals in the query and returned JSON.
+
+```json
+{
+  "filter": {"/quantity": {"$gte": 2}},
+  "projection": ["/quantity"],
+  "sort": [{"field": "/quantity", "direction": "desc"}],
+  "limit": 25
+}
+```
+
 ## Serve the production bundle
 
 Build Studio, then point the Linux server at the resulting directory.

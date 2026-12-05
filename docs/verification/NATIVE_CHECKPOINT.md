@@ -3730,3 +3730,18 @@ Go vet/test/race/cgocheck2 and Studio test commands with the current
 sources mounted. The focused commands were
 `go test -count=1 -run TestSchemaPublicationChecksReviewedSnapshotAndCollection -v ./server/httpapi`
 and `npm run test:browser -- schema-viewer`.
+
+### P7.6 query workspace and explain (V138)
+
+On `c1fdbb0`, the test-first client case failed on the missing
+explain method and the new browser test timed out on the absent
+query workspace control. The final build passed 20 unit tests locally
+and in Docker, with the strict TypeScript and Vite production build.
+
+The new browser flow ran a scoped collection query at 360 pixels.
+It verified malformed JSON feedback, a live sort strategy and
+effective order, projected results with an exact large integer, real
+scan counters, and notice of additional matches. All fifteen
+Playwright flows passed twice (30/30 in 41.3 seconds). Use the
+V133 Docker CMake, Go build and Studio commands with the current
+Studio sources and tests mounted.

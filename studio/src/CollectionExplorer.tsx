@@ -3,6 +3,7 @@ import { api, apiMessage } from "./api.ts";
 import type { CollectionPage, Database, DocumentPage } from "./api.ts";
 import { DocumentEditor } from "./DocumentEditor.tsx";
 import { SchemaViewer } from "./SchemaViewer.tsx";
+import { QueryWorkspace } from "./QueryWorkspace.tsx";
 
 type Browse = { kind: "collections"; after?: string } | { kind: "documents"; name: string; id: string; cursor?: string };
 type View = { kind: "loading" } | { kind: "error"; message: string }
@@ -13,6 +14,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
   const [view, setView] = useState<View>({ kind: "loading" });
   const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const [showSchema, setShowSchema] = useState(false);
+  const [showQuery, setShowQuery] = useState(false);
   const [access, setAccess] = useState({ writable: false, manageable: false });
   const { writable, manageable } = access;
   const [notice, setNotice] = useState("");
@@ -78,6 +80,7 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
       {browse.kind === "documents" && <div className="collection-heading form-actions">
         <h3>Documents in {browse.name}</h3>
         <button className="secondary" onClick={() => setShowSchema(true)}>View schema</button>
+        <button className="secondary" onClick={() => setShowQuery(true)}>Query workspace</button>
         {writable && <button onClick={() => setEditor({})}>New document</button>}
       </div>}
       {notice && !editor && <p className="empty" role="status">{notice}</p>}
@@ -120,6 +123,8 @@ export function CollectionExplorer({ database, bearer }: { database: Database; b
         }} />}
       {showSchema && browse.kind === "documents" && <SchemaViewer database={database} collection={browse}
         bearer={bearer} editable={manageable} dismiss={() => setShowSchema(false)} />}
+      {showQuery && browse.kind === "documents" && <QueryWorkspace database={database} collection={browse.name}
+        bearer={bearer} dismiss={() => setShowQuery(false)} />}
     </>}
   </section>;
 }

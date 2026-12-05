@@ -97,6 +97,34 @@ export interface DocumentPage {
   next_cursor?: string;
 }
 
+export interface QueryStats {
+  plan: string;
+  index?: string;
+  snapshot_revision: string;
+  pages: number;
+  examined: number;
+  scanned_bytes: number;
+  returned_bytes: number;
+}
+
+export interface QueryResult {
+  rows: { id: string; revision: string; source: string }[];
+  stats: QueryStats;
+  more: boolean;
+  nextCursor?: string;
+}
+
+export interface QueryPlan {
+  strategy: string;
+  index?: string;
+  order: { field: string; direction: "asc" | "desc" }[];
+  limit: number;
+  max_scanned: number;
+  max_scan_bytes: number;
+  max_result_bytes: number;
+  max_sort_bytes: number;
+}
+
 export interface SchemaViolation {
   instance_path: string;
   keyword_path: string;
@@ -256,11 +284,28 @@ function documentSummary(data: unknown): data is DocumentSummary {
   return /^"[a-f0-9]{32}\.([0-9]+)"$/.exec(data.etag)?.[1] === data.revision;
 }
 
-function documentPage(data: unknown): data is DocumentPage {
-  if (!object(data) || !Array.isArray(data.documents) || data.documents.length > explorerPageSize ||
+function documentPage(data: unknown, limit = explorerPageSize): data is DocumentPage {
+  if (!object(data) || !Array.isArray(data.documents) || data.documents.length > limit ||
       !data.documents.every(documentSummary) || typeof data.more !== "boolean") return false;
   return data.more ? data.documents.length > 0 && canonicalBase64URL(data.next_cursor) && data.next_cursor.length > 0
     : data.next_cursor === undefined;
+}
+
+function count(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function queryStats(data: unknown): data is QueryStats {
+  return object(data) && typeof data.plan === "string" && (data.index === undefined || typeof data.index === "string") &&
+    counter(data.snapshot_revision) && count(data.pages) && count(data.examined) &&
+    count(data.scanned_bytes) && count(data.returned_bytes);
+}
+
+function queryPlan(data: unknown): data is QueryPlan {
+  return object(data) && typeof data.strategy === "string" && (data.index === undefined || typeof data.index === "string") &&
+    Array.isArray(data.order) && data.order.length <= 9 && data.order.every((item) =>
+      object(item) && typeof item.field === "string" && (item.direction === "asc" || item.direction === "desc")) &&
+    count(data.limit) && count(data.max_scanned) && count(data.max_scan_bytes) && count(data.max_result_bytes) && count(data.max_sort_bytes);
 }
 
 function violations(data: unknown): SchemaViolation[] {
@@ -503,6 +548,38 @@ export function createApi(fetcher: Fetch = fetch) {
       if (!documentPage(data)) {
         throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid document page.");
       }
+      return data;
+    },
+    async queryCollection(database: Pick<Database, "id" | "name">, collection: string, source: string, bearer: string,
+      signal?: AbortSignal): Promise<QueryResult> {
+      const response = await fetchRequest(`${collectionPath(database.name, collection)}/query`, signal, bearer, {
+        method: "POST", databaseID: database.id, source,
+      });
+      const invalid = () => new StudioApiError(response.status, "invalid_response", "FastDB returned invalid query results.");
+      const envelope = await response.text();
+      let data: unknown;
+      try {
+        data = JSON.parse(envelope);
+      } catch {
+        throw invalid();
+      }
+      if (!object(data) || !documentPage(data, 100) || !queryStats(data.stats)) throw invalid();
+      const encoded = jsonMembers(envelope).find((member) => member.key === "documents")?.source;
+      const documents = encoded === undefined ? [] : jsonMembers(encoded, 101);
+      if (documents.length !== data.documents.length) throw invalid();
+      const rows = data.documents.map((document, index) => {
+        const body = jsonMembers(documents[index].source).find((member) => member.key === "document")?.source;
+        if (!body) throw invalid();
+        return { id: document.id, revision: document.revision, source: body };
+      });
+      return { rows, stats: data.stats, more: data.more, nextCursor: data.next_cursor };
+    },
+    async explainCollectionQuery(database: Pick<Database, "id" | "name">, collection: string, source: string, bearer: string,
+      signal?: AbortSignal): Promise<QueryPlan> {
+      const data = await request(`${collectionPath(database.name, collection)}/query/explain`, signal, bearer, {
+        method: "POST", databaseID: database.id, source,
+      });
+      if (!queryPlan(data)) throw new StudioApiError(200, "invalid_response", "FastDB returned an invalid query plan.");
       return data;
     },
     async getDocument(database: Pick<Database, "id" | "name">, collection: string, id: string, bearer: string,
