@@ -37,7 +37,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 
-FROM build AS go-test
+FROM build AS server-build
 COPY --from=go-toolchain /usr/local/go/ /usr/local/go/
 COPY --from=go-deps /go/pkg/mod/ /go/pkg/mod/
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=1 GOMODCACHE=/go/pkg/mod \
@@ -52,12 +52,14 @@ COPY server/kv/ server/kv/
 COPY server/documents/ server/documents/
 COPY server/httpapi/ server/httpapi/
 COPY cmd/fastdb-server/ cmd/fastdb-server/
+RUN --network=none go build -trimpath -o /usr/local/bin/fastdb-server ./cmd/fastdb-server
+
+FROM server-build AS go-test
 RUN --network=none test -z "$(gofmt -l bindings/go/*.go server/*/*.go cmd/*/*.go)" \
     && go vet ./... \
     && go test -count=1 -v ./... \
     && go test -race -count=5 ./... \
-    && GOEXPERIMENT=cgocheck2 go test -count=1 ./... \
-    && go build -o /usr/local/bin/fastdb-server ./cmd/fastdb-server
+    && GOEXPERIMENT=cgocheck2 go test -count=1 ./...
 
 FROM go-test AS api-examples
 RUN apt-get update \
@@ -90,10 +92,19 @@ RUN --network=none node /usr/local/lib/node_modules/npm/bin/npm-cli.js test \
     && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build \
     && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser
 
-FROM ${DEBIAN_BASE} AS runtime
+FROM studio-deps AS studio-build
+COPY studio/index.html studio/tsconfig.json studio/vite.config.ts ./
+COPY studio/src/ src/
+RUN --network=none npm run build
+
+FROM ${DEBIAN_BASE} AS runtime-files
 ARG FASTDB_ENABLE_LZ4
-RUN if [ "${FASTDB_ENABLE_LZ4}" = "ON" ]; then \
-        apt-get update && apt-get install -y --no-install-recommends liblz4-1 \
+ARG FASTDB_ENABLE_ZSTD
+RUN set -eu; set --; \
+    if [ "${FASTDB_ENABLE_LZ4}" = "ON" ]; then set -- "$@" liblz4-1; fi; \
+    if [ "${FASTDB_ENABLE_ZSTD}" = "ON" ]; then set -- "$@" libzstd1; fi; \
+    if [ "$#" -gt 0 ]; then \
+        apt-get update && apt-get install -y --no-install-recommends "$@" \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 RUN groupadd --gid 10001 fastdb \
@@ -102,8 +113,22 @@ RUN groupadd --gid 10001 fastdb \
     && install -d -m 0700 -o fastdb -g fastdb /data
 COPY --from=build /stage/usr/local/ /usr/local/
 RUN ldconfig
-USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
+
+FROM runtime-files AS server-runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=server-build /usr/local/bin/fastdb-server /usr/local/bin/fastdb-server
+COPY --from=studio-build /studio/dist/ /usr/local/share/fastdb/studio/
+ENV FASTDB_DATA_ROOT=/data FASTDB_STUDIO_DIR=/usr/local/share/fastdb/studio
+USER 10001:10001
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \
+    CMD ["curl", "--fail", "--silent", "--show-error", "--max-time", "2", "http://127.0.0.1:8080/ready"]
+ENTRYPOINT ["/usr/local/bin/fastdb-server"]
+
+FROM runtime-files AS runtime
+USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/fastdb-cli"]
 CMD ["--lsm", "/data"]

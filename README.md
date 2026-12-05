@@ -69,6 +69,33 @@ destination mounts. The Docker `go-test` target builds and tests the
 The [Studio development package](studio/README.md) provides a browser
 workspace for server readiness and database discovery.
 
+### Server and Studio image
+
+Build the `server-runtime` target for the Go server and its same-origin
+Studio bundle. It runs as UID/GID 10001, stores its registry and databases
+in `/data`, and checks `/ready` on the default internal loopback listener.
+Set `FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256` using the
+[server authentication setup](server/httpapi/README.md#bootstrap-administrator-access).
+
+```sh
+docker build --target server-runtime -t fastdb-server-local .
+docker volume create fastdb-server-data
+docker run --detach --rm --name fastdb-server-local --network none --read-only \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --env FASTDB_BOOTSTRAP_ADMIN_KEY_SHA256 \
+  --mount type=volume,source=fastdb-server-data,target=/data fastdb-server-local
+docker exec fastdb-server-local curl --fail http://127.0.0.1:8080/ready
+docker stop --time 20 fastdb-server-local
+```
+
+This example keeps the listener inside the container. A non-loopback
+listener requires explicit TLS configuration and a matching readiness
+probe. Keep the named volume when replacing a container, then open its
+durable registrations through the API. Run
+`node tests/server_container_smoke.mjs fastdb-server-local` to verify
+authentication, Studio assets, shutdown, and persistence in disposable
+containers and a temporary volume.
+
 ## Benchmarks
 
 ```sh

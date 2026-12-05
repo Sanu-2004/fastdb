@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `8fbf5da` / `main`. V145 verifies browser acceptance.
+**Last verified base commit / branch:** `9d1ad09` / `main`. V146 verifies the server container runtime.
 **Current milestone:** P7 — FastDB Studio and deployment.\
-**Next task:** P7.10 — server and Studio container runtime.
+**Next task:** P7.10 — Compose service and verified TLS access.
 
 ## 1. How to use this file
 
@@ -169,7 +169,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P7.7  | Real LSM visualizer, actual file ranges, memtable/WAL/compaction stats; memory mode display. | DONE | V140 verifies the catalog across modes. V141 verifies exact SSTable bounds and physical counts, live native metrics and the inputs and outputs of the latest published compaction. |
 | P7.8 | Admin flush/compact/backup/restore/import/export, permissions and confirmations. | DONE | V142 verifies confirmed storage jobs. V143 verifies managed backup and restore, bounded binary transfers, and confirmed guarded grant editing. |
 | P7.9 | Playwright against real backend, mode creation, CRUD, nested edit, schema errors, conflicts, maintenance/deletion. | DONE | V145 maps all UI acceptance cases to passing live Studio tests, including first schema publication and mobile administration errors. V144 verifies process restart and confirmed deletion. |
-| P7.10 | Docker/Compose, persistent volume, non-root runtime, secure defaults, health checks; restart and smoke tests. | IN_PROGRESS | V040 verifies both persistent modes across containers. V042 verifies the rebuilt non-root image and compaction/reopen smoke. Compose, health and service shutdown depend on the server and Studio. |
+| P7.10 | Docker/Compose, persistent volume, non-root runtime, secure defaults, health checks; restart and smoke tests. | IN_PROGRESS | V146 verifies the server and Studio images with default and dual-codec builds, authenticated readiness and named-volume reopen. Compose and published TLS access remain. |
 
 **P7 exit gate:** Real browser client and documented deployment verified end-to-end, not a mockup.
 
@@ -212,7 +212,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G14 | Authentication/authorization and security/resource-limit tests | PASS | V091–V092 and V116–V127 verify confinement, scoped grants and revocation, TLS/origin checks, transfer isolation, request size and query limits, rate and concurrency admission. This is automated test evidence. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V145 production build, strict TypeScript checks, 25 client tests and 48/48 live browser runs. |
-| G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | Native image and restart checks passed in V040. |
+| G17 | Docker Compose end-to-end, volume persistence, health and shutdown | NOT RUN | V146 verifies named-volume persistence, readiness and shutdown in standalone containers. Compose verification remains. |
 | G18 | Actual reproducible benchmarks and documented resource/latency results | NOT RUN | V085 records native runs with resource and latency results. The full gate awaits server/document benchmarks and release-scale workloads. |
 | G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | — |
 | G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | — |
@@ -368,6 +368,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V143 | 2026-12-06 / P7.8 completion on `1846506` | Test-first HTTP and live browser administration, streaming integrity tests, Go vet/test/race/cgocheck2 and OpenAPI. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p78-backups-transfers-and-permissions-v143). | PASS | All Go packages, 25 Studio unit tests and 44/44 browser runs passed. |
 | V144 | 2026-12-06 / P7.9 process lifecycle on `9a52b00` | Test-first restart fixture, three focused Chromium runs and the full production-build browser suite in Docker. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p79-real-server-restart-lifecycle-v144). | PASS | 25 Studio unit tests, 3/3 focused browser runs and 46/46 full-suite browser runs passed. |
 | V145 | 2026-12-06 / P7.9 completion on `8fbf5da` | Acceptance audit, new mobile administration coverage, first schema publication, TypeScript checks, and repeated Chromium against the rebuilt Docker server. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p79-real-browser-acceptance-v145). | PASS | 25 Studio unit tests and 48/48 live browser runs passed. |
+| V146 | 2026-12-06 / P7.10 server runtime on `9d1ad09` | Test-first runtime build, Release CTest in both codec configurations, standalone server/Studio volume smoke, native CLI and Go Docker stages. [Commands and evidence](docs/verification/NATIVE_CHECKPOINT.md#p710-standalone-server-container-v146). | PASS | 35 native cases passed in each build. Both runtime smokes and Go vet/test/race/cgocheck2 passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1099,14 +1100,21 @@ These are deliberate boundaries, not completed features:
 - Rebuilt `8fbf5da` and reverified all 23 existing live browser workflows before adding coverage. The 360-pixel administration test passed on the existing UI, including keyboard focus restoration, backup confirmation, a real export limit failure without a download, and a stale grants conflict.
 - The schema history workflow now publishes its first policy through Studio from a schemaless starting state and checks the persisted policy before exercising migration. V145 maps the full UI E2E contract to browser tests and records the repeated suite and static checks.
 
+### Session 099 — 2026-12-06 — Start the server container runtime
+
+- Pushed P7.9 in `9d1ad09`. Added the isolated Docker smoke harness first and reproduced the absence of a `server-runtime` build target.
+- The new image runs the packaged Go server and Vite bundle as UID/GID 10001, uses a private `/data` volume, and probes readiness over its default loopback listener. The default Docker target runs the native CLI. The common runtime installs the shared libraries selected by the build's codec settings.
+- The smoke exercised failed startup without credentials, an anonymous 401, readiness and same-origin Studio, zero exit after SIGTERM, and exact binary records from both persistent modes after replacing the container. Containers ran read-only with no external network and all Linux capabilities dropped. Fixed the smoke harness to capture application errors from Docker's stderr.
+- V146 verified both codec configurations, the default CLI target, and the Go verification stage including five race repetitions. Compose and TLS host publishing remain the next P7.10 work.
+
 ## 9. Current handoff
 
 - **Current milestone:** P7 — FastDB Studio and deployment.
 - **Next task ID:** P7.10.
-- **Next action:** Package the server and built Studio in a non-root Docker runtime. Verify local readiness, authenticated access, persistent volumes and graceful container shutdown before adding Compose and its TLS deployment checks.
-- **Next commands:** Build `docker build --target server-runtime` and verify the service against a fresh named volume.
-- **Last verified good checkpoint:** V145 Studio browser acceptance. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p79-real-browser-acceptance-v145) records commands and outcomes.
-- **Working-tree state:** V145 includes focused mobile administration and first schema publication coverage. Confirm with `git status --short --branch`.
+- **Next action:** Add a Compose service using the server runtime and a durable volume. Configure authenticated HTTPS, mount credentials and certificates read-only, and verify readiness with certificate validation. Test host-local port publishing, a client reaching Studio and the API, graceful stop and volume reattachment under Compose.
+- **Next commands:** Review the server TLS requirements in `server/httpapi/README.md`, the runtime example in `README.md` and `tests/server_container_smoke.mjs`. Run `docker compose config`, then run a disposable Compose project through health, authenticated writes, restart and reopen.
+- **Last verified good checkpoint:** V146 server container runtime and V145 Studio browser acceptance. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p710-standalone-server-container-v146) records commands and outcomes.
+- **Working-tree state:** V146 includes the server image, run instructions and standalone container smoke. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

@@ -3902,3 +3902,31 @@ strict TypeScript and Vite build. TypeScript also passed
 `node --check` passed for all browser test modules. Against the rebuilt
 server, `npm run test:browser -- --repeat-each=2` passed all 24 flows
 twice (48/48 in 1.4 minutes).
+
+### P7.10 standalone server container (V146)
+
+On `9d1ad09`'s base Dockerfile, the test-first build failed because
+`server-runtime` did not exist. After implementation both image
+variants built with all 35 Release native tests passing per variant.
+The smoke's first run exposed Docker's use of stderr for application
+errors. Capturing both streams allowed the startup failure assertion
+to check the actual log.
+
+```sh
+docker build --target server-runtime -t fastdb-server-smoke:p710-default .
+node tests/server_container_smoke.mjs fastdb-server-smoke:p710-default
+docker build --target server-runtime --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-server-smoke:p710 .
+node tests/server_container_smoke.mjs fastdb-server-smoke:p710
+docker build --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-native-smoke:p710 .
+docker run --rm --network none fastdb-native-smoke:p710 --help
+docker build --target go-test --build-arg FASTDB_ENABLE_LZ4=ON --build-arg FASTDB_ENABLE_ZSTD=ON -t fastdb-go-test:p710 .
+```
+
+Both server smoke runs passed on Docker Desktop's Linux engine.
+The smoke checks UID 10001, the readiness health state, refusal to
+start without configured authentication, anonymous API refusal,
+same-origin production assets, read-only root operation and a clean
+SIGTERM exit. Its replacement container reopens the same named volume
+and verifies exact binary records in LSM and persistent memory. The
+native CLI help ran successfully. The Docker Go stage passed gofmt,
+vet, all packages, five race repetitions and `cgocheck2`.
