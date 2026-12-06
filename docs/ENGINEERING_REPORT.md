@@ -96,6 +96,32 @@ application recovery objectives remain part of the deployment decision.
 | Virtual power interruption | Eight abrupt QEMU guest cuts passed across LSM and persistent memory with sync and group commit. Each guest recovered all 48 witnessed atomic batches and retained batch 49 after another cut. The native recovery and fault suites also passed. [V173 guest and fault checks](verification/NATIVE_CHECKPOINT.md#production-readiness-guest-power-cuts-v173) |
 | Physical power interruption | **NOT RUN.** Validation requires a disposable test instance using the intended filesystem and storage device, including its controller and write-cache configuration. [V173 test boundary](verification/NATIVE_CHECKPOINT.md#production-readiness-guest-power-cuts-v173) |
 
+### Indexed-query contention and LSM latency follow-up
+
+The follow-up reproduced 129 snapshot admission rejections across
+20,000 TLS workload operations. It also observed a 5.95-second native
+LSM operation and traced a separate point read waiting 3.42 seconds for
+the database mutex. [V175 reproduction](verification/NATIVE_CHECKPOINT.md#indexed-query-contention-and-native-latency-reproduction-v175)
+
+HTTP queries now wait for the snapshot slot within their five-second
+deadline. True resource limits still return HTTP 413. Both persistent
+modes completed the same workload with zero admission retries and
+restored the same data and revisions from the copied backups. The reruns
+shared the workstation with other verification jobs and recorded higher
+end-to-end P99 in both modes. [V176 and V177 evidence](verification/NATIVE_CHECKPOINT.md#mixed-workload-reruns-after-query-and-lsm-fixes-v177)
+
+LSM point reads and commits now queue in arrival order at the foreground
+mutex. In the back-to-back 60,000-operation sync comparison, the maximum
+fell from 5.70 seconds to 159.33 ms and throughput rose from 542 to
+647 operations per second. P99 rose from 14.02 to 23.57 ms, and
+storage write amplification rose from 25.77× to 31.28×. Both builds
+verified the final revision after reopen. The mixed-workload reruns also
+recorded lower native maxima with other checks sharing the host.
+[V178 paired results](verification/NATIVE_CHECKPOINT.md#back-to-back-sync-lsm-comparison-v178) · [V177 mixed workload](verification/NATIVE_CHECKPOINT.md#mixed-workload-reruns-after-query-and-lsm-fixes-v177)
+
+Native concurrency and sanitizer tests passed. Eight repeated virtual
+guest cuts recovered all witnessed batches. [V176 checks](verification/NATIVE_CHECKPOINT.md#bounded-query-waits-and-foreground-fifo-verification-v176)
+
 ## Operations
 
 From a Linux checkout with Docker and Node available, the following
@@ -137,7 +163,7 @@ deadlines, so clock corrections can change a live expiration decision.
 | --- | --- |
 | Filesystem and power-loss behavior | Run power interruption and crash testing on the intended filesystem, mount options and storage hardware. Current process-kill and injected-fault tests exercise the documented recovery protocol. [Durability assumptions](DURABILITY.md) |
 | Independent review | Have a reviewer outside the implementation team sign off on the scope below. Automated tests can miss defects in storage, concurrency and authorization. [Concurrency](CONCURRENCY.md) · [Security](SECURITY.md) |
-| Workload and capacity | Repeat the V171 and V172 profiles with representative data and traffic on the intended deployment. Confirm a query admission and retry policy, required tail latency and acceptable device write volume. Current limits include one snapshot per native handle and serialized compaction. [Configuration](CONFIGURATION.md) · [Benchmarks](BENCHMARKS.md) |
+| Workload and capacity | Repeat the V177 and V178 profiles with representative data and traffic on the intended deployment. Measure query timeouts, tail latency, throughput and device write volume under the same conditions. Current limits include one snapshot per native handle and serialized compaction. [Configuration](CONFIGURATION.md) · [Benchmarks](BENCHMARKS.md) |
 | Operators and platform scope | Rehearse backup transport, retention, recovery and key rotation under the deployment's access rules. Measure restore time from the intended backup location against the operator's recovery objectives. Verify additional target architectures before shipping their artifacts. [Deployment](DEPLOYMENT.md) |
 | B002 FastDB licensing | The owner needs to choose the project license before redistribution. Candidate bundles carry the notices of their included runtime dependencies. [Third-party notices](THIRD_PARTY.md) |
 | B003 Owner-supplied legacy files | The supported single-WAL layout was exercised using synthetic fixtures. Inspect any real legacy files independently and preserve their originals before conversion. [Migration limits](MIGRATION.md) |

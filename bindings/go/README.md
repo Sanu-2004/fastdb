@@ -136,7 +136,9 @@ by the supplied limit and supports the two memory modes. Its returned
 count includes confirmed deletions if a later deletion fails.
 
 `DB.Snapshot()` captures the revision and the expiry read time. At most
-one snapshot may be open per database. `Get` returns a Go-owned copy
+one snapshot may be open per database. `DB.SnapshotContext(ctx)` waits
+for that slot, bounded by the caller's context. The native memory budget
+applies at capture. `Get` returns a Go-owned copy
 and the original record revision. Both a live database and a snapshot
 provide `ScanRange` and `ScanPrefix`. Ranges use bytewise ordering, an
 inclusive lower bound by default and an exclusive upper bound. Empty

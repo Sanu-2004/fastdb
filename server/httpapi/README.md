@@ -626,6 +626,11 @@ updated schema, or a database write after the review
 can cause `409 conflict`. Reload and review the current state before
 reconfirming the change.
 
+Document queries wait for the database's snapshot slot within the
+same five-second budget used for execution. A deadline expires with
+`504 deadline_exceeded`. Query shape, scan and native snapshot memory
+limits can still return `413 limit_exceeded`.
+
 Query responses include `next_cursor` when another match exists. Send
 the same query with that token in its `cursor` field. Tokens expire after
 five minutes and are bound to the server process, database incarnation,

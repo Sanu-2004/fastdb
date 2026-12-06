@@ -47,6 +47,15 @@ for run in first second; do
     test "$(field p50_ns "$root/$run")" -le "$(field p95_ns "$root/$run")"
     test "$(field p95_ns "$root/$run")" -le "$(field p99_ns "$root/$run")"
     test "$(field p99_ns "$root/$run")" -le "$(field max_ns "$root/$run")"
+    read_max=$(field read_max_ns "$root/$run")
+    write_max=$(field write_max_ns "$root/$run")
+    test "$read_max" -gt 0
+    test "$write_max" -gt 0
+    if test "$read_max" -gt "$write_max"; then
+        test "$read_max" -eq "$(field max_ns "$root/$run")"
+    else
+        test "$write_max" -eq "$(field max_ns "$root/$run")"
+    fi
 done
 test "$(field workload_checksum "$root/first")" = "$(field workload_checksum "$root/second")"
 test "$(field reads "$root/first")" -eq "$(field reads "$root/second")"
@@ -56,12 +65,16 @@ test "$(field reads "$root/first")" -eq "$(field reads "$root/second")"
 test "$(field reads "$root/negative")" -eq 32
 test "$(field misses "$root/negative")" -eq 32
 test "$(field writes "$root/negative")" -eq 0
+test "$(field read_max_ns "$root/negative")" -eq "$(field max_ns "$root/negative")"
+test "$(field write_max_ns "$root/negative")" -eq 0
 test "$(field table_probes "$root/negative")" -gt 0
 test "$(field bloom_negatives "$root/negative")" -gt 0
 
 "$bench" --mode memory_persistent --workload sequential --operations 8 --records 4 \
     --read-percent 0 --durability group_commit --format json > "$root/persistent"
 test "$(field writes "$root/persistent")" -eq 8
+test "$(field read_max_ns "$root/persistent")" -eq 0
+test "$(field write_max_ns "$root/persistent")" -eq "$(field max_ns "$root/persistent")"
 test "$(field checkpoint_bytes "$root/persistent")" -gt 0
 test "$(field recovery_ns "$root/persistent")" -gt 0
 

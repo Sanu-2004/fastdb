@@ -27,6 +27,7 @@ typedef struct Worker {
     Run *run;
     size_t offset, limit, count;
     uint64_t seed, checksum, reads, writes, misses, busy_retries;
+    uint64_t read_max_ns, write_max_ns;
     uint64_t *samples;
     FastDBStatus status;
 } Worker;
@@ -129,7 +130,11 @@ static void execute(Worker *worker)
                 worker->status = FASTDB_IO_ERROR;
                 break;
             }
-            worker->samples[worker->count] = end - start;
+            uint64_t latency = end - start;
+            worker->samples[worker->count] = latency;
+            uint64_t *maximum = reading ? &worker->read_max_ns : &worker->write_max_ns;
+            if (latency > *maximum)
+                *maximum = latency;
         }
         worker->reads += reading;
         worker->writes += !reading;
@@ -225,6 +230,10 @@ static FastDBStatus timed_run(Run *run, Report *report)
         report->writes += worker->writes;
         report->misses += worker->misses;
         report->busy_retries += worker->busy_retries;
+        if (worker->read_max_ns > report->read_max_ns)
+            report->read_max_ns = worker->read_max_ns;
+        if (worker->write_max_ns > report->write_max_ns)
+            report->write_max_ns = worker->write_max_ns;
         report->workload_checksum = (report->workload_checksum ^ worker->checksum) *
                                     UINT64_C(0x100000001b3);
     }

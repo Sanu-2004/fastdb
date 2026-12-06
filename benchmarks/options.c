@@ -184,6 +184,7 @@ bool bench_print(const Settings *s, const Report *r)
         NUM("workload_checksum", r->workload_checksum),
         NUM("elapsed_ns", r->elapsed_ns), RATIO("ops_per_second", (double)r->operations * 1e9, r->elapsed_ns),
         NUM("p50_ns", r->p50_ns), NUM("p95_ns", r->p95_ns), NUM("p99_ns", r->p99_ns), NUM("max_ns", r->max_ns),
+        NUM("read_max_ns", r->read_max_ns), NUM("write_max_ns", r->write_max_ns),
         NUM("load_ns", r->load_ns), NUM("warmup_ns", r->warmup_ns),
         NUM("maintenance_ns", r->maintenance_ns), NUM("recovery_ns", r->recovery_ns),
         NUM("peak_rss_kib", r->peak_rss_kib), NUM("engine_bytes", r->engine_bytes),

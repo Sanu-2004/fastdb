@@ -21,7 +21,7 @@ typedef struct Settings {
 typedef struct Report {
     uint64_t operations, reads, writes, misses, busy_retries, workload_checksum;
     uint64_t elapsed_ns, load_ns, warmup_ns, maintenance_ns, recovery_ns, compaction_ns;
-    uint64_t p50_ns, p95_ns, p99_ns, max_ns;
+    uint64_t p50_ns, p95_ns, p99_ns, max_ns, read_max_ns, write_max_ns;
     uint64_t peak_rss_kib, engine_bytes, sstable_bytes, checkpoint_bytes, wal_bytes;
     uint64_t logical_write_bytes, wal_frame_bytes, flush_bytes, checkpoint_written_bytes;
     uint64_t compaction_output_bytes, compaction_input_bytes, compaction_jobs, manual_compaction_bytes;

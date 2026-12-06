@@ -3386,7 +3386,7 @@
       "post": {
         "operationId": "queryDocuments",
         "summary": "Query documents with filters, order and projection",
-        "description": "Requires database read access.",
+        "description": "Requires database read access. Queries wait for the database snapshot slot within their five-second budget.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3439,6 +3439,16 @@
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "504": {
+            "description": "The query deadline expired while waiting for its snapshot or executing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"

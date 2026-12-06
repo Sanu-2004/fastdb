@@ -5114,3 +5114,162 @@ uses one producer and verifies its acknowledgment path. Physical power
 interruption, controller-cache loss and the intended production
 filesystem remain **NOT RUN** because the target storage and a
 disposable power-cut lab were unavailable.
+
+### Indexed-query contention and native latency reproduction (V175)
+
+The baseline was `888caf9`. The [hosted push run](https://github.com/Sanu-2004/fastdb/actions/runs/47641654779)
+had succeeded. The local baseline repeated the V171 TLS workload and
+the V172 75% read, sync LSM workload with the original installed
+`p810` binaries. The four-CPU runs used seed `74107` and the same
+disposable Docker storage setup. [Raw baseline rows](benchmarks/tail-baseline-v175.jsonl)
+
+| Reproduction | Result |
+| --- | --- |
+| TLS LSM, 10,000 operations | 86 indexed-query admission retries and a 121.93 ms P99 |
+| TLS persistent memory, 10,000 operations | 43 indexed-query admission retries and a 29.17 ms P99 |
+| Native sync LSM, 60,000 operations | 638.69 ops/s, 24.89 ms P99, and 5,949.33 ms maximum |
+
+The indexed query regression pinned a snapshot through the same database
+handle, then submitted a valid indexed request with a deadline. Both
+persistent modes returned `413` immediately before the fix. The test also
+checks that an oversized query continues to return `413`.
+
+The native investigation traced the unchanged benchmark separately.
+Timed operations used the monotonic clock. A temporary interposer timed
+`fsync` and `unlinkat`. A second executable linked with
+`--wrap=pthread_mutex_lock` and used `addr2line` on the return addresses.
+In that 30,000-operation diagnostic run the largest measured read lasted
+3,708.77 ms and one `fastdb_get_with_metadata` entry waited 3,419.90 ms
+for the database mutex. The slowest recorded `fsync` in that run was
+48.97 ms. The separate 60,000-operation trace also observed a 4,638.74 ms
+write, a 3,620.29 ms read and a 344.82 ms directory sync. These traces
+establish a multi-second foreground admission wait and also show that
+filesystem calls can have a tail of their own.
+
+The test-first benchmark check initially failed because the output lacked
+separate read and write maxima. The FIFO concurrency fixture failed to
+build before the new admission implementation.
+
+### Bounded query waits and foreground FIFO verification (V176)
+
+HTTP document queries use the existing five-second budget for waiting
+and execution. The Go handle tracks one snapshot slot. Cancellation
+releases a waiting request without retaining the native handle lock.
+The direct Go store and native snapshot APIs retain immediate
+admission, and genuine request, scan and memory limit errors remain
+`413`. The held-snapshot HTTP regression now reaches its deadline
+with `504` and succeeds after the holder releases the view.
+
+The first full Go run exposed a compatibility regression for direct
+`Store.Query` callers. The final implementation exposes waiting to
+the HTTP handler through `QueryWithSnapshotWait` and retains the
+existing direct-store test unchanged. The binding regression verifies
+that an admitted waiter captures the current revision, writes can
+finish while a query waits, and canceled or closed handles are
+reported correctly.
+
+LSM value reads and write commits now acquire the data mutex in
+foreground ticket order. Pinned point reads also use that admission
+path to reacquire the mutex after detached I/O. The queue releases its
+own mutex before waiting on the data mutex and advances when the head
+acquires it. The foreground-order test enqueues four threads behind
+a controlled holder and exercises ticket wraparound. Durability
+acknowledgments still follow the existing WAL sync path.
+
+```sh
+go test ./bindings/go ./server/documents ./server/httpapi \
+  -run 'SnapshotContext|IndexedQuerySnapshotContention|QueryRejectsInvalidOrCanceledRequests|QueryCursorIsolation' -count=3
+docker build --progress plain --target release-tools -t fastdb-release-verify:tail-final .
+docker build --progress plain --target studio-browser -t fastdb-studio-verify:tail .
+```
+
+GCC Release and Clang 14.0.6 Debug passed 40/40 CTest cases each,
+including the ordered-admission and directional benchmark tests.
+ASan/UBSan/LSan passed 39/39. TSan passed the 9/9 concurrency cases
+with the per-process address-layout workaround documented in V169.
+The focused binding, document and HTTP tests passed three repeats.
+All eight Go packages passed the normal suite, five race repetitions
+and `GOEXPERIMENT=cgocheck2`.
+The integration build validated 46 OpenAPI paths, 90 operations and
+20 request examples. Both installed C SDK examples and all four REST
+client examples passed. The interactive API explorer passed in
+Chromium. Studio passed lint, the strict TypeScript build, 25/25
+client tests and 24/24 live browser scenarios.
+The final benchmark regression script also passed when run directly
+against the `tail-final` installed binary.
+
+The V173 guest command against `fastdb-readiness-vm:tail-final`
+passed eight cuts with QEMU 7.2.22 and the same ext4 setup. Every mode
+and durability combination recovered 48 witnessed atomic pairs and
+retained pair 49 after the second cut. Physical target storage remains
+unverified.
+
+### Mixed workload reruns after query and LSM fixes (V177)
+
+Repeated the V171 TLS command using `fastdb-readiness-vm:tail-final`
+and both V172 native commands using `fastdb-release-verify:tail`.
+The former contains the rebuilt `tail-final` server and native
+installation. The two Release tags have the same native sources.
+[Raw rerun rows](benchmarks/tail-fixed-v177.jsonl)
+
+| TLS profile | Query retries before / after | Operations after | P99 before / after (ms) |
+| --- | ---: | ---: | ---: |
+| LSM | 86 / 0 | 10,000 | 121.93 / 189.25 |
+| Persistent memory | 43 / 0 | 10,000 | 29.17 / 51.64 |
+
+Each fixed TLS mode completed 11,023 HTTP requests, including 480
+indexed queries with zero admission retries. Each restored revision
+6030 and the same digest as V175, with 2,050 verified binary values,
+256 documents, damaged-copy rejection and a continued write surviving
+restart. Fixed TLS runs shared the workstation with other verification
+jobs. The recorded P99 was higher in both modes.
+
+| Native profile | Operations/s | P99 (ms) | Max read / write (ms) | Max overall (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| V175 sync baseline, 75% reads | 638.69 | 24.89 | unavailable | 5,949.33 |
+| Fixed sync, 75% reads | 358.82 | 73.28 | 754.12 / 754.74 | 754.74 |
+| V172 group-commit baseline, 95% reads | 3,476.10 | 19.26 | unavailable | 57.40 |
+| Fixed group commit, 95% reads | 2,512.98 | 6.52 | 31.82 / 33.57 | 33.57 |
+
+Each fixed profile completed 60,000 operations with zero misses,
+verified the final revision after maintenance and reopen, and matched
+its baseline workload checksum. Sync and group commit had 27.02× and
+58.74× storage write amplification and reopened in 261.74 ms and
+213.55 ms, respectively. The mixed sync sample shows a smaller maximum
+alongside lower throughput and a higher P99. Shared host load varied
+between runs. The queue bounds overtaking by other foreground operations.
+Maintenance, storage and scheduling can still delay readers and writers,
+and the measured maxima set no production bound.
+
+### Back-to-back sync LSM comparison (V178)
+
+After the integration, guest recovery and mixed-workload jobs had
+finished, ran the sync workload back to back on the same WSL2 Docker
+host. Each container started a disposable database. The old build ran
+first. Workstation activity outside these checks could still vary.
+
+```sh
+for image in fastdb-release-verify:p810 fastdb-release-verify:tail-final; do
+  docker run --rm --network none --cpus 4 "$image" \
+    /stage/usr/local/bin/fastdb-bench --mode lsm --workload mixed --format json \
+    --operations 60000 --records 12000 --threads 4 --warmup 4000 --seed 74107 \
+    --key-bytes 24 --value-bytes 4096 --read-percent 75 --memory-bytes 33554432 \
+    --cache-bytes 4194304 --flush-bytes 2097152 --durability sync
+done
+```
+
+| Build | Operations/s | P50 / P99 / max (ms) | Peak RSS (KiB) | End engine bytes | Storage write amplification |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 542.11 | 0.59 / 14.02 / 5,702.86 | 32,620 | 12,598,232 | 25.77× |
+| Fixed | 647.01 | 5.45 / 23.57 / 159.33 | 14,988 | 12,724,336 | 31.28× |
+
+Both builds completed the same 60,000 operations with zero misses and
+matched the workload checksum. Each checked the final revision after
+reopen. The fixed maximum was a read, and its longest write was
+155.58 ms. This pair shows a lower maximum and higher throughput,
+with higher median, P99 and storage write amplification. Compaction
+published 1.82 GB of output for the fixed build and 1.48 GB for the
+original. The two samples are local Docker observations. Acceptance
+on the intended device still requires measuring typical and worst-case
+latency, throughput and compaction volume together.
+[Paired raw results in original, fixed order](benchmarks/tail-paired-v178.jsonl)

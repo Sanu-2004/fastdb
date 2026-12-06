@@ -39,6 +39,8 @@ the recovered revision. It does not open an existing database.
   reflect charged memory at the end of the measured phase. Peak RSS is
   for the benchmark process, including its sampling buffers. Disk bytes
   count catalog-referenced WAL, checkpoint and table bytes after maintenance.
+  `read_max_ns` and `write_max_ns` identify the longest completed read and
+  write separately, with zero for a direction absent from the sample.
 
 Read amplification is table probes per measured GET. Write amplification
 is WAL frame bytes plus published flush, checkpoint and compaction output

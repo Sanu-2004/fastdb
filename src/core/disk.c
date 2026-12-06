@@ -1,6 +1,7 @@
 #include "disk.h"
 #include "compaction.h"
 #include "flush.h"
+#include "foreground.h"
 #include "interval_sync.h"
 #include "recovery.h"
 #include "sstable_format.h"
@@ -12,6 +13,7 @@
 #include <string.h>
 
 struct FDBDisk {
+    FDBForeground foreground;
     _Atomic uint64_t table_probes;
     _Atomic uint64_t bloom_positives;
     _Atomic uint64_t bloom_negatives;
@@ -381,11 +383,18 @@ FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs
     atomic_init(&disk->bloom_false_positives, 0);
     atomic_init(&disk->bloom_corrupt_observations, 0);
     FastDBStatus status = settings(options, disk, &db->reserved_bytes);
+    bool foreground_ready = false;
+    if (status == FASTDB_OK && disk->mode == FASTDB_MODE_LSM) {
+        status = fdb_foreground_init(&disk->foreground);
+        foreground_ready = status == FASTDB_OK;
+    }
     if (status == FASTDB_OK)
         status = fdb_block_cache_create(options->block_cache_bytes, &disk->block_cache);
     if (status == FASTDB_OK)
         status = fdb_dir_lock_checked(options->path, fs, check_directory, &disk->dir);
     if (status != FASTDB_OK) {
+        if (foreground_ready)
+            fdb_foreground_destroy(&disk->foreground);
         fdb_block_cache_destroy(disk->block_cache);
         free(disk);
         return status;
@@ -421,6 +430,8 @@ FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs
     if (status != FASTDB_OK) {
         db->disk = NULL;
         (void)fdb_dir_close(&disk->dir);
+        if (foreground_ready)
+            fdb_foreground_destroy(&disk->foreground);
         fdb_block_cache_destroy(disk->block_cache);
         free(disk);
         return status;
@@ -448,11 +459,22 @@ FastDBStatus fdb_disk_close(FDBDisk *disk)
         status = fdb_storage_prepare_maintenance(&disk->log);
     FastDBStatus wal_status = fdb_wal_set_close(&disk->log);
     FastDBStatus dir_status = fdb_dir_close(&disk->dir);
+    if (disk->mode == FASTDB_MODE_LSM)
+        fdb_foreground_destroy(&disk->foreground);
     fdb_block_cache_destroy(disk->block_cache);
     free(disk);
     if (status != FASTDB_OK)
         return status;
     return wal_status != FASTDB_OK ? wal_status : dir_status;
+}
+
+void fdb_disk_lock_foreground(FastDB *db)
+{
+    FDBDisk *disk = db->disk;
+    if (disk != NULL && disk->mode == FASTDB_MODE_LSM)
+        fdb_foreground_lock(&disk->foreground, &db->mutex);
+    else
+        pthread_mutex_lock(&db->mutex);
 }
 
 bool fdb_disk_poisoned(const FDBDisk *disk)

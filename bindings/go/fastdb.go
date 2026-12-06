@@ -61,6 +61,7 @@ type DB struct {
 type handle struct {
 	mu           sync.RWMutex
 	db           *C.FastDB
+	snapshotSlot chan struct{}
 	limits       C.FastDBLimits // Immutable for the lifetime of the handle.
 	catalogFiles C.size_t
 }
@@ -77,7 +78,10 @@ func Open(options Options) (*DB, error) {
 	if err := statusError(C.fastdb_open(nativeOptions, &nativeDB)); err != nil {
 		return nil, err
 	}
-	return &DB{state: &handle{db: nativeDB, limits: config.limits, catalogFiles: config.storage.max_catalog_files}}, nil
+	return &DB{state: &handle{
+		db: nativeDB, snapshotSlot: make(chan struct{}, 1),
+		limits: config.limits, catalogFiles: config.storage.max_catalog_files,
+	}}, nil
 }
 
 // Version reports the linked native library version.

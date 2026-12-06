@@ -6,6 +6,7 @@ package fastdb
 import "C"
 
 import (
+	"context"
 	"sync"
 	"unsafe"
 )
@@ -29,9 +30,54 @@ func (db *DB) Snapshot() (*Snapshot, error) {
 		return nil, err
 	}
 	defer h.mu.RUnlock()
+	select {
+	case h.snapshotSlot <- struct{}{}:
+		return h.captureSnapshot(nil)
+	default:
+		return nil, LimitExceeded
+	}
+}
+
+// SnapshotContext waits for the single snapshot slot or context cancellation.
+// Native memory admission still applies after the slot is available.
+func (db *DB) SnapshotContext(ctx context.Context) (*Snapshot, error) {
+	if ctx == nil {
+		return nil, InvalidArgument
+	}
+	if db == nil || db.state == nil {
+		return nil, Closed
+	}
+	h := db.state
+	select {
+	case h.snapshotSlot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.captureSnapshot(ctx)
+}
+
+// The caller holds both the slot and a handle read lock.
+func (h *handle) captureSnapshot(ctx context.Context) (_ *Snapshot, err error) {
+	defer func() {
+		if err != nil {
+			<-h.snapshotSlot
+		}
+	}()
+	if h.db == nil {
+		return nil, Closed
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	var snapshot *C.FastDBSnapshot
 	if err := statusError(C.fastdb_snapshot_create(h.db, &snapshot)); err != nil {
 		return nil, err
+	}
+	if ctx != nil && ctx.Err() != nil {
+		C.fastdb_snapshot_release(snapshot)
+		return nil, ctx.Err()
 	}
 	return &Snapshot{state: &snapshotState{snapshot: snapshot, owner: h}}, nil
 }
@@ -108,6 +154,7 @@ func (s *Snapshot) Close() {
 	}
 	state.owner.mu.RLock()
 	C.fastdb_snapshot_release(state.snapshot)
+	<-state.owner.snapshotSlot
 	state.owner.mu.RUnlock()
 	state.snapshot = nil
 	state.owner = nil

@@ -43,6 +43,7 @@ FastDBStatus fdb_disk_open(FastDB *db, const FastDBOptions *options, const FDBFs
                            const FDBWalReplay *replay, FDBSSTVisit restore);
 FastDBStatus fdb_disk_stop_sync_worker(FDBDisk *disk);
 FastDBStatus fdb_disk_close(FDBDisk *disk);
+void fdb_disk_lock_foreground(FastDB *db);
 bool fdb_disk_poisoned(const FDBDisk *disk);
 bool fdb_disk_has_tables(const FDBDisk *disk);
 FDBGroupCommit *fdb_disk_group_commit(const FDBDisk *disk);

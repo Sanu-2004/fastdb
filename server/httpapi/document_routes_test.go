@@ -7,10 +7,65 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
 )
 
 const itemsRoute = documentDB + "/collections/items"
+
+func TestIndexedQuerySnapshotContention(t *testing.T) {
+	for _, mode := range []string{"lsm", "memory_persistent"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _ := openTestServer(t, 0)
+			client, base, _ := startTestServer(t, s)
+			provisionDocuments(t, client, base, mode)
+			_, _ = readDocument(t, sendJSON(t, client, "POST", base+documentRoute,
+				`{"_id":"one","status":"open"}`), 201)
+			index := readResponse[struct{ Name string }](t, sendJSON(t, client, "POST", base+itemsRoute+"/indexes",
+				`{"name":"by-status","fields":[{"field":"/status","direction":"asc"}]}`), 201)
+			if index.Name != "by-status" {
+				t.Fatalf("created index = %+v", index)
+			}
+			lease, err := s.registry.Acquire("store")
+			check(t, err)
+			defer lease.Release()
+			var held *fastdb.Snapshot
+			check(t, lease.WithDB(func(db *fastdb.DB) error {
+				var err error
+				held, err = db.Snapshot()
+				return err
+			}))
+			defer held.Close()
+
+			query := `{"index":"by-status","sort":[{"field":"/status","direction":"asc"}]}`
+			request := func(ctx context.Context, body string) *http.Response {
+				r := httptest.NewRequestWithContext(ctx, "POST", base+itemsRoute+"/query", strings.NewReader(body))
+				r.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				s.http.Handler.ServeHTTP(rec, r)
+				return rec.Result()
+			}
+			assertHTTP(t, request(t.Context(), `{"limit":101}`), 413, "limit_exceeded")
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			assertHTTP(t, request(ctx, query), 504, "deadline_exceeded")
+
+			held.Close()
+			result := readResponse[struct {
+				Documents []struct{ ID string }
+				Stats     queryStats
+			}](t, request(t.Context(), query), 200)
+			if len(result.Documents) != 1 || result.Documents[0].ID != "one" ||
+				result.Stats.Index != "by-status" || result.Stats.SnapshotRevision == "" {
+				t.Fatalf("indexed result after snapshot release = %+v", result)
+			}
+		})
+	}
+}
 
 func TestVersionedDocumentPatchAndBatch(t *testing.T) {
 	s, _ := openTestServer(t, 0)

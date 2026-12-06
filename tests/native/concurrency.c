@@ -1,10 +1,63 @@
 #include "check.h"
+#include "foreground.h"
 
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #include <string.h>
 
 enum { THREADS = 4, INCREMENTS = 1500, BATCHES = 2000 };
+
+typedef struct ForegroundTest {
+    FDBForeground queue;
+    pthread_mutex_t data;
+    size_t served;
+} ForegroundTest;
+
+typedef struct ForegroundRequest {
+    ForegroundTest *test;
+    size_t order;
+} ForegroundRequest;
+
+static void *enter_foreground(void *context)
+{
+    ForegroundRequest *request = context;
+    ForegroundTest *test = request->test;
+    fdb_foreground_lock(&test->queue, &test->data);
+    CHECK(test->served == request->order);
+    ++test->served;
+    CHECK(pthread_mutex_unlock(&test->data) == 0);
+    return NULL;
+}
+
+static void test_foreground_order(void)
+{
+    ForegroundTest test = {0};
+    OK(fdb_foreground_init(&test.queue));
+    CHECK(pthread_mutex_init(&test.data, NULL) == 0);
+    CHECK(pthread_mutex_lock(&test.data) == 0);
+    test.queue.next = test.queue.serving = UINT64_MAX - 1;
+    pthread_t threads[THREADS];
+    ForegroundRequest requests[THREADS];
+    for (size_t i = 0; i < THREADS; ++i) {
+        requests[i] = (ForegroundRequest){&test, i};
+        CHECK(pthread_create(&threads[i], NULL, enter_foreground, &requests[i]) == 0);
+        uint64_t assigned;
+        do {
+            CHECK(pthread_mutex_lock(&test.queue.mutex) == 0);
+            assigned = test.queue.next;
+            CHECK(pthread_mutex_unlock(&test.queue.mutex) == 0);
+            if (assigned != UINT64_MAX + i)
+                sched_yield();
+        } while (assigned != UINT64_MAX + i);
+    }
+    CHECK(pthread_mutex_unlock(&test.data) == 0);
+    for (size_t i = 0; i < THREADS; ++i)
+        CHECK(pthread_join(threads[i], NULL) == 0);
+    CHECK(test.served == THREADS);
+    fdb_foreground_destroy(&test.queue);
+    CHECK(pthread_mutex_destroy(&test.data) == 0);
+}
 
 static uint64_t fetch(FastDB *db, uint64_t *revision)
 {
@@ -77,6 +130,7 @@ static void write_pair(FastDB *db, uint64_t value)
 
 int main(void)
 {
+    test_foreground_order();
     FastDB *db;
     OK(fastdb_open(NULL, &db));
     uint64_t start = 0, revision;

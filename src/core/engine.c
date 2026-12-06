@@ -1006,7 +1006,7 @@ static FastDBStatus read_tables(FastDB *db, FastDBSlice key, bool copy, bool all
 
     pthread_mutex_unlock(&db->mutex);
     status = fdb_disk_find_pinned(db->disk, &view, key, copy, out);
-    pthread_mutex_lock(&db->mutex);
+    fdb_disk_lock_foreground(db);
     fdb_disk_unpin_read(db->disk, &view);
     if (db->flush != NULL)
         pthread_cond_signal(&db->flush->condition);
@@ -1430,7 +1430,7 @@ static FastDBStatus commit_locked(FastDB *db, const Operation *op, bool defer_sy
 
 void fdb_engine_commit_group(FastDB *db, FDBGroupedWrite *list)
 {
-    pthread_mutex_lock(&db->mutex);
+    fdb_disk_lock_foreground(db);
     uint64_t start = db->sequence;
     FDBGroupedWrite *first_change = NULL;
     for (FDBGroupedWrite *write = list; write != NULL; write = write->next) {
@@ -1466,7 +1466,7 @@ static FastDBStatus commit_with_revision(FastDB *db, const Operation *op, uint64
         }
         return fdb_group_commit_submit(group, op, charge, revision);
     }
-    pthread_mutex_lock(&db->mutex);
+    fdb_disk_lock_foreground(db);
     FastDBStatus status = commit_locked(db, op, false, revision);
     pthread_mutex_unlock(&db->mutex);
     return status;
@@ -1615,7 +1615,7 @@ FastDBStatus fastdb_get_with_metadata(FastDB *db, const void *key, size_t key_si
     if (status != FASTDB_OK)
         return operation_finish(db, metric, started, status, 0);
 
-    pthread_mutex_lock(&db->mutex);
+    fdb_disk_lock_foreground(db);
     FDBLookup found;
     status = lookup(db, slice, true, true, &found);
     if (status == FASTDB_OK && found.revision != 0) {
@@ -1657,7 +1657,7 @@ FastDBStatus fastdb_exists(FastDB *db, const void *key, size_t key_size, bool *e
     FastDBStatus status = fdb_validate_key(&db->limits, slice);
     if (status != FASTDB_OK)
         return status;
-    pthread_mutex_lock(&db->mutex);
+    fdb_disk_lock_foreground(db);
     FDBLookup found;
     status = lookup(db, slice, false, true, &found);
     *exists = status == FASTDB_OK && found.revision != 0;

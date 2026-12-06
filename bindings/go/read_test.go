@@ -2,12 +2,69 @@ package fastdb
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"sync"
 	"testing"
 	"time"
 )
+
+type observedSnapshotContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (ctx *observedSnapshotContext) Done() <-chan struct{} {
+	ctx.once.Do(func() { close(ctx.waiting) })
+	return ctx.Context.Done()
+}
+
+func TestSnapshotContextWaitReleaseAndCancel(t *testing.T) {
+	db := openForTest(t, Options{})
+	held, err := db.Snapshot()
+	requireOK(t, err)
+	defer held.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	wait := &observedSnapshotContext{Context: ctx, waiting: make(chan struct{})}
+	type result struct {
+		view *Snapshot
+		err  error
+	}
+	resultCh := make(chan result, 1)
+	go func() {
+		view, err := db.SnapshotContext(wait)
+		resultCh <- result{view, err}
+	}()
+	select {
+	case <-wait.waiting:
+	case <-ctx.Done():
+		t.Fatal("snapshot request did not reach admission")
+	}
+	_, err = db.Snapshot()
+	requireStatus(t, err, LimitExceeded)
+	requireOK(t, db.Put([]byte("k"), []byte("new")))
+	held.Close()
+	got := <-resultCh
+	requireOK(t, got.err)
+	defer got.view.Close()
+	value, revision, err := got.view.Get([]byte("k"))
+	requireOK(t, err)
+	if string(value) != "new" || revision != 1 {
+		t.Fatalf("waiting snapshot captured %q at revision %d", value, revision)
+	}
+	got.view.Close()
+	cancel()
+	_, err = db.SnapshotContext(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled snapshot error = %v", err)
+	}
+	requireOK(t, db.Close())
+	_, err = db.SnapshotContext(t.Context())
+	requireStatus(t, err, Closed)
+}
 
 func TestTTLAndPurge(t *testing.T) {
 	db := openForTest(t, Options{})

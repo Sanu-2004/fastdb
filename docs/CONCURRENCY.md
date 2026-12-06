@@ -38,6 +38,13 @@ Capture takes time proportional to the nodes, keys and catalog bytes
 copied. Each database admits one snapshot and charges its allocations to
 the database memory budget.
 
+HTTP document queries wait for the shared Go handle's snapshot slot
+within the query's existing deadline. A waiting query holds a server
+request lease but leaves the native handle lock and native database mutex
+available. The waiting query captures its revision and read time only
+after admission. Direct `Store.Query` and `DB.Snapshot()` use
+immediate admission.
+
 `fastdb_snapshot_get` compares any stored expiration to the captured time
 and returns an owned copy and the record's original revision. A later
 write, delete or checkpoint can proceed while readers use the immutable
@@ -62,6 +69,14 @@ outstanding pinned read returns `FASTDB_BUSY` and stays open. Release those
 handles or let the read finish, then retry. A close that reaches persistent
 cleanup consumes the handle even if sync or cleanup returns an error.
 GET copies are independent of that lifetime.
+
+LSM point reads, point-read completion and mutation commits acquire the
+data mutex via a per-database ticket queue. The queue hands off admission
+as soon as its head has the data mutex, leaving detached reads free to
+run alongside other operations. The queue mutex is released before
+acquiring the data mutex. Engine maintenance and other operations retain
+their existing mutex rules. The queue orders foreground callers and
+imposes no time limit on filesystem calls or maintenance.
 
 An LSM lookup checks the active tree and then the frozen tree under the
 mutex. The first matching tree entry wins, including a tombstone. If both

@@ -57,6 +57,15 @@ type collectionQuery struct {
 // Query runs a bounded collection scan against one native snapshot.
 // Failed or canceled queries return no rows.
 func (s *Store) Query(ctx context.Context, collection string, input []byte) (QueryResult, error) {
+	return s.query(ctx, collection, input, false)
+}
+
+// QueryWithSnapshotWait includes snapshot admission in the query deadline.
+func (s *Store) QueryWithSnapshotWait(ctx context.Context, collection string, input []byte) (QueryResult, error) {
+	return s.query(ctx, collection, input, true)
+}
+
+func (s *Store) query(ctx context.Context, collection string, input []byte, wait bool) (QueryResult, error) {
 	if ctx == nil {
 		return QueryResult{}, fastdb.InvalidArgument
 	}
@@ -84,7 +93,12 @@ func (s *Store) Query(ctx context.Context, collection string, input []byte) (Que
 	if err != nil {
 		return QueryResult{}, err
 	}
-	view, err := s.db.Snapshot()
+	var view *fastdb.Snapshot
+	if wait {
+		view, err = s.db.SnapshotContext(ctx)
+	} else {
+		view, err = s.db.Snapshot()
+	}
 	if err != nil {
 		return QueryResult{}, err
 	}

@@ -41,7 +41,7 @@ func (s *Server) queryDocuments(w http.ResponseWriter, r *http.Request) {
 	err := s.withDocuments(r, func(store *documents.Store, id string) error {
 		incarnation = id
 		var err error
-		result, err = store.Query(r.Context(), r.PathValue("collection"), input)
+		result, err = store.QueryWithSnapshotWait(r.Context(), r.PathValue("collection"), input)
 		return err
 	})
 	if err != nil {

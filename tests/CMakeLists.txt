@@ -10,6 +10,7 @@ fastdb_test(fastdb_internal native/internal.c fastdb_static unit)
 target_include_directories(fastdb_internal PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
     "${PROJECT_SOURCE_DIR}/src/storage")
 fastdb_test(fastdb_concurrency native/concurrency.c fastdb_static "integration;concurrency")
+target_include_directories(fastdb_concurrency PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     fastdb_test(fastdb_alloc_failure native/alloc_failure.c fastdb_static "unit;fault")
