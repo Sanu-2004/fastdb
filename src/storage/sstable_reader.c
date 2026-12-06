@@ -269,7 +269,10 @@ static FastDBStatus parse_blocks(const FDBSSTReader *reader, const unsigned char
                                   FastDBSlice last, IndexEntry *index, size_t capacity,
                                   size_t *block_count, FilterRegion *filters)
 {
-    if (fdb_decode_u32(bytes + size - SST_CRC_BYTES) != fdb_crc32c(bytes, size - SST_CRC_BYTES))
+    *block_count = 0;
+    *filters = (FilterRegion){.offset = data_start};
+    if (size < SST_INDEX_HEADER_BYTES + SST_CRC_BYTES || index_offset < data_start ||
+        fdb_decode_u32(bytes + size - SST_CRC_BYTES) != fdb_crc32c(bytes, size - SST_CRC_BYTES))
         return FASTDB_CORRUPTION;
     size_t count = fdb_decode_u32(bytes);
     size_t left = size - SST_INDEX_HEADER_BYTES - SST_CRC_BYTES;
@@ -280,7 +283,7 @@ static FastDBStatus parse_blocks(const FDBSSTReader *reader, const unsigned char
     if (reader->properties.records == 0)
         return count == 0 && left == 0 && index_offset == SST_HEADER_BYTES ?
                FASTDB_OK : FASTDB_CORRUPTION;
-    if (count == 0 || count > reader->properties.records ||
+    if (index == NULL || count == 0 || count > reader->properties.records ||
         count > left / (overhead + 1) || count > capacity)
         return FASTDB_CORRUPTION;
 
@@ -533,6 +536,8 @@ static FastDBStatus load_leaf(FDBSSTIterator *iter, size_t number)
         return FASTDB_OK;
     iter->leaf_loaded = false;
     const FDBSSTReader *reader = iter->reader;
+    if (number >= reader->block_count || iter->leaf_image == NULL || iter->leaf == NULL)
+        return FASTDB_CORRUPTION;
     const IndexEntry *leaf = &reader->index[number];
     uint64_t start = SST_HEADER_BYTES;
     FastDBSlice lower = reader->properties.min_key;

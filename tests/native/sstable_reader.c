@@ -446,12 +446,55 @@ static void partitioned_index(const FDBDirectory *dir)
     byte ^= 1;
     OK(fdb_fs_write(NULL, fd, leaf_offset, &byte, 1, &done));
     CHECK(done == 1);
+    unsigned char leaf[256];
+    size_t leaf_size = fdb_decode_u32(root + SST_INDEX_HEADER_BYTES + 8);
+    CHECK(leaf_size <= sizeof(leaf) && leaf_size > SST_INDEX_HEADER_BYTES + SST_CRC_BYTES);
+    OK(fdb_fs_read(NULL, fd, leaf_offset, leaf, leaf_size, &done));
+    CHECK(done == leaf_size);
+    fdb_encode_u32(leaf, 0);
+    fdb_encode_u32(leaf + leaf_size - SST_CRC_BYTES, fdb_crc32c(leaf, leaf_size - SST_CRC_BYTES));
+    OK(fdb_fs_write(NULL, fd, leaf_offset, leaf, leaf_size, &done));
+    CHECK(done == leaf_size);
+    OK(fdb_sst_reader_open(dir, name, 43, &read, &reader));
+    STATUS(fdb_sst_reader_verify(reader), FASTDB_CORRUPTION);
+    OK(fdb_sst_reader_close(reader));
+
     fdb_encode_u64(root + SST_INDEX_HEADER_BYTES, 0);
     fdb_encode_u32(root + root_size - SST_CRC_BYTES, fdb_crc32c(root, (size_t)root_size - SST_CRC_BYTES));
     OK(fdb_fs_write(NULL, fd, root_offset, root, (size_t)root_size, &done));
     CHECK(done == root_size);
     OK(fdb_fs_close(fd));
     STATUS(fdb_sst_reader_open(dir, name, 43, &read, &reader), FASTDB_CORRUPTION);
+    OK(fdb_dir_unlink(dir, name));
+}
+
+static void empty_table(const FDBDirectory *dir, bool partitioned)
+{
+    FDBSSTLimits options = limits;
+    options.partitioned = partitioned;
+    options.bloom_bits_per_key = 10;
+    options.max_filter_bytes = 128;
+    const char *name = "empty";
+    FDBSSTWriter *writer;
+    OK(fdb_sst_writer_open(dir, name, 45, &options, &writer));
+    FDBSSTProperties properties;
+    OK(fdb_sst_writer_finish_checkpoint(writer, &properties));
+    CHECK(properties.records == 0);
+    OK(fdb_sst_writer_destroy(writer));
+
+    FDBSSTReader *reader;
+    OK(fdb_sst_reader_open(dir, name, 45, &options, &reader));
+    OK(fdb_sst_reader_verify(reader));
+    FDBSSTIterator *iter;
+    OK(fdb_sst_iter_open(reader, &iter));
+    fdb_sst_iter_first(iter);
+    CHECK(fdb_sst_iter_current(iter) == NULL);
+    OK(fdb_sst_iter_status(iter));
+    fdb_sst_iter_seek(iter, (FastDBSlice){"a", 1});
+    CHECK(fdb_sst_iter_current(iter) == NULL);
+    OK(fdb_sst_iter_status(iter));
+    fdb_sst_iter_close(iter);
+    OK(fdb_sst_reader_close(reader));
     OK(fdb_dir_unlink(dir, name));
 }
 
@@ -504,6 +547,8 @@ int main(void)
     damage_block(&dir, true);
     bloom_no_false_negatives();
     test_bloom(&dir, &fail_read);
+    empty_table(&dir, false);
+    empty_table(&dir, true);
     partitioned_index(&dir);
     large_partitioned_table(&dir);
     OK(fdb_dir_close(&dir));

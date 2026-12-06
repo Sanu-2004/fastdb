@@ -4387,3 +4387,81 @@ done
 No corresponding runtime failure was reproduced in V156. Triage these
 paths and add regressions for reachable defects before clearing the
 baseline. Decoder and API fuzz corpora and runs remain open under P8.5.
+
+### P8.5 analyzer triage and fuzz verification (V158)
+
+On `5d1d518`, codec-disabled Clang Debug passed 39/39 CTests and
+reproduced all three V157 diagnostics. The new tests cover a mixed
+batch at the exact eviction write-set cap under FIFO, LRU and LFU,
+including a superseded PUT and a batch that needs no old victim.
+SSTable tests cover valid empty checkpoint indexes in both layouts and
+reject a checksum-valid leaf declaring zero blocks under a nonempty
+partition directory. The first test-only SSTable run used the ordinary
+writer finalizer, which rejects empty tables. Switching the test to
+the checkpoint finalizer matched the supported format. The eviction,
+reader and format fuzz tests then passed against the unchanged engine.
+
+| V157 diagnostic | Verified invariant and change |
+|---|---|
+| Null eviction victim | The staging pass deduplicates keys and charges each final PUT plus its eviction metadata against the live cap. Cache mode uses a non-arena tree. After the whole write set is installed, any excess therefore requires a remaining node at or below the pre-commit revision. A debug assertion checks the invariant where the victim is used. The release selection and eviction policy are preserved. |
+| Null leaf index | A nonempty partition directory has at least one positive-length leaf. Iterator creation allocates both leaf buffers or fails. The leaf loader now rejects missing buffers or an out-of-range leaf number. A positive block count also requires a destination index. |
+| Uninitialized filter region | A valid empty index cannot be a leaf referenced by a nonempty directory. The parser now initializes its count and filter region explicitly for empty success and also checks the index size and offset order before reading. |
+
+Rerunning V157's Clang 14.0.6 analyzer command over all 29 translation
+units with both codec paths defined produced zero diagnostics. GCC
+12.2 Debug with both codecs enabled passed 39/39 under ASan/UBSan/LSan
+in 18.05 seconds and 9/9 concurrency tests under TSan in 1.31 seconds
+using the V156 configurations. Codec-disabled Clang Release passed
+40/40 in 1.51 seconds. The sanitizer builds exclude the installed SDK case.
+
+The native deterministic mutator constructs small valid binary
+fixtures with the production writers. Each round runs six targets
+with capped input sizes. It mixes unchanged, truncated and bit-mutated
+inputs and recomputes checksums on selected mutations to exercise
+semantic validation. It checks round-trip encoding for records,
+whole-frame WAL replay, bounded catalog/configuration results, and SSTable
+block verification in both layouts. The CTest default runs 256 rounds.
+
+```sh
+export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
+export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+/tmp/p85/tests/fastdb_format_fuzz 0xc2476a19 20000
+/tmp/p85/tests/fastdb_format_fuzz 0x74c1e8af 20000
+```
+
+| Native target | Accepted with `0xc2476a19` | Accepted with `0x74c1e8af` |
+|---|---:|---:|
+| Record | 8,666 | 8,795 |
+| Manifest | 1,992 | 1,962 |
+| WAL | 7,977 | 7,874 |
+| Flat SSTable and blocks | 4,770 | 4,687 |
+| Partitioned SSTable and blocks | 4,727 | 4,675 |
+| Configuration | 9,163 | 9,317 |
+
+The two sanitizer runs took 0.70 and 0.77 seconds in Linux Docker tmpfs.
+All 240,000 cases completed with expected statuses. The rejected count
+for each column and target is 20,000 minus its accepted count. Clang
+Release replayed the same seeds with identical counts for all targets.
+No sanitizer report or failing input required a new regression corpus.
+
+Go 1.27.4 used the V156 fresh SDK setup, with the Go source copied into
+a disposable writable tmpfs so the fuzz runner could save a failing
+input. `gofmt`, `go vet ./...`, and `go test -race -count=1 ./...` passed
+including eight tested packages. Both fuzz targets replay their built-in
+corpora under normal `go test`. Corpus mutations use fixed PCG seeds
+`(0x818f042a, 0x52e06cdd)` for document parsing and
+`(0x5924c71f, 0xdf2230ae)` for HTTP request decoding. Coverage-guided
+mutation order is managed by Go and may vary across invocations. The
+runner limits payload length to 4,096 bytes and uses one worker.
+
+```sh
+go test ./server/documents -run '^$' -fuzz '^FuzzDocumentInputs$' -fuzztime=10000x -parallel=1
+go test ./server/httpapi -run '^$' -fuzz '^FuzzKVScanRequestJSON$' -fuzztime=10000x -parallel=1
+```
+
+Document fuzzing passed 10,000 executions with 133 baseline entries
+and 25 new coverage inputs. HTTP fuzzing passed 10,015 executions with
+118 baseline entries and 33 new coverage inputs. The document target
+exercises strict JSON, query limits and JSON Patch decode. The HTTP
+target checks typed scan request decoding and distinct malformed and
+oversized-body responses. No failing input was generated in either run.

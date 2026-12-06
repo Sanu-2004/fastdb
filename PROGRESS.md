@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `156d998` / `main`. V156 verifies sanitizer and Go runs. V157 records static analyzer diagnostics.
+**Last verified base commit / branch:** `5d1d518` / `main`. V158 verifies analyzer triage, sanitizers and fuzzing.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.5 — sanitizers, static analysis, Go race and fuzzing.
+**Next task:** P8.6 — security review and defensive regression tests.
 
 ## 1. How to use this file
 
@@ -181,7 +181,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.2 | Million-operation differential run, reproducible seed and result; snapshot/TTL/batch coverage. | DONE | V150 verifies the independent model and V151 passes 1,200,000 steps with seed `0x4d595df4` across all three modes. |
 | P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | DONE | V153 verifies 4,194,304 concurrent batches and a two-input 12,667,372-byte merge under a 1 MiB engine cap. Resource measurements, atomic backpressure and exact reopen checks passed. |
 | P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | DONE | V155 reruns the publication, recovery and fault suites and adds synchronous/async WAL rotation cases in both persistent modes. EIO, ENOSPC, EINTR, fencing and exact recovery verified. Host power-loss validation remains open. |
-| P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | IN_PROGRESS | V156 passes native sanitizer profiles and Go race/vet. V157 flags three static analyzer paths for triage. Decoder and API fuzz corpora and runs remain. |
+| P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | DONE | V158 resolves all three V157 diagnostics, verifies sanitizer and Go race/vet suites, and records two seeded native runs plus two Go parser fuzz campaigns. |
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | TODO | — |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | TODO | — |
 | P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | TODO | — |
@@ -205,7 +205,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G07 | Fault injection and process-kill recovery; acknowledged durable state retained | PASS | V155 verifies 21 recovery and 17 fault cases on overlayfs, including synchronous/async WAL rotation, returned EIO and ENOSPC, and reopen with the acknowledged durable state intact. |
 | G08 | 1M-operation differential run with seed and reference model | PASS | V151 passed 400,000 model steps per storage mode in 33.09 seconds. |
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | PASS | V153 passed sustained concurrent LSM load and the two-input merge on tmpfs and overlayfs. |
-| G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V156 verifies current native sanitizer suites and Go race/vet. V157 found three static analyzer warnings. Static triage and fuzz verification remain open. |
+| G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | PASS | V158 passed sanitizer suites, Go race/vet, all 29 analyzer units with zero diagnostics, 240,000 sanitizer-instrumented native fuzz cases and 20,015 Go fuzz executions. |
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | PASS | V109–V127 verify real HTTP/native integration, documented replies, request and transfer errors, cgo checks, the docs browser and five language examples. |
@@ -380,6 +380,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V155 | 2026-12-06 / P8.4 release matrix on `18ddd49` with extended fixture | GCC Release and Clang Debug full suites on tmpfs. Five WAL rotation repeats and recovery/fault labels on Linux overlayfs. [Commands and coverage map](docs/verification/NATIVE_CHECKPOINT.md#p84-crash-recovery-and-filesystem-fault-matrix-v155). | PASS | 39/39 per full suite, 21/21 recovery and 17/17 fault on overlayfs. Focused repeats passed 100 process kills and 80 returned-fault scenarios across both persistent modes, including modeled loss of an acknowledged async tail. |
 | V156 | 2026-12-06 / P8.5 sanitizer starter at `156d998` | Linux Docker GCC Debug ASan/UBSan/LSan and TSan. Go 1.27.4 vet and race using a fresh native SDK. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p85-native-sanitizers-and-go-race-starter-v156). | PASS | ASan/UBSan/LSan passed 38/38. TSan passed 9/9. Go vet and the race run across eight packages passed. |
 | V157 | 2026-12-06 / P8.5 static analyzer baseline at `156d998` | Clang 14.0.6 analyzed 29 production translation units with both codec paths enabled. [Command and diagnostics](docs/verification/NATIVE_CHECKPOINT.md#p85-static-analyzer-baseline-v157). | FAIL | Analyzer exited 0 with three unresolved warnings in eviction and SSTable reading. No corresponding runtime failure reproduced in V156. |
+| V158 | 2026-12-06 / P8.5 completion on `5d1d518` with tests and reader checks | Test-first eviction/SSTable regressions, GCC ASan/UBSan/LSan and TSan, Clang Release and static analysis, Go vet/race, native seed replays and Go fuzz. [Commands, triage and seed results](docs/verification/NATIVE_CHECKPOINT.md#p85-analyzer-triage-and-fuzz-verification-v158). | PASS | 40/40 Clang Release, 39/39 ASan/UBSan/LSan, 9/9 TSan. Zero warnings in 29 analyzer units. Both native seeds passed 120,000 cases each and gave identical results on replay. Go campaigns passed 10,000 document and 10,015 HTTP executions. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1172,14 +1173,20 @@ These are deliberate boundaries, not completed features:
 - Pushed P8.4 as `156d998`. V156 passed the full instrumented address/undefined/leak suite, all TSan concurrency tests with the recorded WSL2 workaround, and current Go vet and race checks against a fresh native SDK.
 - V157 completed the static analyzer run. It reported one eviction null-dereference path and two SSTable reader paths. No diagnostics were suppressed. P8.5 remains IN_PROGRESS for triage and reproducible fuzz coverage.
 
+### Session 110 — 2026-12-06 — Complete analyzer triage and fuzz verification
+
+- Reproduced all V157 diagnostics and verified the unmodified checkpoint. Added exact-budget eviction, empty-checkpoint and inconsistent leaf tests first. The empty fixture initially used the normal SSTable finalizer and was corrected to use the checkpoint finalizer.
+- Documented why an eviction victim must exist when the installed tree exceeds a fitted PUT set, and asserted the invariant in Debug. SSTable parsing now checks reader bounds and initializes outputs explicitly. All three diagnostics cleared on the full analyzer rerun.
+- V158 passed native sanitizer, Clang and Go race/vet profiles. Added a deterministic native format/config mutation harness and two Go input fuzz targets with reproducible seed corpora. Both native seeds repeated with identical target counts under Clang. No failing corpus input was found. P8.5 is DONE and G10 passed.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.5.
-- **Next action:** Triage V157 by checking the eviction write-set budget invariant in `enforce_live_capacity` and the partition-directory and empty-index invariants in `parse_blocks` and `load_leaf`. Add regression cases before fixing reachable defects. Then add bounded WAL, manifest, SSTable/block/record and config fuzz harnesses with reproducible seeds and corpora, plus applicable document/API cases.
-- **Next commands:** Rerun the V157 Clang command first on `src/core/engine.c` and `src/storage/sstable_reader.c`. Run `ctest --test-dir <build> -R '^fastdb_(eviction|sstable_reader|sstable_codec)$' --output-on-failure --no-tests=error` with any regression changes and repeat V156 afterward. Record whether each warning is resolved or proved unreachable and run the full analyzer pass again.
-- **Last verified good checkpoint:** V156 sanitizer and Go tests on `156d998`, and V155 release crash/fault matrix. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p85-native-sanitizers-and-go-race-starter-v156) records commands and outcomes. V157 is an open analyzer finding baseline.
-- **Working-tree state:** V156–V157 add verification records. Confirm with `git status --short --branch`.
+- **Next task ID:** P8.6.
+- **Next action:** Start with defensive tests for the authenticated HTTP origin and authority boundary. Then audit the route/grant matrix, limits, telemetry redaction and deployment security against AGENTS.md, using G14's prior evidence to avoid redundant coverage.
+- **Next commands:** Build and install a fresh native SDK using V156's Docker setup, run the new focused HTTP test, then run `go vet ./...` and `go test -race -count=1 ./...`.
+- **Last verified good checkpoint:** V158 analyzer triage and fuzz verification. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p85-analyzer-triage-and-fuzz-verification-v158) records commands and outcomes.
+- **Working-tree state:** V158 includes reader checks, a Debug eviction invariant, targeted tests and fuzz harnesses. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

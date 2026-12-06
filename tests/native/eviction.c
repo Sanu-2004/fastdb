@@ -152,6 +152,38 @@ static void transient_headroom(size_t capacity)
     fastdb_options_destroy(options);
 }
 
+static void staged_write_set_fits(FastDBEvictionPolicy policy, size_t capacity)
+{
+    FastDBOptions *options = cache_options(policy, capacity);
+    FastDB *db;
+    OK(fastdb_open(options, &db));
+    OK(fastdb_put(db, "a", 1, "v", 1));
+    OK(fastdb_put(db, "b", 1, "v", 1));
+
+    FastDBBatch *batch;
+    OK(fastdb_batch_create(options, &batch));
+    OK(fastdb_batch_put(batch, "a", 1, "superseded", 10));
+    OK(fastdb_batch_put(batch, "a", 1, "v", 1));
+    OK(fastdb_batch_put(batch, "c", 1, "v", 1));
+    OK(fastdb_batch_commit(db, batch));
+    fastdb_batch_destroy(batch);
+    expect_value(db, a, value, 4);
+    expect_missing(db, b);
+    expect_value(db, c, value, 5);
+
+    OK(fastdb_batch_create(options, &batch));
+    OK(fastdb_batch_delete(batch, "a", 1));
+    OK(fastdb_batch_put(batch, "b", 1, "v", 1));
+    OK(fastdb_batch_put(batch, "c", 1, "v", 1));
+    OK(fastdb_batch_commit(db, batch));
+    fastdb_batch_destroy(batch);
+    expect_missing(db, a);
+    expect_value(db, b, value, 7);
+    expect_value(db, c, value, 8);
+    OK(fastdb_close(db));
+    fastdb_options_destroy(options);
+}
+
 static void validate_configuration(size_t capacity)
 {
     char path[] = "/tmp/fastdb-eviction.XXXXXXXX";
@@ -177,6 +209,9 @@ static void validate_configuration(size_t capacity)
 int main(void)
 {
     size_t capacity = 2 * entry_charge();
+    staged_write_set_fits(FASTDB_EVICTION_FIFO, capacity);
+    staged_write_set_fits(FASTDB_EVICTION_LRU, capacity);
+    staged_write_set_fits(FASTDB_EVICTION_LFU, capacity);
     validate_configuration(capacity);
     policy_order(FASTDB_EVICTION_FIFO, capacity);
     policy_order(FASTDB_EVICTION_LRU, capacity);

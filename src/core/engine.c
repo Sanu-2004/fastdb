@@ -2,6 +2,7 @@
 #include "block_codec.h"
 #include "monotonic.h"
 
+#include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1149,6 +1150,7 @@ static void enforce_live_capacity(FastDB *db, const Eviction *cache)
         EvictionVictim victim = {0};
         select_victim(db->tree.root, cache->policy, db->sequence, &victim);
         /* The new PUT set fits on its own, so any excess has a pre-commit victim. */
+        assert(victim.node != NULL);
         fdb_tree_delete(&db->tree, victim.node->record.key);
     }
 }
