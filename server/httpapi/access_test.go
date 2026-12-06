@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,4 +206,66 @@ func TestAuthenticatedTLSRequiresPairAndEnforcesOrigin(t *testing.T) {
 	got, err = client.Do(bad)
 	check(t, err)
 	assertHTTP(t, got, 403, "forbidden")
+}
+
+func TestOriginAndAuthorityBeforeAuthenticatedMutations(t *testing.T) {
+	config, admin := authConfig(t)
+	s, err := Open(config)
+	check(t, err)
+	t.Cleanup(func() { check(t, s.Shutdown(context.Background())) })
+	const local = "127.0.0.1:8080"
+	const foreign = "outside.invalid"
+	const path = "/api/v1/databases"
+	const body = `{"name":"origin-check","mode":"memory"}`
+	cases := []struct {
+		name, scheme, host string
+		origins            []string
+		bearerHeaders      int
+		wantStatus         int
+		wantError          string
+	}{
+		{"forwarded authority", "https", local, []string{"https://" + foreign}, 1, 403, "forbidden"},
+		{"forwarded scheme", "http", local, []string{"https://" + local}, 1, 403, "forbidden"},
+		{"non-loopback cleartext authority", "http", foreign, nil, 1, 403, "forbidden"},
+		{"duplicate origin", "https", local, []string{"https://" + local, "https://" + local}, 1, 403, "forbidden"},
+		{"opaque origin", "https", local, []string{"null"}, 1, 403, "forbidden"},
+		{"matching origin without bearer", "https", local, []string{"https://" + local}, 0, 401, "unauthorized"},
+		{"duplicate bearer", "https", local, []string{"https://" + local}, 2, 401, "unauthorized"},
+	}
+	request := func(scheme, host string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, scheme+"://"+host+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		return r
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			r := request(test.scheme, test.host)
+			r.Header.Set("Forwarded", `for=127.0.0.1;proto=https;host=outside.invalid`)
+			r.Header.Set("X-Forwarded-Host", foreign)
+			r.Header.Set("X-Forwarded-Proto", "https")
+			for _, origin := range test.origins {
+				r.Header.Add("Origin", origin)
+			}
+			for i := 0; i < test.bearerHeaders; i++ {
+				r.Header.Add("Authorization", "Bearer "+admin)
+			}
+			recorder := httptest.NewRecorder()
+			s.http.Handler.ServeHTTP(recorder, r)
+			if recorder.Header().Get("Access-Control-Allow-Origin") != "" || strings.Contains(recorder.Body.String(), admin) {
+				t.Fatal("rejection exposed cross-origin access or a credential")
+			}
+			assertHTTP(t, recorder.Result(), test.wantStatus, test.wantError)
+		})
+	}
+
+	// Reuse the same name to detect any side effect from a rejected request.
+	r := request("https", local)
+	r.Header.Set("Origin", "https://"+local)
+	r.Header.Set("Authorization", "Bearer "+admin)
+	recorder := httptest.NewRecorder()
+	s.http.Handler.ServeHTTP(recorder, r)
+	created := readResponse[apiDatabaseFixture](t, recorder.Result(), http.StatusCreated)
+	if created.Name != "origin-check" {
+		t.Fatalf("created database %q", created.Name)
+	}
 }

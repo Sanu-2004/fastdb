@@ -18,13 +18,16 @@ These credentials use random keys and a bearer header for every request.
 Keep the clear key in the caller's secret store or in memory during an
 interactive browser session. [Provisioning and permission reference](../server/httpapi/README.md#bootstrap-administrator-access)
 
-The HTTP API checks the supplied Origin against the request's actual
-scheme and authority and refuses cross-origin requests. Browser clients
-send the bearer key explicitly. Authentication uses no ambient cookie
-credentials. Responses set no-store cache control, avoid referrers and
-disallow framing. Health and readiness expose status alone and are public
-on the configured listener. All versioned routes authenticate before
-dispatch and scoped routes also check the corresponding grant.
+The HTTP API accepts a single Origin header when it exactly matches the
+request's scheme and authority. It rejects opaque or repeated origins.
+Cleartext requests also require a loopback authority. `Forwarded`,
+`X-Forwarded-Host` and `X-Forwarded-Proto` cannot change these decisions.
+Browser clients send one explicit bearer header. Authentication uses no
+ambient cookie credentials. Responses set no-store cache control, avoid
+referrers and disallow framing. Health and readiness expose status alone
+and are public on the configured listener. All versioned routes
+authenticate before dispatch and scoped routes also check the
+corresponding grant.
 
 Only the service account and trusted operators should be able to write
 the registry root, its ancestors or the TLS private key files. FastDB

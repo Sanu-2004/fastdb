@@ -4465,3 +4465,41 @@ and 25 new coverage inputs. HTTP fuzzing passed 10,015 executions with
 exercises strict JSON, query limits and JSON Patch decode. The HTTP
 target checks typed scan request decoding and distinct malformed and
 oversized-body responses. No failing input was generated in either run.
+
+### P8.6 authenticated origin and authority starter (V159)
+
+Added a handler integration test to `46e512b` and ran it against the
+existing authorization code. It uses authenticated configuration, a
+private disposable registry, and the real database creation route.
+The Go request recorder sets the HTTPS request state for the TLS cases.
+The prior V117 and V147 runs verify the live TLS transport.
+
+| Request condition | Expected result |
+|---|---|
+| Foreign origin with matching spoofed forwarded authority | `403 forbidden` |
+| HTTPS origin on a cleartext request with forwarded HTTPS scheme | `403 forbidden` |
+| Non-loopback cleartext authority | `403 forbidden` |
+| Repeated or opaque origin | `403 forbidden` |
+| Matching origin with no bearer or two bearer headers | `401 unauthorized` |
+| Matching origin with exactly one valid bearer | `201 Created` |
+
+Every denied response lacks `Access-Control-Allow-Origin` and omits
+the fixture key. The accepted request reuses the same database name
+to prove the earlier denials left no database behind. The security
+guide describes the direct origin and authority rules explicitly.
+
+Using Go 1.27.4 and a fresh native SDK as in V156, ran the following
+commands against the read-only checkout in offline Linux Docker.
+
+```sh
+test -z "$(gofmt -l server/httpapi/access_test.go)"
+go test ./server/httpapi -run '^TestOriginAndAuthorityBeforeAuthenticatedMutations$' -count=5 -v
+go vet ./...
+go test -race -count=1 ./...
+```
+
+All five focused executions passed in 0.032 seconds (35 verified
+denials and five successful same-origin creations). Formatting, vet
+and the full Go race suite passed across eight tested packages. No
+production server change was needed for this boundary. The broader
+route/grant, resource and deployment review remains in P8.6.
