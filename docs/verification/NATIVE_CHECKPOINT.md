@@ -4796,3 +4796,40 @@ engine bytes, 2,080 KiB peak RSS and nine pinned FDs. Recovery passed
 seeds passed 20,000 rounds across six targets each. In the verified Go
 image, `-fuzztime=20000x -parallel=2` passed 20,021 executions on
 `FuzzDocumentInputs` and 20,013 on `FuzzKVScanRequestJSON`.
+
+### P8.9 hosted release matrix (V167)
+
+The first expanded [push run](https://github.com/Sanu-2004/fastdb/actions/runs/47637716277)
+at `f5272d3` completed successfully. Each of the eight GCC and Clang
+profiles passed 40/40 CTest cases. ASan/UBSan/LSan passed 39/39 and
+TSan passed 9/9. Recovery, fault and native benchmark smoke reruns
+passed 21/21, 17/17 and 1/1. The integration job passed 25 Studio
+client checks, 24 browser checks and the trusted HTTPS Compose smoke.
+The separate package job built the SDK and server archives, verified
+both checksums, ran C clients with the relocated SDK, and fetched the
+packaged server's OpenAPI and Studio assets.
+
+The [first manual run](https://github.com/Sanu-2004/fastdb/actions/runs/47637732072)
+also completed. It exercised the same job conditions as the weekly
+schedule. Both native seeds passed 20,000 rounds per target, and Go fuzz
+completed 20,000 document and 20,024 HTTP executions. The differential
+model passed in all three modes. The 4,194,304 synchronous LSM batches
+took 410.911 seconds on the runner filesystem, and the large merge passed.
+The package smoke passed and the artifact upload was skipped.
+
+At `77c37a8`, the revised [push run](https://github.com/Sanu-2004/fastdb/actions/runs/47638306715)
+passed all 12 applicable jobs and skipped the two scheduled jobs. The
+[manual run](https://github.com/Sanu-2004/fastdb/actions/runs/47638321385)
+passed all 14 jobs. The scheduled stress dataset used a 512 MiB tmpfs.
+It passed 1.2 million model steps, 4,194,304 synchronous batches with
+32,768 scans in 27.407 seconds at 1,864 KiB peak RSS, and the same
+12,667,372-byte merge. The corresponding local LSM phase took 22.212
+seconds. Both hosted artifact checks succeeded and the upload step
+skipped under the owner gate. The fault and recovery labels ran on the
+runner filesystem.
+
+The locally retained copies for `f5272d3` are in
+`build/release-f5272d3`. The SDK archive is 467,892 bytes with SHA-256
+`c303ddf7b915389e47b510895092394a68247670e3c7437c7a76b3532429e57f`.
+The server archive is 7,870,778 bytes with SHA-256
+`1f32d6d77f7eb874a35b5e61d32603c8a470dcf26842273d200ef3add20d693a`.

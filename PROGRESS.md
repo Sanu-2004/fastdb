@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `907d392` / `main`. V165 verifies the server and Studio artifacts, installed integration examples, trusted Compose restart and documentation.
+**Last verified base commit / branch:** `77c37a8` / `main`. V167 verifies hosted CI, versioned candidates and the extended workload jobs.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.9 — CI workflows, scheduled verification and versioned release artifacts.
+**Next task:** P8.10 — engineering report and final acceptance audit.
 
 ## 1. How to use this file
 
@@ -185,8 +185,8 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | DONE | V159–V160 verify origin, a 74-operation grant matrix, wire-level limits and redacted diagnostics, plus current secure Compose behavior and persistence. |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | DONE | V085 and V161 cover native profiles and matched native sync/group commit. V162 records authenticated binary CAS and revision-guarded PATCH across both persistent modes, with raw samples and exact recovered values. |
 | P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | DONE | V163 verifies the relocated SDK, installed CLI and supported synthetic migration. V164 verifies backup and logical transfer across restart. V165 verifies packaged server and Studio builds, integration examples, trusted Compose and release documentation. B002 and B003 track owner decisions on licensing and real legacy data. |
-| P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | IN_PROGRESS | V166 adds and tests the workflow contract, extended workloads and release candidates locally. Hosted matrix and workflow dispatch verification remain. |
-| P8.10 | Engineering report, unresolved risk review, independent-review recommendations and final acceptance audit. | TODO | — |
+| P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | DONE | V166 verifies local integration, extended workloads and archives. V167 verifies the hosted matrix, two sanitizer jobs, server/Studio/Compose integration, artifact staging and manual runs of the scheduled stress and fuzz jobs. Candidate redistribution remains subject to B002. |
+| P8.10 | Engineering report, unresolved risk review, independent-review recommendations and final acceptance audit. | IN_PROGRESS | V168 starts the engineering report with an evidence map, deployment guidance and remaining risks. Final gate-by-gate acceptance review remains. |
 
 **P8 exit gate:** Every required task verified or explicitly reported unmet; no false production-ready claim. Owner decides whether to deploy.
 
@@ -214,8 +214,8 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V165 verifies the production build, strict TypeScript checks, 25 client tests and 24/24 live browser tests. V145 also ran the browser suite twice. |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V165 rebuilds the default runtime and verifies trusted HTTPS, authenticated same-origin Studio, readiness, graceful restart and named-volume recovery. V147 also verifies the dual-codec image. |
 | G18 | Actual reproducible benchmarks and documented resource/latency results | PASS | V085, V161 and V162 record native, authenticated REST and guarded document workloads, paired durability results, resource measurements and raw artifacts. |
-| G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | — |
-| G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | — |
+| G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | V167 verifies hosted CI and candidate artifacts. Final engineering report acceptance audit is part of P8.10. |
+| G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | V168 records the initial risk inventory. The final gate and independent-review scoping audit remains. |
 
 ## 5. Executed command and evidence log
 
@@ -389,6 +389,8 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V164 | 2026-12-06 / P8.8 recovery drill on `7c0df8f` with new Go test | Authenticated physical backup/restore and raw streaming export/import with restart, continued writes, vet and race. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164). | PASS | Six LSM/persistent-memory drills passed. Physical restore matched the exact raw snapshot and preserved metadata. Incomplete streams applied nothing. Continued writes on both recovery targets survived the second restart. Vet and eight Go race packages passed. |
 | V165 | 2026-12-06 / P8.8 artifact checks on `907d392` | Default Docker release build, Go checks, installed integration examples, interactive API docs, production Studio, trusted Compose smoke, screenshots and documentation links. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-server-studio-and-documentation-artifacts-v165). | PASS | Native 40/40. Eight Go packages passed regular, five race repetitions and cgocheck2 tests. OpenAPI and all six example variants passed. Studio passed 25 client and 24 live Chromium tests. Compose restart retained both persistent modes. Two synthetic Studio screenshots inspected and 36 local links resolved. |
 | V166 | 2026-12-06 / P8.9 workflow and candidate staging on `f8be88e` with new CI and packaging tests | Test-first checks, actionlint, local candidate relocation and runtime, Compose, scheduled workloads in Docker. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p89-ci-wiring-and-local-release-candidates-v166). | PASS | Corrected the verifier for Debian Python, then both archives passed checksum, relocation, dependency notice and live-server checks. The million-step model, 4,194,304 LSM batches, bounded merge, 21 recovery and 17 fault cases passed. Native fuzz ran 240,000 target checks, Go fuzz ran 40,034 executions, and ASan/UBSan/LSan passed 39/39. |
+| V167 | 2026-12-06 / P8.9 hosted verification on `f5272d3` and `77c37a8` | Hosted push and manual dispatch, native profiles, sanitizers, Docker integration, archive staging and extended workloads. [Run links and results](docs/verification/NATIVE_CHECKPOINT.md#p89-hosted-release-matrix-v167). | PASS | Eight 40-case profiles, 39 address-sanitized cases, nine TSan cases, production integration and archive checks passed. The manual dispatch exercised the stress and fuzz jobs and the tmpfs stress profile passed on the revised workflow. |
+| V168 | 2026-12-06 / P8.10 report starter on `77c37a8` | Check report sections, risk entries, relative links and installed artifact documentation. [Starter report](docs/ENGINEERING_REPORT.md). | PASS | The report check failed before the report existed. Required sections and risk entries passed afterward, and 53 relative links resolved across four documents. Both archives included an exact copy of the report and passed the relocated-client, live-server and SHA-256 checks. Final acceptance remains pending. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1230,14 +1232,19 @@ These are deliberate boundaries, not completed features:
 - V166 verified the stress, fuzz, Compose, and archive contracts locally. Artifact upload is guarded by B002 and owner opt-in. Hosted workflow execution remains the next check.
 - The first hosted stress run used the runner filesystem for 4,194,304 synchronous batches and was still running well after the measured tmpfs workload. Added a test-first check for an isolated 512 MiB tmpfs. The revised workload passed locally, including the 1.2-million-step model and large merge. The LSM batch phase took 22.212 seconds. The mandatory hosted fault and recovery tests exercise the runner filesystem.
 
+### Session 119 — 2026-12-06 — Complete hosted CI and start acceptance review
+
+- Pushed the CI and packaging implementation as `f5272d3` and the stress isolation change as `77c37a8`. V167 verifies the hosted push and manual gates and the revised scheduled workloads. Distribution remains gated by B002. P8.9 is DONE.
+- Started the report in `docs/ENGINEERING_REPORT.md` with original defects, implemented invariants, measured evidence, operations and an initial risk inventory. V168 checked the contents and document links. P8.10 is IN_PROGRESS.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.9.
-- **Next action:** Verify GitHub's native matrix, integration and package jobs and dispatch the extended stress/fuzz workflow. Record the hosted run IDs and conclusions before closing P8.9. Start the engineering report and risk review in P8.10.
-- **Next commands:** Use `gh run list --workflow native.yml --branch main` to inspect the pushed checkpoint. Use `gh workflow run native.yml --ref main` to exercise the scheduled jobs without waiting for their weekly trigger.
-- **Last verified good checkpoint:** V166 local CI wiring and archive checks, including extended stress/fuzz and Compose. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p89-ci-wiring-and-local-release-candidates-v166) records commands and outcomes.
-- **Working-tree state:** V166 adds changes to the workflows, package script, Docker test and staging stages, lint dependencies, contract checks and supporting docs.
+- **Next task ID:** P8.10.
+- **Next action:** Complete the engineering report by tracing G01 through G20 to current evidence, reconciling stale or incomplete claims, and reviewing the risk inventory and independent review scope. Qualify any release-readiness conclusion on real workload, backup and target-filesystem power-loss validation.
+- **Next commands:** Read `docs/ENGINEERING_REPORT.md` and the release gate and blockers tables in this ledger. Use `gh run view 47638321385` to inspect the latest manual verification. Reuse the commands linked by each gate for any stale evidence revealed by the audit.
+- **Last verified good checkpoint:** V167 hosted CI, archived release candidates and extended workload jobs, plus V168 report structure and links. [CI verification](docs/verification/NATIVE_CHECKPOINT.md#p89-hosted-release-matrix-v167) records GitHub runs and outcomes.
+- **Working-tree state:** The tested workflow revision is `77c37a8`. V168 adds the engineering report and final-review handoff.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 
