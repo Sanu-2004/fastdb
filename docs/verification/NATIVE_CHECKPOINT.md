@@ -4314,3 +4314,76 @@ Overlayfs passed five focused repeats in 7.54 seconds (100 process kills
 and 80 returned-fault scenarios), then 21/21 recovery tests in 21.72
 seconds and 17/17 fault tests in 5.24 seconds. The full tmpfs suites
 passed 39/39 each. GCC took 1.67 seconds and Clang took 2.43 seconds.
+
+### P8.5 native sanitizers and Go race starter (V156)
+
+Built `156d998` from a read-only checkout in separate Linux Docker
+containers. GCC 12.2.0 Debug used both codecs and tmpfs. For `address`,
+the build enables address and undefined behavior instrumentation, and
+the runtime enables leak detection. The installed SDK consumer test
+is registered only for an uninstrumented build.
+
+```sh
+profile() {
+    CC=gcc cmake -S . -B /tmp/p85 -DCMAKE_BUILD_TYPE=Debug \
+        -DFASTDB_SANITIZER="$1" -DCMAKE_EXE_LINKER_FLAGS=-no-pie \
+        -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON &&
+    cmake --build /tmp/p85 --parallel 4
+}
+# Run each profile in its own container.
+profile address
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+    ctest --test-dir /tmp/p85 --output-on-failure --no-tests=error
+profile thread
+TSAN_OPTIONS=halt_on_error=1 setarch x86_64 -R ctest --test-dir /tmp/p85 \
+    -L concurrency --output-on-failure --no-tests=error
+```
+
+ASan/UBSan/LSan passed 38/38 in 17.78 seconds. TSan passed 9/9 in
+1.15 seconds using V062's per-process address-layout workaround and
+`--security-opt seccomp=unconfined` in the network-disabled container.
+
+Go 1.27.4 reused only the toolchain and module cache in the local
+`fastdb-go-test:p710` image. It linked a fresh SDK built from `156d998`.
+The first `bash -lc` invocation reset the image's `PATH` and did not
+find Go. The successful rerun used `bash -c` and the image's environment.
+
+```sh
+CC=gcc cmake -S . -B /tmp/go-native -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/tmp/sdk -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=OFF
+cmake --build /tmp/go-native --parallel 4
+cmake --install /tmp/go-native
+export GOCACHE=/tmp/go-cache CGO_CFLAGS=-I/tmp/sdk/include \
+    CGO_LDFLAGS=-L/tmp/sdk/lib LD_LIBRARY_PATH=/tmp/sdk/lib
+go vet ./...
+time -p go test -race -count=1 ./...
+```
+
+`go vet` exited 0. The race run passed eight packages in 34.68 seconds
+elapsed, including build time. The Go examples package had no tests.
+
+### P8.5 static analyzer baseline (V157)
+
+Ran Clang 14.0.6 in the same local Linux toolchain image with both
+codec paths defined. All 29 native production translation units were
+analyzed. The driver exited 0 and reported three diagnostics, so the
+clean static analysis check remains open.
+
+```sh
+for file in src/core/*.c src/storage/*.c cli/*.c benchmarks/*.c; do
+    clang --analyze -Werror -Xanalyzer -analyzer-output=text -std=c17 \
+        -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 \
+        -DFASTDB_VERSION_STRING=__FILE__ -DFASTDB_HAVE_LZ4=1 -DFASTDB_HAVE_ZSTD=1 \
+        -Iinclude -Isrc -Isrc/core -Isrc/storage "$file"
+done
+```
+
+| Location on `156d998` | Diagnostic | Path to verify |
+|---|---|---|
+| `src/core/engine.c:1152` | `core.NullDereference` on `victim.node` | Trace the staged PUT budget and sequence ordering through eviction after publication. |
+| `src/storage/sstable_reader.c:306` | `core.NullDereference` on `index[i]` | Trace nonempty partition directories, `max_leaf_bytes` and successful leaf buffer allocation. |
+| `src/storage/sstable_reader.c:552` | `core.UndefinedBinaryOperatorResult` on `filters.size` | Trace the empty-index success branch in `parse_blocks` and whether it can reach `load_leaf`. |
+
+No corresponding runtime failure was reproduced in V156. Triage these
+paths and add regressions for reachable defects before clearing the
+baseline. Decoder and API fuzz corpora and runs remain open under P8.5.
