@@ -131,6 +131,12 @@ The installed targets are `FastDB::static` and `FastDB::shared`. See
 [ownership and concurrency](docs/CONCURRENCY.md), and
 [configuration limits](docs/CONFIGURATION.md).
 
+The SDK's relative library, header and CMake directories can move to a
+new prefix together. With the tools present at their configured install
+directory, CMake also exposes `FastDB::fastdb-cli`,
+`FastDB::fastdb-legacy-export` and `FastDB::fastdb-bench`. A C application
+can load the SDK while an absolute tools directory is staged separately.
+
 ## Go applications
 
 The [Go package](bindings/go/README.md) links to the native shared library

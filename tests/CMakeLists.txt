@@ -126,6 +126,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FASTDB_SANITIZER STREQUAL "none"
         AND NOT IS_ABSOLUTE "${fastdb_package_dir}" AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
     add_test(NAME fastdb_installed_package COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/installed_package.sh"
         "${CMAKE_COMMAND}" "${PROJECT_BINARY_DIR}" "$<CONFIG>" "${fastdb_package_dir}"
-        "${PROJECT_SOURCE_DIR}/examples/c" "${CMAKE_C_COMPILER}")
+        "${PROJECT_SOURCE_DIR}/examples/c" "${CMAKE_C_COMPILER}" "${CMAKE_INSTALL_BINDIR}")
     set_tests_properties(fastdb_installed_package PROPERTIES TIMEOUT 60 LABELS integration)
 endif()

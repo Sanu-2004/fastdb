@@ -4620,3 +4620,42 @@ complete measured rows and their native configuration.
 `go test -race -count=1 ./...` passed across eight tested Go packages
 against the final source and a fresh SDK in a separate Docker tmpfs
 run. The examples package contains no Go tests.
+
+### P8.8 relocated SDK and installed migration starter (V163)
+
+At `fe09390`, the baseline image passed the installed SDK, CLI and
+legacy-export cases 3/3. Extended the test first to move the staged SDK
+to a new prefix containing a space and execute the installed CLI and
+exporter. The first Clang Debug run with
+`-DCMAKE_INSTALL_BINDIR=/opt/fastdb-tools` failed during CMake import.
+`FastDB::fastdb-cli` referenced its final absolute path while the
+executables existed only under the isolated `DESTDIR` tree.
+
+The package now exports libraries and tools separately. Finding the
+library package loads the tool targets when the configured binaries
+are available. The relative-layout test explicitly checks that all
+three imported executable target names are retained. Both layouts run
+the installed CLI and legacy migration fixtures using their staged
+paths. The migration test checks source preservation, exact hexadecimal
+export, reopen of the imported replacement value, and refusal of
+unsupported, torn, and malformed legacy inputs.
+
+```sh
+# Fresh Linux Docker container for each profile.
+CC=gcc cmake -S . -B /tmp/sdk -DCMAKE_BUILD_TYPE=Release \
+    -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+# In the separate Clang container, configure instead with:
+CC=clang cmake -S . -B /tmp/sdk -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_INSTALL_BINDIR=/opt/fastdb-tools
+cmake --build /tmp/sdk --parallel 4
+ctest --test-dir /tmp/sdk -R '^fastdb_installed_package$' -V --no-tests=error
+ctest --test-dir /tmp/sdk --output-on-failure --no-tests=error
+```
+
+GCC 12.2 Release passed the focused test in 0.55 seconds and the full
+40-case suite in 1.53 seconds. Clang 14.0.6 Debug passed the focused
+test in 0.63 seconds and the full 40-case suite in 1.92 seconds. The
+workloads ran in network-disabled Linux Docker containers with the
+checkout read-only and build, install and data fixtures on tmpfs.
+Final server and Studio artifact verification, examples and the
+backup/restore and import/export drill remain open in P8.8.

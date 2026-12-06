@@ -99,11 +99,13 @@ add_executable(fastdb-bench benchmarks/main.c benchmarks/options.c)
 target_include_directories(fastdb-bench PRIVATE src/core)
 target_link_libraries(fastdb-bench PRIVATE fastdb_static fastdb_build_flags)
 
-install(TARGETS fastdb_static fastdb_shared fastdb-cli fastdb-legacy-export fastdb-bench EXPORT FastDBTargets)
+install(TARGETS fastdb_static fastdb_shared EXPORT FastDBTargets)
+install(TARGETS fastdb-cli fastdb-legacy-export fastdb-bench EXPORT FastDBToolTargets)
 install(DIRECTORY include/fastdb DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(FILES configs/native.schema.json DESTINATION "${CMAKE_INSTALL_DATADIR}/fastdb")
 set(fastdb_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/FastDB")
 install(EXPORT FastDBTargets NAMESPACE FastDB:: DESTINATION "${fastdb_package_dir}")
+install(EXPORT FastDBToolTargets NAMESPACE FastDB:: DESTINATION "${fastdb_package_dir}")
 configure_package_config_file(cmake/FastDBConfig.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/FastDBConfig.cmake" INSTALL_DESTINATION "${fastdb_package_dir}")
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/FastDBConfigVersion.cmake"
