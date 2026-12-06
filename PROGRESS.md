@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `f41d788` / `main`. V161 verifies the paired native durability benchmark starter.
+**Last verified base commit / branch:** `54361be` / `main`. V162 verifies the authenticated REST and guarded document PATCH benchmarks.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.7 — reproducible release benchmarks and measured comparisons.
+**Next task:** P8.8 — packaging, examples, documentation and recovery drills.
 
 ## 1. How to use this file
 
@@ -183,7 +183,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | DONE | V155 reruns the publication, recovery and fault suites and adds synchronous/async WAL rotation cases in both persistent modes. EIO, ENOSPC, EINTR, fencing and exact recovery verified. Host power-loss validation remains open. |
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | DONE | V158 resolves all three V157 diagnostics, verifies sanitizer and Go race/vet suites, and records two seeded native runs plus two Go parser fuzz campaigns. |
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | DONE | V159–V160 verify origin, a 74-operation grant matrix, wire-level limits and redacted diagnostics, plus current secure Compose behavior and persistence. |
-| P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | IN_PROGRESS | V161 records matched sync and group-commit workloads in both persistent modes. REST/document patch benchmarks and the broader profile matrix remain. |
+| P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | DONE | V085 and V161 cover native profiles and matched native sync/group commit. V162 records authenticated binary CAS and revision-guarded PATCH across both persistent modes, with raw samples and exact recovered values. |
 | P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | TODO | — |
 | P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | TODO | — |
 | P8.10 | Engineering report, unresolved risk review, independent-review recommendations and final acceptance audit. | TODO | — |
@@ -213,7 +213,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V145 production build, strict TypeScript checks, 25 client tests and 48/48 live browser runs. |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V160 rebuilds and verifies the current default runtime, TLS and isolation, graceful restart and storage recovery across container replacement. V147 also verifies the prior dual-codec image. |
-| G18 | Actual reproducible benchmarks and documented resource/latency results | NOT RUN | V085 records native baselines and V161 adds paired native durable-write comparisons with raw artifacts. The full gate awaits server/document benchmarks and remaining release workload coverage. |
+| G18 | Actual reproducible benchmarks and documented resource/latency results | PASS | V085, V161 and V162 record native, authenticated REST and guarded document workloads, paired durability results, resource measurements and raw artifacts. |
 | G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | — |
 | G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | — |
 
@@ -384,6 +384,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V159 | 2026-12-06 / P8.6 origin and authority starter on `46e512b` with test | Five authenticated origin/authority fixture repetitions, Go vet and full race using a fresh native SDK in Docker. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p86-authenticated-origin-and-authority-starter-v159). | PASS | 35 denials proved no credential reflection, CORS grant or database side effect. Five legitimate same-origin creations passed. Vet and race passed across eight packages. |
 | V160 | 2026-12-06 / P8.6 completion on `31bbcbc` with test extensions | Release grants, resource and redaction regressions, full Go vet/race, refreshed secure Compose TLS and persistence checks. [Commands and review coverage](docs/verification/NATIVE_CHECKPOINT.md#p86-release-security-verification-v160). | PASS | 74 anonymous and 165 insufficient-grant denials passed. Chunked 257-byte PUT was rejected with intact data and ETag. Ten focused tests and all eight Go race packages passed. Rebuilt Compose image passed isolation, credential redaction, TLS readiness and persistent volume reattachment. |
 | V161 | 2026-12-06 / P8.7 native benchmark starter on `f41d788` with paired runner | Test-first smoke, GCC Release and Docker full CTest, and three paired runs for each persistent mode on two-CPU Docker overlayfs. [Results](docs/BENCHMARKS.md#matched-native-durability-runs) and [raw rows](docs/verification/benchmarks/native-durability-v161.jsonl). | PASS | Both full suites passed 40/40. Twelve runs in 60.79 s measured 2,000 writes each with matching checksum, key/value sizes and WAL frame bytes. Sync measured 2,000 WAL syncs per run and group commit measured 1,000. |
+| V162 | 2026-12-06 / P8.7 HTTP benchmarks on `54361be` with the new Go fixture | Test-first contract, actual authenticated listener and fresh native SDK, three runs per workload/mode/policy, Go vet and full race. [Results](docs/BENCHMARKS.md#authenticated-rest-and-guarded-document-patch) and [raw samples](docs/verification/benchmarks/authenticated-rest-v162.jsonl). | PASS | 24 rows, 12,288 measured requests and 6,144 mutations. Both workloads verified stale refusal and exact reopen. All rows matched the final logical checksum. Go vet and race passed across eight tested packages. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1197,14 +1198,19 @@ These are deliberate boundaries, not completed features:
 - Pushed P8.6 as `f41d788`. Added the matched benchmark smoke first and reproduced the missing-driver failure. The driver interleaves sync and group-commit order across repetitions and fixes load, workers and data sizes within each pair.
 - V161 passed the smoke and both 40-test suites. Twelve overlayfs runs produced matching workload checksums and 264,000 WAL frame bytes per run. Group commit halved measured syncs and raised median throughput and P99 latency at two workers. Saved raw JSON Lines and the measured environment. P8.7 remains IN_PROGRESS for REST and document patch benchmarks and additional profiles.
 
+### Session 114 — 2026-12-06 — Complete authenticated REST and document benchmarks
+
+- Reverified the V161 native benchmark smoke and the raw row count and checksum. Added a driver contract test before implementation. The Go fixture uses a real loopback listener, a database-scoped bearer key, binary CAS or `If-Match` PATCH, and a published preload. It checks refusal of anonymous and stale requests and verifies all values and revisions after reopen.
+- V162 measured 24 matched runs and saved 12,288 samples. Go vet and the race suite passed against the final driver. P8.7 is DONE and G18 passed. The benchmarks report scoped local measurements and document the shared process RSS and workload differences.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.7.
-- **Next action:** Add a test-first authenticated benchmark for the actual HTTP listener and a revision-guarded document PATCH workload. Use identical preload, payload sizes, worker count and acknowledgment policy for comparable cases. Check returned revisions and final values, capture exact command/config and raw latency and resource results, and complete the profile review against AGENTS.md section 19 before closing P8.7 or G18.
-- **Next commands:** Reproduce the native smoke with `ctest --test-dir <build> -R '^fastdb_benchmark$' -V --no-tests=error`. For the server benchmark, install the C SDK and build the Go server in the V156 pinned offline toolchain, or build the `server-runtime` Docker target as in V160.
-- **Last verified good checkpoint:** V161 paired native benchmarks and 40/40 native tests, plus V160 release security. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p87-matched-native-durability-starter-v161) records commands and outcomes.
-- **Working-tree state:** V161 adds the native benchmark driver, smoke coverage and raw result rows. Confirm with `git status --short --branch`.
+- **Next task ID:** P8.8.
+- **Next action:** Reverify the installed native artifacts after moving the staged SDK to a distinct prefix. Exercise the installed CLI and offline migration on disposable legacy inputs. Then verify final server/Studio artifacts, integration examples and the backup/restore and import/export drill.
+- **Next commands:** Rebuild a Release SDK and run `ctest --test-dir <build> -R '^fastdb_(installed_package|cli|legacy_export)$' -V --no-tests=error`. Use V160 as the compiled server and Studio baseline.
+- **Last verified good checkpoint:** V162 authenticated REST and PATCH benchmarks, Go vet and race; V161 native suite and paired comparisons. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p87-authenticated-rest-and-document-benchmarks-v162) records commands and outcomes.
+- **Working-tree state:** V162 adds benchmark driver and contract tests, docs and raw samples. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

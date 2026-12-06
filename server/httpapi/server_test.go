@@ -20,7 +20,7 @@ import (
 	"github.com/Sanu-2004/fastdb/server/registry"
 )
 
-func check(t *testing.T, err error) {
+func check(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func status(t *testing.T, err, want error) {
 	}
 }
 
-func privateRoot(t *testing.T) string {
+func privateRoot(t testing.TB) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "data")
 	check(t, os.Mkdir(root, 0700))
@@ -55,7 +55,7 @@ func openTestServer(t *testing.T, maxConcurrent int) (*Server, string) {
 	return s, root
 }
 
-func startTestServer(t *testing.T, s *Server) (*http.Client, string, <-chan error) {
+func startTestServer(t testing.TB, s *Server) (*http.Client, string, <-chan error) {
 	t.Helper()
 	listener := &observedListener{Listener: s.listener, started: make(chan struct{})}
 	s.listener = listener

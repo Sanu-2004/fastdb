@@ -28,7 +28,7 @@ import (
 	fastdb "github.com/Sanu-2004/fastdb/bindings/go"
 )
 
-func authConfig(t *testing.T) (Config, string) {
+func authConfig(t testing.TB) (Config, string) {
 	t.Helper()
 	raw := bytes.Repeat([]byte{0x3b}, 32)
 	digest := sha256.Sum256(raw)

@@ -115,8 +115,9 @@ group syncs. Write and space amplification were 2.1163 and 1.4307.
 These runs are local native baselines using clean reopen and a warm
 filesystem cache. They are separate workloads with different guarantees,
 so use each as a baseline for its own configuration. Server and document
-patch benchmarks depend on those interfaces. Release-scale concurrent
-stress and physical I/O measurements remain open.
+patch benchmarks use the separate authenticated runs below. Release-scale
+concurrent stress is recorded in V153. Physical device I/O measurements
+remain open.
 
 ## Matched native durability runs
 
@@ -164,5 +165,70 @@ reopen time. [V161 JSON Lines](verification/benchmarks/native-durability-v161.js
 At this worker count and filesystem, group commit improved throughput
 and increased median run P99 latency. These are local synchronous
 acknowledgment measurements with clean reopen. Results depend on the
-storage stack, commit settings and concurrency. REST and document
-patch benchmarks remain open under P8.7.
+storage stack, commit settings and concurrency.
+
+## Authenticated REST and guarded document PATCH
+
+`BenchmarkAuthenticatedREST` uses the production Go server and native
+SDK over a real TCP loopback listener. Each run opens a fresh database
+and issues a write-scoped bearer key. The binary workload reads a key
+and submits a compare-and-swap using the returned revision. The document
+workload reads a document and sends a typed `$inc` PATCH with the returned
+`If-Match` ETag. Both fetch the current revision before every mutation.
+The binary value has an eight-byte counter and a 64-byte payload.
+Documents retain the same logical payload in JSON and have a numeric
+counter and a stable ID. Their wire sizes and validation costs differ.
+
+The workload uses two workers with disjoint sets of 16 records, seed
+`73021`, and 16 warmup GET/write pairs. Setup publishes the preload as
+an SSTable or checkpoint. Each measured pair validates the GET and the
+mutation response. After measurement, the driver confirms that an old
+revision is rejected, that the rejection changes no revision, and that
+every value and numeric revision survive a clean close and reopen.
+The measured workload executes through normal authentication and grant
+checks with request logging disabled for both workloads.
+
+Build and install the native SDK from Release using GCC 12.2.0 and
+CMake 3.25.1 with both codecs disabled. Run the test binary with Go
+1.27.4 and the SDK paths configured as in V156.
+
+```sh
+GOMAXPROCS=2 go test ./server/httpapi -run '^$' \
+    -bench '^BenchmarkAuthenticatedREST$' -benchtime=256x -count=3 -cpu=2
+```
+
+V162 used the same Docker WSL2 kernel, CPU quota and overlayfs as
+V161. Each measured row has 256 GET/mutation pairs. Run throughput
+uses wall time from worker launch to join. Individual latency samples
+span sending the request through reading the reply body, and each
+reported P99 is the median of three nearest-rank run P99s. The clean
+reopen value measures the authenticated `POST /open` request.
+
+| Mode | Workload | Durability | Median requests/s | GET P99 (ms) | Write P99 (ms) | WAL syncs per run |
+|---|---|---|---:|---:|---:|---:|
+| Persistent memory | Binary CAS | Sync | 849.3 | 3.216 | 6.144 | 256 |
+| Persistent memory | Binary CAS | Group commit | 1,101.5 | 0.320 | 4.198 | 128 |
+| Persistent memory | Document PATCH | Sync | 831.1 | 3.662 | 6.977 | 256 |
+| Persistent memory | Document PATCH | Group commit | 1,008.6 | 0.452 | 5.525 | 128 |
+| LSM | Binary CAS | Sync | 820.3 | 4.963 | 7.243 | 256 |
+| LSM | Binary CAS | Group commit | 1,039.5 | 0.483 | 4.820 | 128 |
+| LSM | Document PATCH | Sync | 730.5 | 3.768 | 6.885 | 256 |
+| LSM | Document PATCH | Group commit | 879.6 | 0.718 | 5.465 | 128 |
+
+All 24 runs completed 12,288 measured HTTP requests, including 6,144
+mutations. Recovered values produced the same final checksum throughout.
+Each binary run wrote 36,352 WAL frame bytes. Each PATCH run wrote
+48,896 bytes. The collected rows include both raw latency arrays, the
+effective native configuration, measurements of charged memory and
+referenced disk bytes, and the process-wide RSS high-water mark of
+33,236 KiB. This RSS includes the uninstrumented Go test driver and
+server in the same process and is cumulative across its runs.
+[V162 raw JSON Lines](verification/benchmarks/authenticated-rest-v162.jsonl)
+
+Within each mode and workload, the tested group-commit configuration
+used a 1 ms collection delay and halved the measured sync count. Both
+policies wait for the required WAL sync. The reported requests/s are
+for this small preloaded dataset and direct loopback connection. TLS,
+concurrent conflicts on a shared record, and large schemas and indexes
+can change the costs. The raw and document cases measure their own API
+contracts, including validation and their distinct payload formats.

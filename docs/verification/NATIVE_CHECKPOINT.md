@@ -4582,3 +4582,41 @@ measured WAL syncs per run and group commit used 1,000. See the
 [commands, measurements and limitations](../BENCHMARKS.md#matched-native-durability-runs)
 and [raw JSON Lines](benchmarks/native-durability-v161.jsonl). Server
 and document patch benchmarks remain for P8.7.
+
+### P8.7 authenticated REST and document benchmarks (V162)
+
+Verified the `54361be` native checkpoint using the `fastdb-native:p87`
+image. Its benchmark smoke passed 1/1, and the 12 saved V161 rows
+contained one workload checksum. The new Go contract test first failed
+to compile because its benchmark fixture did not yet exist. It passed
+after the driver was implemented in test code. The fixture opens the
+real server and performs requests over loopback with a write-scoped
+key. It verifies anonymous refusal, successful binary CAS and guarded
+typed PATCH, stale-revision rejection without another mutation, and
+exact records and revisions after clean reopen.
+
+Built the GCC Release native SDK and Go 1.27.4 test driver with the
+V156 offline toolchain setup. On Docker overlayfs with a two-CPU
+quota and `GOMAXPROCS=2`, ran:
+
+```sh
+go test ./server/httpapi -run '^TestAuthenticatedRESTBenchmarkContract$' -count=1
+go test ./server/httpapi -run '^$' -bench '^BenchmarkAuthenticatedREST$' \
+    -benchtime=256x -count=3 -cpu=2
+```
+
+The final contract check passed in 0.533 seconds. The benchmark
+completed in 25.110 seconds of Go-reported time and 27.20 seconds
+elapsed including build and startup. The 24 raw rows contain 12,288
+request latencies and 6,144 committed mutations. All runs verified the
+same recovered logical checksum. Group commit measured 128 syncs per
+256 writes in all 12 group-commit runs. The 12 sync runs each measured
+256 syncs. The [benchmark report](../BENCHMARKS.md#authenticated-rest-and-guarded-document-patch)
+records the settings, median rates, latency and limitations. The
+[raw artifact](benchmarks/authenticated-rest-v162.jsonl) contains the
+complete measured rows and their native configuration.
+
+`gofmt` found no format issues. `go vet ./...` and
+`go test -race -count=1 ./...` passed across eight tested Go packages
+against the final source and a fresh SDK in a separate Docker tmpfs
+run. The examples package contains no Go tests.
