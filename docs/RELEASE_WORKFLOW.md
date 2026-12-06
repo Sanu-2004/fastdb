@@ -18,7 +18,9 @@ trusted-TLS Compose restart smoke test.
 
 Every Monday at 03:23 UTC, and on manual workflow dispatch, two additional
 jobs run the seeded 1.2-million-step differential model, sustained LSM
-stress and the large streaming merge. They also run two 20,000-round
+stress and the large streaming merge on isolated 512 MiB tmpfs. The
+mandatory fault and recovery jobs still use the runner filesystem. The
+extended jobs also run two 20,000-round
 native seed campaigns under sanitizers and two Go fuzz campaigns targeting
 20,000 executions each. The Go fuzz job prints any saved reproducer
 from the disposable container when a campaign fails.

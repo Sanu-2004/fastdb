@@ -95,13 +95,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --parallel 4
       - name: Run the seeded differential model and sustained LSM workloads
         run: |
-          build/tests/fastdb_differential 0x4d595df4 400000
-          build/tests/fastdb_lsm_stress --release
-          build/tests/fastdb_read_view --large-merge
+          docker build --progress plain --target build -t fastdb-stress:ci .
+          docker run --rm --network none --tmpfs /tmp:rw,exec,size=512m fastdb-stress:ci sh -ec '
+            /build/tests/fastdb_differential 0x4d595df4 400000
+            /build/tests/fastdb_lsm_stress --release
+            /build/tests/fastdb_read_view --large-merge
+          '
 
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

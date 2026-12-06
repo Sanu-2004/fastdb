@@ -1228,6 +1228,7 @@ These are deliberate boundaries, not completed features:
 - Added the workflow and archive checks first. The old workflow failed the schedule assertion, and no candidate checksums existed. The previous hosted run at `f8be88e` passed all four of its jobs.
 - Added eight compiler/build/codec profiles, separate sanitizers, an integration and TLS Compose job, weekly and manually dispatched stress and fuzz jobs, and versioned codec-disabled Linux archives. The tested artifacts include the C SDK and the native-backed server with Studio and its runtime notices.
 - V166 verified the stress, fuzz, Compose, and archive contracts locally. Artifact upload is guarded by B002 and owner opt-in. Hosted workflow execution remains the next check.
+- The first hosted stress run used the runner filesystem for 4,194,304 synchronous batches and was still running well after the measured tmpfs workload. Added a test-first check for an isolated 512 MiB tmpfs. The revised workload passed locally, including the 1.2-million-step model and large merge. The LSM batch phase took 22.212 seconds. The mandatory hosted fault and recovery tests exercise the runner filesystem.
 
 ## 9. Current handoff
 

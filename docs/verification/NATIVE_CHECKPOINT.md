@@ -4749,6 +4749,7 @@ the pipeline. Actionlint 1.7.7 accepted the workflow syntax.
 python3 tests/ci_contract.py
 go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= .github/workflows/native.yml
 docker build --target release-tools -t fastdb-release-verify:p89 .
+docker build --target studio-browser -t fastdb-studio-verify:p89 .
 node tests/compose_smoke.mjs fastdb-compose-verify:p89 --build
 ```
 
@@ -4762,6 +4763,12 @@ client loaded its extracted library without the build's library search
 path. The separate extracted server passed readiness, OpenAPI and
 production Studio asset checks. Compose passed trusted HTTPS, readiness,
 authentication, restart and volume recovery.
+
+The local integration build passed 40 native tests. Go formatting, vet,
+regular tests, five race repetitions and cgo pointer checks passed.
+The 46-path OpenAPI check, six executable example variants, and interactive
+docs browser passed. Studio passed ESLint, TypeScript, Vite, 25 client
+tests and 24 real-browser tests.
 
 Executed the following scheduled-job workloads locally in the existing
 Debian toolchain container with GCC 12.2.0 and disposable tmpfs:

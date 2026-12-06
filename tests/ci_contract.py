@@ -31,6 +31,7 @@ assert set(jobs["package"]["needs"]) == {"build", "sanitizers", "integration", "
 for job in ("stress", "fuzz"):
     assert "schedule" in jobs[job]["if"] and "workflow_dispatch" in jobs[job]["if"]
 assert "fastdb_lsm_stress --release" in runs("stress")
+assert "--network none --tmpfs /tmp:rw,exec,size=512m" in runs("stress")
 assert "400000" in runs("stress")
 assert "fastdb_format_fuzz" in runs("fuzz")
 assert "FuzzDocumentInputs" in runs("fuzz") and "FuzzKVScanRequestJSON" in runs("fuzz")
