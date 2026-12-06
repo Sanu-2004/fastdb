@@ -3,9 +3,9 @@
 **Specification:** [AGENTS.md](./AGENTS.md)  
 **Repository:** https://github.com/Sanu-2004/fastdb  
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
-**Release status:** ENGINEERING CANDIDATE VERIFIED — Linux x86-64. Production validation and the owner's deployment and redistribution decisions remain open.\
+**Release status:** LOCAL 0.1.0 VERIFIED — Linux x86-64 Docker, SDK and server bundles. Production validation and the owner's deployment and redistribution decisions remain open.\
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `888caf9` / `main`. V175 reproduces indexed-query admission failures and an LSM stall. V176–V178 verify the fixes, workloads and virtual power cuts.
+**Last verified base commit / branch:** `fae6f7c` / `main`. V179 verifies the local Docker, SDK and server release bundles.
 **Current milestone:** P8 — release hardening and integration evidence.\
 **Next task:** Owner review of the engineering candidate and target-deployment validation.
 
@@ -401,6 +401,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V176 | 2026-12-06 / query admission and LSM foreground order on `888caf9` plus changes | Test-first regressions, GCC Release and Clang Debug, sanitizers, Go/cgo, OpenAPI clients, Studio browser and QEMU. [Verification](docs/verification/NATIVE_CHECKPOINT.md#bounded-query-waits-and-foreground-fifo-verification-v176). | PASS | GCC and Clang 40/40 each, ASan/UBSan/LSan 39/39 and TSan 9/9. All eight Go packages passed regular, five race and cgo pointer checks. Six client variants, live docs, 25 Studio client tests, 24 browser scenarios and eight guest cuts passed. |
 | V177 | 2026-12-06 / realistic workload and recovery reruns on `888caf9` plus changes | Same TLS and native profiles, raw timings and verified reopen. [Measurements](docs/verification/NATIVE_CHECKPOINT.md#mixed-workload-reruns-after-query-and-lsm-fixes-v177). | PASS | Zero admission retries over 20,000 TLS workload operations and both restored digests matched V175. Both native profiles completed 60,000 operations and verified reopen. The shared-host sync maximum fell from 5,949.33 ms to 754.74 ms while throughput fell and P99 rose. |
 | V178 | 2026-12-06 / back-to-back sync LSM on `888caf9` and fixed build | Two sequential 60,000-operation runs, same seed and resource limits, revision verified after reopen. [Paired measurements](docs/verification/NATIVE_CHECKPOINT.md#back-to-back-sync-lsm-comparison-v178). | PASS | Maximum fell from 5,702.86 to 159.33 ms and throughput rose from 542.11 to 647.01 ops/s. P99 increased from 14.02 to 23.57 ms and storage write amplification from 25.77× to 31.28×. Both had zero misses and matched the workload checksum. |
+| V179 | 2026-12-06 / FastDB 0.1.0 local release from `fae6f7c` | Native Release, standalone archives, original and automated TLS Compose, and extracted Docker ZIP. [Verification](docs/verification/NATIVE_CHECKPOINT.md#fastdb-010-local-compose-release-v179). | PASS | 40/40 native tests, both Compose smokes, and SDK/server archive checksums and startup passed. Reloaded the saved Linux x86-64 image and repeated the authenticated document query and persistence drill using the bundled Compose file. B002 remains open for public distribution. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1270,15 +1271,15 @@ These are deliberate boundaries, not completed features:
 
 - The hosted Native workflow passed for `b211de1`. Built the versioned server image from that runtime with a local Compose launcher. The original operator-managed Compose path continues to use mounted TLS and configuration.
 - The new Compose smoke first failed on the missing local file. After implementation, it passed with automatically generated TLS and authentication, live Studio and API assets, a filtered document query, and queryability after container recreation. The release build passed 40/40 native tests.
-- Stage local Docker, SDK and server bundles and verify their checksum and startup contracts. B002 still governs public redistribution.
+- V179 verified the local Docker, SDK and server bundles under `build/fastdb-0.1.0-local-release/` and recorded their source revision and checksums. The local `v0.1.0` tag identifies that source. B002 still governs public redistribution.
 
 ## 9. Current handoff
 
 - **Current milestone:** P8 complete for the engineering candidate.
 - **Next task ID:** No remaining implementation milestone in the ledger.
 - **Next action:** Identify the target filesystem, storage and recovery objectives. Repeat the latency profiles and backup transport drill there. Record query timeouts, operation maxima, throughput and compaction write volume. Obtain independent review and run the V174 physical power-cut test on a disposable target.
-- **Next commands:** Follow the [V177 TLS workload](docs/verification/NATIVE_CHECKPOINT.md#mixed-workload-reruns-after-query-and-lsm-fixes-v177), [V178 paired native workload](docs/verification/NATIVE_CHECKPOINT.md#back-to-back-sync-lsm-comparison-v178) and [independent review scope](docs/ENGINEERING_REPORT.md#independent-review-scope).
-- **Last verified good checkpoint:** V176–V178 verify the fixes on the `888caf9` base. V174 remains unrun on physical target storage.
+- **Next commands:** Run `docker compose -f compose.local.yaml up --build --wait` and follow the [local quickstart](deploy/LOCAL_COMPOSE.md). For target-environment validation, follow the [V177 TLS workload](docs/verification/NATIVE_CHECKPOINT.md#mixed-workload-reruns-after-query-and-lsm-fixes-v177), [V178 paired native workload](docs/verification/NATIVE_CHECKPOINT.md#back-to-back-sync-lsm-comparison-v178) and [independent review scope](docs/ENGINEERING_REPORT.md#independent-review-scope).
+- **Last verified good checkpoint:** V179 verified packages from `fae6f7c`. V174 remains unrun on physical target storage.
 - **Working-tree state:** The session checkpoint contains the foreground queue in `src/core/foreground.c`, snapshot admission in `bindings/go/snapshot.go`, HTTP routing, regressions and evidence. Diagnostic logs and temporary builds are local under ignored `build/`.
 - **Open owner decisions:** B002 license before redistribution, B003 classification of real legacy input, and B005 provision of an isolated intended storage target. B004 has a locally verified sanitizer workaround.
 - **Critical limits:** One snapshot per handle. HTTP queries spend their five-second budget across admission and execution. LSM scans and maintenance retain their existing mutex rules. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Physical power loss and deployment validation remain open.

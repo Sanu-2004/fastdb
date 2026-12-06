@@ -5273,3 +5273,39 @@ original. The two samples are local Docker observations. Acceptance
 on the intended device still requires measuring typical and worst-case
 latency, throughput and compaction volume together.
 [Paired raw results in original, fixed order](benchmarks/tail-paired-v178.jsonl)
+
+### FastDB 0.1.0 local Compose release (V179)
+
+Packaged source revision `fae6f7cd12dc22e0c83cfef56e4e82c61273821f`
+on Docker Desktop 29.9.3 with Compose 5.7.0 and Linux amd64 containers.
+The build uses the native, Go and Studio sources from `b211de1`, whose
+[hosted Native workflow](https://github.com/Sanu-2004/fastdb/actions/runs/47669973670)
+passed. The new Compose smoke initially failed because its launcher
+file was absent.
+
+```sh
+docker compose -f compose.local.yaml config --quiet
+docker compose -f compose.local.yaml build
+node tests/compose_local_smoke.mjs fastdb-server:0.1.0
+node tests/compose_smoke.mjs fastdb-server:0.1.0
+docker build --target release-tools -t fastdb-release-tools:0.1.0 .
+```
+
+The fresh Release builds passed 40/40 CTest cases. The workstation
+Compose smoke verified generated credentials, TLS trust, host-loopback
+publishing, live Studio assets and API explorer, unauthorized request
+rejection, and a document query before and after full recreation.
+The operator-managed smoke passed trusted TLS, graceful restart and
+volume reopen for LSM and persistent memory.
+
+The Docker bundle contains the Compose launcher, quickstart, build
+metadata and saved image. After extracting it and reloading the image,
+the same automated test passed using the extracted launcher with
+`--no-build`. The loaded image ID matched the original. The local ZIP is
+43,919,434 bytes and has SHA-256
+`1819217c61473344e76874371aea13e3a67b74c1a87d03e42305b2651f81d35d`.
+It is stored with its checksum under `build/fastdb-0.1.0-local-release/`.
+The native SDK and server tarballs passed the packaging verifier and
+`sha256sum --check --strict SHA256SUMS`. The verifier ran relocated SDK
+clients and served Studio from the extracted standalone server.
+[Local startup and API access](../../deploy/LOCAL_COMPOSE.md)
