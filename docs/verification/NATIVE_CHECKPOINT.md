@@ -4952,3 +4952,165 @@ risk and limitation audit and documentation of independent review and
 deployment conditions. Production evaluation requires that external
 review and the target-environment work in the report. B002 and B003
 remain owner decisions. [Final report](../ENGINEERING_REPORT.md)
+
+### Production-readiness TLS workload and copied backup (V171)
+
+The `4425bb1` checkpoint passed
+[all 12 applicable hosted CI jobs](https://github.com/Sanu-2004/fastdb/actions/runs/47639988080).
+Its diff from the V169 runtime build was documentation only. The drill
+ran the compiled Go server and native library from that build on WSL2
+overlayfs. The Linux container had a four-CPU limit, runtime UID 10001,
+no capabilities, no external network, and an ephemeral certificate and
+data roots. HTTPS clients validated the certificate and used a named
+write-scoped key for the timed workload.
+
+```sh
+# Build fastdb-readiness-vm:local using the V173 commands below.
+docker run --rm --network none --cpus 4 --user 10001:10001 \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,source=$PWD,target=/checkout,readonly" \
+  fastdb-readiness-vm:local python3 /checkout/tests/readiness_http.py
+```
+
+The deterministic seed `74107` initializes 2,048 binary KV records with
+256-byte, 4 KiB and 32 KiB values and 256 nested order documents with a
+strict schema and a status index. Four workers own disjoint tenant keys
+and favor a hot subset. Each mode completed 10,000 logical operations
+under sync durability. The mix was 5,545 raw GETs, 1,473 raw PUTs, 482
+two-key batches, 997 document GETs, 1,023 revision-guarded updates and
+480 explicitly indexed queries. Latency includes the GET used to obtain
+each PATCH revision and any query retries.
+
+| Mode | HTTP requests | Query admission retries | Operations/s | P50 / P95 / P99 (ms) | End engine bytes | Peak server RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LSM | 11,096 | 73 | 411 | 3.38 / 38.89 / 63.22 | 25,692,892 | 47,020 |
+| Persistent memory | 11,059 | 36 | 1,173 | 2.77 / 8.40 / 12.29 | 29,214,591 | 73,304 |
+
+Each server had 12 FDs open after the workload. The first full run
+surfaced `413 limit_exceeded` for an indexed query while the workers
+were active. This is consistent with the documented one-snapshot
+admission limit. The completed run retried only that exact response on
+the fixed read-only query, up to six times with 2–64 ms delays. It
+counted 73 of 553 LSM query attempts and 36 of 516 persistent-memory
+query attempts as rejections. Every logical operation then completed.
+This is evidence for a retry-aware client and limited query concurrency.
+
+Both modes published a checkpoint or SSTable, appended a tombstone,
+an empty value and a TTL record, and captured revision 6030 with
+workers paused. The drill checked every copied file against its backup
+manifest. It independently damaged a copy and verified the server
+rejected it with `500 corruption` before publishing a registration.
+The intact copy restored into a fresh root without the source database
+or its API key. Each restored database preserved 2,050 raw values,
+256 documents and their revisions, the TTL deadline, strict schema
+and index. The tombstone masked its old value and the source-only
+write after capture was absent. A continued write survived a further
+server restart. Both modes matched the same logical digest.
+
+| Mode | Backup bytes | Backup request (ms) | Copy, boot, restore and first verified read (ms) | Exhaustive verification (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| LSM | 7,107,914 | 22.79 | 95.74 | 989.66 |
+| Persistent memory | 5,283,422 | 18.89 | 86.43 | 573.04 |
+
+These timings use a local copied backup after pausing writers. Remote
+transport, backup cadence, target recovery objectives and target workload
+acceptance require measurements in the intended deployment.
+[Raw workload and drill results](benchmarks/readiness-tls-v171.jsonl)
+
+### Production-readiness native workload profiles (V172)
+
+On `4425bb1`, the installed Release benchmark ran in
+`fastdb-release-verify:p810` on Linux 6.18.58.1 WSL2 overlayfs,
+Intel Core i5-12450H, with four Docker CPUs. The runtime files at this
+checkpoint match the build verified in V169. Each run used a disposable
+database, 12,000 records, 24-byte keys and 4,096-byte values. The
+49,440,000 logical bytes exceed the 33,554,432-byte engine cap.
+
+```sh
+docker run --rm --network none --cpus 4 fastdb-release-verify:p810 sh -ec '
+  bench=/stage/usr/local/bin/fastdb-bench
+  "$bench" --mode lsm --workload mixed --format json --operations 60000 \
+    --records 12000 --threads 4 --warmup 4000 --seed 74107 --key-bytes 24 \
+    --value-bytes 4096 --read-percent 75 --memory-bytes 33554432 \
+    --cache-bytes 4194304 --flush-bytes 2097152 --durability sync
+  "$bench" --mode lsm --workload mixed --format json --operations 60000 \
+    --records 12000 --threads 4 --warmup 4000 --seed 74107 --key-bytes 24 \
+    --value-bytes 4096 --read-percent 95 --memory-bytes 33554432 \
+    --cache-bytes 4194304 --flush-bytes 2097152 --durability group_commit
+'
+```
+
+| Profile | Reads / writes | Operations/s | P95 / P99 / max (ms) | Peak RSS (KiB) | End engine bytes | Reopen (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 75% read, sync | 44,922 / 15,078 | 1,102 | 2.35 / 2.96 / 2,963.68 | 31,588 | 13,791,032 | 192.12 |
+| 95% read, group commit | 57,019 / 2,981 | 3,476 | 7.57 / 19.26 / 57.40 | 18,916 | 14,391,848 | 202.15 |
+
+Both profiles completed 60,000 operations with zero misses, completed
+maintenance and verified the final revision after reopen. The first run
+had five busy retries and the second had zero. Each run ended with about
+50.1 MB of referenced SSTables. Measured storage write
+amplification was 25.87× and 58.73× including flush and compaction
+output. The profiles differ in both request mix and durability policy.
+The 2.96-second maximum and write amplification warrant measurement
+against target latency and device write budgets. These are single runs
+on a shared workstation with other test preparation, without a target
+SLO. [Raw benchmark rows](benchmarks/readiness-native-v172.jsonl)
+
+### Production-readiness guest power cuts (V173)
+
+On a disposable ext4 guest under QEMU 7.2.22 and Debian kernel
+`6.1.0-57-amd64`, the host harness sent SIGKILL to QEMU after an
+acknowledged pair, booted a new guest with the same raw image, committed
+and published another pair, then cut and reopened the guest again.
+QEMU used TCG, no network, and a newly created 128 MiB image on the
+container filesystem. The host observed the acknowledgments on the
+virtual serial console. The guest had two vCPUs, 256 MiB RAM and
+`cache=directsync` for the disk.
+[QEMU drive cache modes](https://www.qemu.org/docs/master/system/invocation.html)
+
+The fixture writes two binary keys in each atomic batch, flushes or
+checkpoints a 24-pair base, then appends a WAL suffix. The first cut follows
+the host's observation of acknowledgment 48. Recovery verifies both values
+and revisions in every batch, rejects partial batches and holes, and
+permits whole later batches if they committed before the cut. The second
+cut follows publication of the continued batch. Final reopen requires
+the exact acknowledged state through that batch.
+
+| Storage mode | Durability | Cuts | First witnessed / recovered pairs | Continued / final recovered pairs |
+| --- | --- | ---: | ---: | ---: |
+| LSM | Sync | 2 | 48 / 48 | 49 / 49 |
+| LSM | Group commit | 2 | 48 / 48 | 49 / 49 |
+| Persistent memory | Sync | 2 | 48 / 48 | 49 / 49 |
+| Persistent memory | Group commit | 2 | 48 / 48 | 49 / 49 |
+
+The initial guest lacked the CPU feature required by the Debian ext4
+CRC32C module. Using QEMU's emulated `max` CPU resolved boot. The final
+matrix passed all eight guest cuts.
+
+```sh
+# Run from the repository root with the V169 release-tools image.
+docker build -t fastdb-readiness-vm:local - <<'EOF'
+FROM fastdb-release-verify:p810
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    --no-install-recommends qemu-system-x86 linux-image-amd64 busybox-static \
+    cpio kmod e2fsprogs openssl && rm -rf /var/lib/apt/lists/*
+EOF
+docker run --rm --network none --cpus 3 \
+  --mount "type=bind,source=$PWD,target=/checkout,readonly" \
+  fastdb-readiness-vm:local sh -ec '
+    python3 /checkout/tests/readiness_power.py \
+      --kernel "$(find /boot -maxdepth 1 -name "vmlinuz-*" | sort | tail -n 1)"
+  '
+docker run --rm --network none --cpus 3 fastdb-release-verify:p810 sh -ec '
+  ctest --test-dir /build -L recovery --output-on-failure --no-tests=error
+  ctest --test-dir /build -L fault --output-on-failure --no-tests=error
+'
+```
+
+The native suites also passed 21/21 recovery cases and 17/17 fault cases
+on WSL2 overlayfs. The guest cuts exercise loss of the running Linux
+guest and ext4 recovery on a file-backed drive. Group commit in the guest
+uses one producer and verifies its acknowledgment path. Physical power
+interruption, controller-cache loss and the intended production
+filesystem remain **NOT RUN** because the target storage and a
+disposable power-cut lab were unavailable.

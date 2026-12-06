@@ -81,6 +81,21 @@ tested `64f96b7` checkout were documentation only.
 | G19 | V167 verified the hosted push and manual matrix, versioned SDK and server packages, relocation and checksums. V169 confirms candidate CI, fresh integration, and the current report and documentation inside the archives. [Release workflow](RELEASE_WORKFLOW.md) |
 | G20 | V170 reconciles the gate evidence, known constraints, owner decisions and independent-review scope. The engineering checklist and deployment conditions are recorded below. [Final handoff](../PROGRESS.md#9-current-handoff) |
 
+## Production-readiness rehearsal
+
+The `4425bb1` candidate passed local recovery and workload rehearsals
+with disposable data. The results establish what the tested deployment
+could recover and where it applied backpressure. Target hardware and
+application recovery objectives remain part of the deployment decision.
+
+| Check | Observed result |
+| --- | --- |
+| Copied backup and restore | Both persistent modes restored revision 6030 into a fresh registry without the source data directory or grants. Each restore verified 2,050 raw values, 256 documents and their revisions, schema, index, tombstone and TTL semantics. Both rejected a deliberately damaged backup copy and retained a continued write across restart. Local copy through first verified read took 95.74 ms for LSM and 86.43 ms for persistent memory. [V171 drill](verification/NATIVE_CHECKPOINT.md#production-readiness-tls-workload-and-copied-backup-v171) |
+| Authenticated application workload | Each persistent mode completed 10,000 mixed operations under TLS. P99 was 63.22 ms for LSM and 12.29 ms for persistent memory. The one-snapshot admission limit surfaced as HTTP 413 during concurrent indexed queries. The completed runs counted 73 and 36 read-only retries, respectively, and charged the retry time to operation latency. [V171 measurements](verification/NATIVE_CHECKPOINT.md#production-readiness-tls-workload-and-copied-backup-v171) |
+| Larger-than-memory LSM workload | Each native profile completed 60,000 operations on 49.44 MB of logical data with a 32 MiB engine cap. The sync profile measured a 2.96-second maximum operation latency. Write amplification was 25.87× and 58.73× over the two workload mixes. Include compaction tail latency and storage writes in target acceptance. [V172 profiles](verification/NATIVE_CHECKPOINT.md#production-readiness-native-workload-profiles-v172) |
+| Virtual power interruption | Eight abrupt QEMU guest cuts passed across LSM and persistent memory with sync and group commit. Each guest recovered all 48 witnessed atomic batches and retained batch 49 after another cut. The native recovery and fault suites also passed. [V173 guest and fault checks](verification/NATIVE_CHECKPOINT.md#production-readiness-guest-power-cuts-v173) |
+| Physical power interruption | **NOT RUN.** Validation requires a disposable test instance using the intended filesystem and storage device, including its controller and write-cache configuration. [V173 test boundary](verification/NATIVE_CHECKPOINT.md#production-readiness-guest-power-cuts-v173) |
+
 ## Operations
 
 From a Linux checkout with Docker and Node available, the following
@@ -122,8 +137,8 @@ deadlines, so clock corrections can change a live expiration decision.
 | --- | --- |
 | Filesystem and power-loss behavior | Run power interruption and crash testing on the intended filesystem, mount options and storage hardware. Current process-kill and injected-fault tests exercise the documented recovery protocol. [Durability assumptions](DURABILITY.md) |
 | Independent review | Have a reviewer outside the implementation team sign off on the scope below. Automated tests can miss defects in storage, concurrency and authorization. [Concurrency](CONCURRENCY.md) · [Security](SECURITY.md) |
-| Workload and capacity | Benchmark representative keys, values, reads, writes and durability settings. Track engine charges, RSS, descriptors, disk headroom and tail latency independently. Current limits include one snapshot per native handle and serialized compaction. [Configuration](CONFIGURATION.md) · [Benchmarks](BENCHMARKS.md) |
-| Operators and platform scope | Rehearse backup, recovery and key rotation under the deployment's real access and retention rules. Verify additional target architectures before shipping their artifacts. [Deployment](DEPLOYMENT.md) |
+| Workload and capacity | Repeat the V171 and V172 profiles with representative data and traffic on the intended deployment. Confirm a query admission and retry policy, required tail latency and acceptable device write volume. Current limits include one snapshot per native handle and serialized compaction. [Configuration](CONFIGURATION.md) · [Benchmarks](BENCHMARKS.md) |
+| Operators and platform scope | Rehearse backup transport, retention, recovery and key rotation under the deployment's access rules. Measure restore time from the intended backup location against the operator's recovery objectives. Verify additional target architectures before shipping their artifacts. [Deployment](DEPLOYMENT.md) |
 | B002 FastDB licensing | The owner needs to choose the project license before redistribution. Candidate bundles carry the notices of their included runtime dependencies. [Third-party notices](THIRD_PARTY.md) |
 | B003 Owner-supplied legacy files | The supported single-WAL layout was exercised using synthetic fixtures. Inspect any real legacy files independently and preserve their originals before conversion. [Migration limits](MIGRATION.md) |
 
