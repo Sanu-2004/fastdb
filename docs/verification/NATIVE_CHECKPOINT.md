@@ -4659,3 +4659,37 @@ workloads ran in network-disabled Linux Docker containers with the
 checkout read-only and build, install and data fixtures on tmpfs.
 Final server and Studio artifact verification, examples and the
 backup/restore and import/export drill remain open in P8.8.
+
+### P8.8 authenticated recovery drill (V164)
+
+On `7c0df8f`, added a release drill to the real-server Go integration
+suite. Each run creates disposable LSM and persistent-memory databases
+and publishes a checkpoint or SSTable plus later WAL data. It saves a
+physical backup and streams a raw logical export to a local test file.
+After a source write and restart, it restores into a fresh registration
+and compares the physical restore's raw-export bytes with the saved
+artifact. The test rejects a truncated feed without writing any keys,
+then imports the valid stream into a separate new target.
+
+The physical restore retains the capture revision, exact binary and
+empty values, absolute expiration, deletes, strict schema and index.
+The logical import retains the visible raw values, with fresh revisions
+and no original TTL or document records. The fixture rejects the source
+ETag on the restored registration, applies a guarded update with the
+restored ETag, and continues raw writes on the imported database. A
+second server restart verifies both continued writes and isolation from
+the source's later value.
+
+Using Go 1.27.4 and a fresh Release SDK in the V156 offline Docker setup:
+
+```sh
+test -z "$(gofmt -l server/httpapi/recovery_drill_test.go)"
+go test ./server/httpapi -run '^TestReleaseBackupAndTransferDrill$' -count=3
+go vet ./...
+go test -race -count=1 ./...
+```
+
+All six mode runs passed in 0.089 seconds of focused Go test time. Vet
+and race passed across eight tested packages. The
+[deployment runbook](../DEPLOYMENT.md#verify-recovery-in-an-isolated-deployment)
+documents the drill and the different physical and logical guarantees.

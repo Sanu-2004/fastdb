@@ -5,7 +5,7 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `fe09390` / `main`. V163 verifies the relocated native SDK and installed migration tools.
+**Last verified base commit / branch:** `7c0df8f` / `main`. V164 verifies backup/restore and logical transfer across restart and continued writes.
 **Current milestone:** P8 — release hardening and integration evidence.\
 **Next task:** P8.8 — packaging, examples, documentation and recovery drills.
 
@@ -184,7 +184,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | DONE | V158 resolves all three V157 diagnostics, verifies sanitizer and Go race/vet suites, and records two seeded native runs plus two Go parser fuzz campaigns. |
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | DONE | V159–V160 verify origin, a 74-operation grant matrix, wire-level limits and redacted diagnostics, plus current secure Compose behavior and persistence. |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | DONE | V085 and V161 cover native profiles and matched native sync/group commit. V162 records authenticated binary CAS and revision-guarded PATCH across both persistent modes, with raw samples and exact recovered values. |
-| P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | IN_PROGRESS | V163 verifies the relocated native SDK, installed CLI and synthetic legacy migration. Final server/Studio, examples and backup/restore/import/export drill remain. |
+| P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | IN_PROGRESS | V163 verifies the relocated native SDK, installed CLI and synthetic legacy migration. V164 verifies the backup and logical transfer drill. Final server/Studio, examples and documentation artifact checks remain. |
 | P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | TODO | — |
 | P8.10 | Engineering report, unresolved risk review, independent-review recommendations and final acceptance audit. | TODO | — |
 
@@ -210,7 +210,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | PASS | V109–V127 verify real HTTP/native integration, documented replies, request and transfer errors, cgo checks, the docs browser and five language examples. |
 | G14 | Authentication/authorization and security/resource-limit tests | PASS | V160 verifies 74 protected operations, 165 insufficient-grant denials, bounds, redacted diagnostics and secure runtime checks. V159 verifies origin and authority. This is automated test evidence. |
-| G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
+| G15 | Backup/restore and import/export drill; restart and continued writes | PASS | V164 verifies physical and logical recovery in both persistent modes, with exact restored values, metadata and continued writes after another restart. |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V145 production build, strict TypeScript checks, 25 client tests and 48/48 live browser runs. |
 | G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V160 rebuilds and verifies the current default runtime, TLS and isolation, graceful restart and storage recovery across container replacement. V147 also verifies the prior dual-codec image. |
 | G18 | Actual reproducible benchmarks and documented resource/latency results | PASS | V085, V161 and V162 record native, authenticated REST and guarded document workloads, paired durability results, resource measurements and raw artifacts. |
@@ -386,6 +386,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V161 | 2026-12-06 / P8.7 native benchmark starter on `f41d788` with paired runner | Test-first smoke, GCC Release and Docker full CTest, and three paired runs for each persistent mode on two-CPU Docker overlayfs. [Results](docs/BENCHMARKS.md#matched-native-durability-runs) and [raw rows](docs/verification/benchmarks/native-durability-v161.jsonl). | PASS | Both full suites passed 40/40. Twelve runs in 60.79 s measured 2,000 writes each with matching checksum, key/value sizes and WAL frame bytes. Sync measured 2,000 WAL syncs per run and group commit measured 1,000. |
 | V162 | 2026-12-06 / P8.7 HTTP benchmarks on `54361be` with the new Go fixture | Test-first contract, actual authenticated listener and fresh native SDK, three runs per workload/mode/policy, Go vet and full race. [Results](docs/BENCHMARKS.md#authenticated-rest-and-guarded-document-patch) and [raw samples](docs/verification/benchmarks/authenticated-rest-v162.jsonl). | PASS | 24 rows, 12,288 measured requests and 6,144 mutations. Both workloads verified stale refusal and exact reopen. All rows matched the final logical checksum. Go vet and race passed across eight tested packages. |
 | V163 | 2026-12-06 / P8.8 package starter on `fe09390` | Test-first relocation and installed tools, GCC Release with codecs and Clang Debug with an absolute tools directory. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-relocated-sdk-and-installed-migration-starter-v163). | PASS | Both full suites passed 40/40 after separating library and tool CMake imports. Relocated static/shared clients passed. Installed CLI and legacy export/import verified exact reopened data and refusal paths. |
+| V164 | 2026-12-06 / P8.8 recovery drill on `7c0df8f` with new Go test | Authenticated physical backup/restore and raw streaming export/import with restart, continued writes, vet and race. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164). | PASS | Six LSM/persistent-memory drills passed. Physical restore matched the exact raw snapshot and preserved metadata. Incomplete streams applied nothing. Continued writes on both recovery targets survived the second restart. Vet and eight Go race packages passed. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1209,14 +1210,19 @@ These are deliberate boundaries, not completed features:
 - Pushed P8.7 as `fe09390`. Extended the staged SDK test before changing the package. An absolute executable directory exposed an imported-target dependency on a CLI outside the relocated library SDK.
 - Split the CMake exports so that library consumers can resolve a staged SDK. The installed executable targets are available when their files exist. Both compiler profiles passed the relocated static/shared clients, installed CLI and offline migration fixtures, and the full 40-case suites. P8.8 remains IN_PROGRESS.
 
+### Session 116 — 2026-12-06 — Verify restart and continued-write recovery
+
+- Pushed the SDK starter as `7c0df8f`. Added a full authenticated drill with a physical backup and raw JSONL stream taken at the same capture. It verifies exact restored bytes, schema/index and TTL differences between the recovery methods, rejected incomplete import, stale ETag isolation and independent writes after a second restart.
+- V164 passed all six mode runs and the full Go race suite. G15 passed. The deployment guide records the drill for disposable environments. Final artifact checks remain in P8.8.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
 - **Next task ID:** P8.8.
-- **Next action:** Verify final Go server and Studio artifacts and rerun the installed integration examples. Extend the existing backup/restore and JSONL transfer tests into a full drill across restart, restore into a new database, exact verification and continued writes. Record the remaining documentation and real legacy data limits against AGENTS.md sections 17 and 20 before closing P8.8 and G15.
-- **Next commands:** Build the `api-examples`, `studio-browser` and `server-runtime` Docker targets as in V125, V145 and V160. Start the recovery drill from `server/httpapi/transfer_test.go` and `server/httpapi/restart_restore_test.go`. The V163 `fastdb_installed_package` result covers the native package starter.
-- **Last verified good checkpoint:** V163 relocated SDK and installed tools in both 40-case native profiles, plus V162 authenticated benchmarks. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p88-relocated-sdk-and-installed-migration-starter-v163) records commands and outcomes.
-- **Working-tree state:** V163 separates CMake package exports and extends the install test and guidance. Confirm with `git status --short --branch`.
+- **Next action:** Finish current server and Studio artifact verification and rerun installed integration examples. Capture real Studio documentation screenshots. Verify the documentation links and record real legacy data limits before closing P8.8.
+- **Next commands:** Build the `studio-browser` Docker target, which includes `api-examples`, then verify the `server-runtime` image with the trusted Compose smoke. Use `TestReleaseBackupAndTransferDrill` to rerun G15 if recovery code changes.
+- **Last verified good checkpoint:** V164 authenticated recovery drill and Go race, plus V163 relocated native SDK and V162 benchmarks. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164) records commands and outcomes.
+- **Working-tree state:** V164 adds the recovery integration test and the isolated drill runbook. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

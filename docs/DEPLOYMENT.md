@@ -89,3 +89,35 @@ node tests/compose_smoke.mjs fastdb-compose-test:local --build
 The test checks trusted HTTPS, certificate and Origin rejection,
 authenticated access, both persistent storage modes across restart and
 container recreation, and a clean SIGTERM exit. [Transport and credential handling](SECURITY.md)
+
+## Verify recovery in an isolated deployment
+
+Run the drill with a disposable project and volume. Give the source
+distinct test records, including a binary value, an empty value, a
+deleted key, an expiring key and a document governed by a schema and
+index. Checkpoint or flush, then add a WAL-backed write before capturing
+the backup. This exercises the published state and the WAL suffix.
+
+1. Create a physical backup and save its ID and capture revision. Export
+   raw JSONL to a file. Keep writes paused between the two requests when
+   you need the same capture revision for comparison.
+2. Write a distinguishable value to the source after capture. Restart
+   the service and restore that backup into a fresh database name.
+   Check the capture revision, binary values, deleted key, original
+   expiration and document schema and index. The destination has a
+   distinct database registration and receives no inherited grants.
+3. Import the complete JSONL stream into a separate new database. Check
+   its imported count and binary values. The raw transfer assigns new
+   revisions and carries the visible values without TTL, schemas or
+   indexes. Verify that an incomplete stream returns an error and
+   applies zero records before retrying a complete stream.
+4. Write to the restored and imported databases, then restart once more.
+   Open each durable registration. Check the continued writes and the
+   source's later value independently. For documents, verify that a
+   source ETag cannot authorize an edit on the restored registration.
+
+The disposable integration test runs this drill in both persistent
+modes. Build and install the native SDK, configure the Go binding's
+library paths, then run `go test ./server/httpapi -run
+'^TestReleaseBackupAndTransferDrill$' -count=1`.
+[Backup and transfer routes](../server/httpapi/README.md#durable-backups-and-verified-restore)
