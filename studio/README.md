@@ -33,6 +33,8 @@ tombstones. The memory counter includes reserved engine workspace.
 The dashboard reports when a registration is closed and can refresh
 again after it reopens.
 
+![Studio showing two database registrations and live storage counters](../docs/images/studio-overview.png)
+
 ## Create and manage databases
 
 A server administrator can choose **New database**, select a storage
@@ -99,6 +101,8 @@ Edits and deletes use the scoped ETag from the last document read.
 If another request changes the document, the editor keeps the draft
 and disables writes until you reload. Schema errors and warnings show
 the document and schema paths reported by FastDB.
+
+![Studio inspecting a synthetic order with its current revision and JSON value](../docs/images/studio-document.png)
 
 ## Inspect a collection schema
 
@@ -247,3 +251,15 @@ Run `npm run test:browser -- restart-lifecycle` to exercise graceful
 shutdown and startup against the same disposable data directory. The
 test reopens all three storage modes, verifies their expected data
 retention and persisted access grants, and confirms deletion in Studio.
+
+To regenerate the screenshots from the production bundle, build Studio
+and run the capture script from the repository root with the same
+`FASTDB_SERVER` and `FASTDB_CHROMIUM` settings as the browser suite.
+The script starts a disposable server and seeds synthetic data. It
+writes `studio-overview.png` and `studio-document.png` to the named
+output directory.
+
+```sh
+npm --prefix studio run build
+node studio/tests/capture-docs.mjs docs/images
+```

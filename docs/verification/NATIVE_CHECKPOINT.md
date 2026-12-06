@@ -4693,3 +4693,46 @@ All six mode runs passed in 0.089 seconds of focused Go test time. Vet
 and race passed across eight tested packages. The
 [deployment runbook](../DEPLOYMENT.md#verify-recovery-in-an-isolated-deployment)
 documents the drill and the different physical and logical guarantees.
+
+### P8.8 server, Studio and documentation artifacts (V165)
+
+On `907d392`, Docker Desktop built the default Linux amd64 server with
+GCC 12.2.0 and Go 1.27.4, and built production Studio with Node 24.21.0
+and Vite 8.4.1. Chromium was Debian 156.0.8078.129.
+
+```sh
+docker build --progress plain --target studio-browser -t fastdb-studio-verify:p88 .
+node tests/compose_smoke.mjs fastdb-compose-verify:p88 --build
+node --check studio/tests/capture-docs.mjs
+docker run --rm --network none \
+  --mount "type=bind,source=$PWD/studio/tests/capture-docs.mjs,target=/studio/tests/capture-docs.mjs,readonly" \
+  --mount "type=bind,source=$PWD/docs/images,target=/screenshots" \
+  fastdb-studio-verify:p88 node /studio/tests/capture-docs.mjs /screenshots
+```
+
+- Native CTest passed 40/40 in 29.81 seconds. Go format and vet
+  passed. Regular Go tests, five repetitions under the race
+  detector and `GOEXPERIMENT=cgocheck2` passed across eight packages.
+- The OpenAPI contract checked 46 paths, 90 operations, and 20
+  examples. The installed C SDK example passed with static and shared
+  linking. The Go, Python, Java and JavaScript REST examples passed.
+  The interactive docs browser loaded the live API, authenticated,
+  round-tripped binary bytes and cleared credentials on reload.
+- Studio passed 25 client tests, TypeScript checking, the Vite
+  production build, and all 24 live Chromium tests in 37.7 seconds.
+  Both Studio screenshots came from this bundle and a disposable
+  authenticated server. Visual inspection verified that the overview
+  showed native counters and the editor showed the seeded document
+  and its revision.
+- The Compose smoke test built the production runtime and passed
+  trusted HTTPS, loopback Studio serving, authentication, readiness,
+  graceful restart and data recovery from the reattached volume.
+- A local link check resolved 36 links across nine release
+  documents, including both screenshots. The dependency inventory
+  uses installed Go and npm notices and the optional codec notices
+  from the dual-codec test image. Release archives and their complete
+  notice bundles are part of P8.9 verification.
+
+The migration guide covers the verified synthetic single-WAL fixture
+and the limits on interpreting real legacy logs and SSTables. No
+owner-supplied legacy database was available for V163 or V165.

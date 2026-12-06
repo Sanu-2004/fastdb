@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `7c0df8f` / `main`. V164 verifies backup/restore and logical transfer across restart and continued writes.
+**Last verified base commit / branch:** `907d392` / `main`. V165 verifies the server and Studio artifacts, installed integration examples, trusted Compose restart and documentation.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.8 — packaging, examples, documentation and recovery drills.
+**Next task:** P8.9 — CI workflows, scheduled verification and versioned release artifacts.
 
 ## 1. How to use this file
 
@@ -184,7 +184,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | DONE | V158 resolves all three V157 diagnostics, verifies sanitizer and Go race/vet suites, and records two seeded native runs plus two Go parser fuzz campaigns. |
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | DONE | V159–V160 verify origin, a 74-operation grant matrix, wire-level limits and redacted diagnostics, plus current secure Compose behavior and persistence. |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | DONE | V085 and V161 cover native profiles and matched native sync/group commit. V162 records authenticated binary CAS and revision-guarded PATCH across both persistent modes, with raw samples and exact recovered values. |
-| P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | IN_PROGRESS | V163 verifies the relocated native SDK, installed CLI and synthetic legacy migration. V164 verifies the backup and logical transfer drill. Final server/Studio, examples and documentation artifact checks remain. |
+| P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | DONE | V163 verifies the relocated SDK, installed CLI and supported synthetic migration. V164 verifies backup and logical transfer across restart. V165 verifies packaged server and Studio builds, integration examples, trusted Compose and release documentation. B002 and B003 track owner decisions on licensing and real legacy data. |
 | P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | TODO | — |
 | P8.10 | Engineering report, unresolved risk review, independent-review recommendations and final acceptance audit. | TODO | — |
 
@@ -211,8 +211,8 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | PASS | V109–V127 verify real HTTP/native integration, documented replies, request and transfer errors, cgo checks, the docs browser and five language examples. |
 | G14 | Authentication/authorization and security/resource-limit tests | PASS | V160 verifies 74 protected operations, 165 insufficient-grant denials, bounds, redacted diagnostics and secure runtime checks. V159 verifies origin and authority. This is automated test evidence. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | PASS | V164 verifies physical and logical recovery in both persistent modes, with exact restored values, metadata and continued writes after another restart. |
-| G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V145 production build, strict TypeScript checks, 25 client tests and 48/48 live browser runs. |
-| G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V160 rebuilds and verifies the current default runtime, TLS and isolation, graceful restart and storage recovery across container replacement. V147 also verifies the prior dual-codec image. |
+| G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V165 verifies the production build, strict TypeScript checks, 25 client tests and 24/24 live browser tests. V145 also ran the browser suite twice. |
+| G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V165 rebuilds the default runtime and verifies trusted HTTPS, authenticated same-origin Studio, readiness, graceful restart and named-volume recovery. V147 also verifies the dual-codec image. |
 | G18 | Actual reproducible benchmarks and documented resource/latency results | PASS | V085, V161 and V162 record native, authenticated REST and guarded document workloads, paired durability results, resource measurements and raw artifacts. |
 | G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | — |
 | G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | — |
@@ -387,6 +387,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V162 | 2026-12-06 / P8.7 HTTP benchmarks on `54361be` with the new Go fixture | Test-first contract, actual authenticated listener and fresh native SDK, three runs per workload/mode/policy, Go vet and full race. [Results](docs/BENCHMARKS.md#authenticated-rest-and-guarded-document-patch) and [raw samples](docs/verification/benchmarks/authenticated-rest-v162.jsonl). | PASS | 24 rows, 12,288 measured requests and 6,144 mutations. Both workloads verified stale refusal and exact reopen. All rows matched the final logical checksum. Go vet and race passed across eight tested packages. |
 | V163 | 2026-12-06 / P8.8 package starter on `fe09390` | Test-first relocation and installed tools, GCC Release with codecs and Clang Debug with an absolute tools directory. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-relocated-sdk-and-installed-migration-starter-v163). | PASS | Both full suites passed 40/40 after separating library and tool CMake imports. Relocated static/shared clients passed. Installed CLI and legacy export/import verified exact reopened data and refusal paths. |
 | V164 | 2026-12-06 / P8.8 recovery drill on `7c0df8f` with new Go test | Authenticated physical backup/restore and raw streaming export/import with restart, continued writes, vet and race. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164). | PASS | Six LSM/persistent-memory drills passed. Physical restore matched the exact raw snapshot and preserved metadata. Incomplete streams applied nothing. Continued writes on both recovery targets survived the second restart. Vet and eight Go race packages passed. |
+| V165 | 2026-12-06 / P8.8 artifact checks on `907d392` | Default Docker release build, Go checks, installed integration examples, interactive API docs, production Studio, trusted Compose smoke, screenshots and documentation links. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-server-studio-and-documentation-artifacts-v165). | PASS | Native 40/40. Eight Go packages passed regular, five race repetitions and cgocheck2 tests. OpenAPI and all six example variants passed. Studio passed 25 client and 24 live Chromium tests. Compose restart retained both persistent modes. Two synthetic Studio screenshots inspected and 36 local links resolved. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1215,14 +1216,20 @@ These are deliberate boundaries, not completed features:
 - Pushed the SDK starter as `7c0df8f`. Added a full authenticated drill with a physical backup and raw JSONL stream taken at the same capture. It verifies exact restored bytes, schema/index and TTL differences between the recovery methods, rejected incomplete import, stale ETag isolation and independent writes after a second restart.
 - V164 passed all six mode runs and the full Go race suite. G15 passed. The deployment guide records the drill for disposable environments. Final artifact checks remain in P8.8.
 
+### Session 117 — 2026-12-06 — Complete release artifact checks
+
+- Pushed the recovery drill as `907d392`. V165 verified the native, Go, API example and Studio suites in Docker and exercised the production Compose runtime with TLS and persistent restart.
+- Captured the Studio overview and document editor from the real production bundle using synthetic data. Added the capture command and dependency license locations to the documentation and checked local links. The supported legacy migration was verified against a synthetic single-WAL directory in V163. B003 remains open for owner-supplied databases.
+- P8.8 is DONE. P8.9 still needs CI matrix, scheduled jobs and versioned release artifact verification, including packaged dependency notices. FastDB's own license remains B002.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.8.
-- **Next action:** Finish current server and Studio artifact verification and rerun installed integration examples. Capture real Studio documentation screenshots. Verify the documentation links and record real legacy data limits before closing P8.8.
-- **Next commands:** Build the `studio-browser` Docker target, which includes `api-examples`, then verify the `server-runtime` image with the trusted Compose smoke. Use `TestReleaseBackupAndTransferDrill` to rerun G15 if recovery code changes.
-- **Last verified good checkpoint:** V164 authenticated recovery drill and Go race, plus V163 relocated native SDK and V162 benchmarks. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164) records commands and outcomes.
-- **Working-tree state:** V164 adds the recovery integration test and the isolated drill runbook. Confirm with `git status --short --branch`.
+- **Next task ID:** P8.9.
+- **Next action:** Audit `.github/workflows/native.yml` against the P8.9 matrix and G19 requirements. Add workflow and artifact contract checks first. Complete the required build and test jobs, scheduled stress and fuzz runs, and versioned artifact staging with matching dependency notices. The engineering report follows in P8.10.
+- **Next commands:** Use `git status --short --branch` to verify the checkout and read `.github/workflows/native.yml`. Reuse the V165 `studio-browser` build and trusted Compose smoke for fresh integration evidence when changing CI.
+- **Last verified good checkpoint:** V165 release artifact and documentation checks, V164 recovery drill, V163 relocated SDK and V162 benchmarks. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p88-server-studio-and-documentation-artifacts-v165) records commands and outcomes.
+- **Working-tree state:** V165 adds documentation, screenshots and their capture script. The tested engine, server and Studio source is at `907d392`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

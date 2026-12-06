@@ -152,5 +152,7 @@ persists names, stable IDs and validated settings for the server.
 The [implementation ledger](PROGRESS.md) records verified milestones and
 remaining work on persistent storage, the server and Studio.
 [Durability](docs/DURABILITY.md) describes current storage guarantees.
+[Third-party licenses](docs/THIRD_PARTY.md) lists the pinned dependency
+sources and where to find their notices.
 `make test-baseline` uses disposable files to reproduce the
 [original prototype defects](docs/INITIAL_AUDIT.md).
