@@ -1,0 +1,56 @@
+name: fastdb-local
+
+x-fastdb-image: &fastdb-image
+  image: ${FASTDB_IMAGE:-fastdb-server:0.1.0}
+  pull_policy: never
+  build:
+    context: .
+    target: server-runtime
+
+x-fastdb-security: &fastdb-security
+  user: "10001:10001"
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  setup:
+    <<: [*fastdb-image, *fastdb-security]
+    entrypoint: ["/usr/local/bin/fastdb-local-setup"]
+    network_mode: none
+    volumes:
+      - credentials:/var/lib/fastdb-local/credentials
+      - tls:/run/fastdb
+
+  fastdb:
+    <<: [*fastdb-image, *fastdb-security]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FASTDB_CONFIG: /run/fastdb/fastdb.yaml
+      FASTDB_LISTEN: 0.0.0.0:8080
+      FASTDB_TLS_CERT_FILE: /run/fastdb/server.pem
+      FASTDB_TLS_KEY_FILE: /run/fastdb/server.pem
+    ports:
+      - target: 8080
+        published: "${FASTDB_HTTPS_PORT:-8443}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+    volumes:
+      - data:/data
+      - tls:/run/fastdb:ro
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "2", "--cacert", "/run/fastdb/ca.pem", "https://127.0.0.1:8080/ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  credentials:
+  tls:
+  data:

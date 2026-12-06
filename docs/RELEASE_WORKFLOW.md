@@ -65,3 +65,21 @@ pass. The upload step is limited to an owner-enabled manual run on
 `FASTDB_ARTIFACT_UPLOAD` to `enabled`. That step stores a short-lived
 Actions artifact. Publishing a release requires separate authorization and
 the final release gates in [PROGRESS.md](../PROGRESS.md#4-release-verification-gates).
+
+## Local Docker bundle
+
+The workstation deployment uses the same native engine, REST server and
+Studio in one versioned Docker image. Run these commands to build, test
+and save the image locally.
+
+```sh
+docker compose -f compose.local.yaml build fastdb
+node tests/compose_local_smoke.mjs fastdb-server:0.1.0
+docker save -o fastdb-server-0.1.0-linux-x86_64.tar fastdb-server:0.1.0
+```
+
+On a machine with Docker, load that image and start it with
+`compose.local.yaml` and `--no-build`. The portable bundle includes the
+Compose file and [local quickstart](../deploy/LOCAL_COMPOSE.md).
+Credentials, TLS keys and data are generated into Docker volumes on
+first use.

@@ -96,7 +96,18 @@ durable registrations through the API. Run
 authentication, Studio assets, shutdown, and persistence in disposable
 containers and a temporary volume.
 
-### Docker Compose over HTTPS
+### Local Studio and REST API
+
+```sh
+docker compose -f compose.local.yaml up --build --wait
+```
+
+FastDB creates local TLS and an administrator key. Follow the
+[local Compose quickstart](deploy/LOCAL_COMPOSE.md) to trust the
+generated CA, retrieve the key, and access Studio and the REST API on
+`https://127.0.0.1:8443`. A named volume persists the databases.
+
+### Docker Compose with operator-provided TLS
 
 Provision the four files described in the [Compose deployment guide](docs/DEPLOYMENT.md)
 and point `FASTDB_SECRETS_DIR` at their directory. Run

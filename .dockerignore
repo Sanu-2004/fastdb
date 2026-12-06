@@ -1,5 +1,7 @@
 *
 !Dockerfile
+!deploy/
+!deploy/local-setup.sh
 !CMakeLists.txt
 !go.mod
 !go.sum

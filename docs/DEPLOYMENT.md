@@ -1,5 +1,10 @@
 # FastDB with Docker Compose
 
+For a local workstation with generated TLS and credentials, use
+[`compose.local.yaml`](../deploy/LOCAL_COMPOSE.md). This guide covers
+`compose.yaml` with operator-provided certificates and administrator
+credentials.
+
 The Compose service packages the native engine, Go server and production
 Studio bundle. It runs as UID/GID 10001 with a read-only root filesystem,
 drops Linux capabilities, and mounts a named volume at `/data`. The server

@@ -125,10 +125,12 @@ WORKDIR /data
 VOLUME ["/data"]
 
 FROM runtime-files AS server-runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o fastdb -g fastdb /var/lib/fastdb-local/credentials /run/fastdb
 COPY --from=server-build /usr/local/bin/fastdb-server /usr/local/bin/fastdb-server
 COPY --from=studio-build /studio/dist/ /usr/local/share/fastdb/studio/
+COPY --chmod=0555 deploy/local-setup.sh /usr/local/bin/fastdb-local-setup
 ENV FASTDB_DATA_ROOT=/data FASTDB_STUDIO_DIR=/usr/local/share/fastdb/studio
 USER 10001:10001
 EXPOSE 8080

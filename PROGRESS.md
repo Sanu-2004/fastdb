@@ -1266,6 +1266,12 @@ These are deliberate boundaries, not completed features:
 - V177 verifies zero query admission retries, matching restored datasets, both native profiles and revision checks after reopen. Recorded throughput and latency together in the engineering report and raw evidence.
 - V178 reproduced the spike again and measured the fix back to back after the other verification jobs completed. Recorded the lower maximum and higher throughput alongside higher P99 and compaction writes. Target performance acceptance remains open.
 
+### Session 123 — 2026-12-06 — Prepare the local FastDB 0.1.0 release
+
+- The hosted Native workflow passed for `b211de1`. Built the versioned server image from that runtime with a local Compose launcher. The original operator-managed Compose path continues to use mounted TLS and configuration.
+- The new Compose smoke first failed on the missing local file. After implementation, it passed with automatically generated TLS and authentication, live Studio and API assets, a filtered document query, and queryability after container recreation. The release build passed 40/40 native tests.
+- Stage local Docker, SDK and server bundles and verify their checksum and startup contracts. B002 still governs public redistribution.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 complete for the engineering candidate.
