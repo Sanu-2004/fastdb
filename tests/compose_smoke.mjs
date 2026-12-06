@@ -111,11 +111,23 @@ try {
   const [container] = JSON.parse(docker(["inspect", id]));
   assert.equal(container.Config.User, "10001:10001");
   assert.equal(container.HostConfig.ReadonlyRootfs, true);
+  assert.equal(container.HostConfig.Privileged, false);
+  assert.notEqual(container.HostConfig.NetworkMode, "host");
   assert.deepEqual(container.HostConfig.CapDrop, ["ALL"]);
   assert.ok(container.HostConfig.SecurityOpt.includes("no-new-privileges:true"));
   assert.ok(container.Config.Healthcheck.Test.includes("--cacert"));
   assert.ok(container.Config.Healthcheck.Test.includes("/run/fastdb/ca.pem"));
   assert.ok(container.Mounts.some((mount) => mount.Destination === "/run/fastdb" && !mount.RW));
+  assert.deepEqual(container.Mounts.filter((mount) => mount.RW).map((mount) => mount.Destination), ["/data"]);
+  assert.equal(container.Config.Env.some((entry) => entry.includes(bearer) || entry.includes(digest)), false,
+    "bootstrap material must stay out of the container environment");
+  compose(["exec", "-T", "fastdb", "sh", "-ec", [
+    'test "$(id -u):$(id -g)" = 10001:10001',
+    'test -w /data && test -r /run/fastdb/tls.key && test ! -w /run/fastdb && test ! -w /run/fastdb/tls.key',
+    'test ! -e /var/run/docker.sock',
+    'grep -Eq "^CapEff:[[:space:]]+0+$" /proc/self/status',
+    'grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status',
+  ].join("\n")]);
   const volume = container.Mounts.find((mount) => mount.Destination === "/data" && mount.Type === "volume")?.Name;
   assert.ok(volume, "expected a dedicated named data volume");
 
@@ -127,6 +139,13 @@ try {
   await check("/api/v1/databases", { authenticated: false }, 401);
   await check("/api/v1/databases", { originHeader: "https://wrong-origin.invalid" }, 403);
   await check("/api/v1/databases", { originHeader: origin });
+  const queryMarker = "fastdb-private-compose-query";
+  await check(`/api/v1/databases?trace=${queryMarker}`, { authenticated: false }, 401);
+  const serviceLogs = compose(["logs", "--no-color", "fastdb"]);
+  assert.ok(serviceLogs.includes("HTTP request completed"), "expected request logging in Compose");
+  for (const marker of [bearer, digest, queryMarker]) {
+    assert.equal(serviceLogs.includes(marker), false, "Compose logs exposed a fixture secret");
+  }
   const studio = (await check("/studio/", { authenticated: false })).toString();
   const asset = studio.match(/src="(\/studio\/assets\/[^"]+\.js)"/)?.[1];
   assert.ok(asset, "expected an asset served from the trusted Studio origin");

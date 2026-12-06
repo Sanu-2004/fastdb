@@ -42,3 +42,28 @@ publication. An authorized request already in progress may complete.
 If issuing or revoking a key returns an uncertain commit outcome, reopen
 the registry and reconcile the current key list. The issuance response
 contains the only copy of the clear key held by the service.
+
+## Grant scopes and deployment
+
+A read grant permits collection and raw queries, including query POSTs.
+A write grant adds record mutations. Database administration covers
+maintenance, job status and cancellation, backup creation, and import
+and export. It stays bound to the database registration. Server
+administration covers database creation and deletion, grant changes,
+key issuance and revocation, restores, system information and metrics.
+Grant only the role and database a service needs. Database discovery
+returns only registrations that the authenticated key can access.
+
+Compose publishes HTTPS on the host loopback interface. FastDB runs as
+UID and GID 10001 with a read-only root filesystem, all capabilities
+dropped, and new privileges disabled. Keep `/data` as the writable data
+volume. Mount the operator-provisioned configuration, private key and
+certificates read-only at `/run/fastdb`, with host directory access
+limited to trusted operators. Supply the bootstrap digest through that
+configuration. The readiness probe validates the configured CA and the
+certificate's loopback SAN. [Compose provisioning](../README.md)
+
+Keep request-size, concurrency, rate, query and job limits appropriate
+for the workload. Transport errors are logged without the raw error
+text. Request logs use registered route patterns and bounded method
+labels, and omit the URL query, request body and credentials.

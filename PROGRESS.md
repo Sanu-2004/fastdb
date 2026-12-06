@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `46e512b` / `main`. V159 verifies the authenticated origin and authority boundary.
+**Last verified base commit / branch:** `31bbcbc` / `main`. V160 verifies release security and the current Compose runtime.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.6 — security review and defensive regression tests.
+**Next task:** P8.7 — reproducible release benchmarks and measured comparisons.
 
 ## 1. How to use this file
 
@@ -182,7 +182,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | DONE | V153 verifies 4,194,304 concurrent batches and a two-input 12,667,372-byte merge under a 1 MiB engine cap. Resource measurements, atomic backpressure and exact reopen checks passed. |
 | P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | DONE | V155 reruns the publication, recovery and fault suites and adds synchronous/async WAL rotation cases in both persistent modes. EIO, ENOSPC, EINTR, fencing and exact recovery verified. Host power-loss validation remains open. |
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | DONE | V158 resolves all three V157 diagnostics, verifies sanitizer and Go race/vet suites, and records two seeded native runs plus two Go parser fuzz campaigns. |
-| P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | IN_PROGRESS | V159 verifies the authenticated origin and authority boundary before database creation. The broader route/grant, resource-limit, telemetry and deployment review remains. |
+| P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | DONE | V159–V160 verify origin, a 74-operation grant matrix, wire-level limits and redacted diagnostics, plus current secure Compose behavior and persistence. |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | TODO | — |
 | P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | TODO | — |
 | P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | TODO | — |
@@ -209,10 +209,10 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G11 | Schema modes, nested atomic patches, increment and conditional-stock correctness | PASS | V098–V100 verify persisted schema modes, nested JSON Patch and typed edits, exact concurrent increments and conditional stock reservations with WAL reopen. |
 | G12 | Query/secondary-index consistency, unique races and persistence | PASS | V106–V107 verify managed scan parity, uniqueness races and persisted entries and claims across LSM and persistent-memory recovery. |
 | G13 | REST/cgo integration, HTTP errors, API docs and actual client examples | PASS | V109–V127 verify real HTTP/native integration, documented replies, request and transfer errors, cgo checks, the docs browser and five language examples. |
-| G14 | Authentication/authorization and security/resource-limit tests | PASS | V091–V092 and V116–V127 verify confinement, scoped grants and revocation, TLS/origin checks, transfer isolation, request size and query limits, rate and concurrency admission. V159 adds defensive origin and authority regression evidence. This is automated test evidence. |
+| G14 | Authentication/authorization and security/resource-limit tests | PASS | V160 verifies 74 protected operations, 165 insufficient-grant denials, bounds, redacted diagnostics and secure runtime checks. V159 verifies origin and authority. This is automated test evidence. |
 | G15 | Backup/restore and import/export drill; restart and continued writes | NOT RUN | — |
 | G16 | Studio Playwright real-backend tests, build/lint/typecheck | PASS | V145 production build, strict TypeScript checks, 25 client tests and 48/48 live browser runs. |
-| G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V147 verifies authenticated TLS and health, graceful stop, real restart and storage recovery across container replacement. |
+| G17 | Docker Compose end-to-end, volume persistence, health and shutdown | PASS | V160 rebuilds and verifies the current default runtime, TLS and isolation, graceful restart and storage recovery across container replacement. V147 also verifies the prior dual-codec image. |
 | G18 | Actual reproducible benchmarks and documented resource/latency results | NOT RUN | V085 records native runs with resource and latency results. The full gate awaits server/document benchmarks and release-scale workloads. |
 | G19 | CI mandatory jobs, versioned build deliverables, docs and engineering report | NOT RUN | — |
 | G20 | Final risk/limitation audit; independent review and deployment caveats documented | NOT RUN | — |
@@ -382,6 +382,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V157 | 2026-12-06 / P8.5 static analyzer baseline at `156d998` | Clang 14.0.6 analyzed 29 production translation units with both codec paths enabled. [Command and diagnostics](docs/verification/NATIVE_CHECKPOINT.md#p85-static-analyzer-baseline-v157). | FAIL | Analyzer exited 0 with three unresolved warnings in eviction and SSTable reading. No corresponding runtime failure reproduced in V156. |
 | V158 | 2026-12-06 / P8.5 completion on `5d1d518` with tests and reader checks | Test-first eviction/SSTable regressions, GCC ASan/UBSan/LSan and TSan, Clang Release and static analysis, Go vet/race, native seed replays and Go fuzz. [Commands, triage and seed results](docs/verification/NATIVE_CHECKPOINT.md#p85-analyzer-triage-and-fuzz-verification-v158). | PASS | 40/40 Clang Release, 39/39 ASan/UBSan/LSan, 9/9 TSan. Zero warnings in 29 analyzer units. Both native seeds passed 120,000 cases each and gave identical results on replay. Go campaigns passed 10,000 document and 10,015 HTTP executions. |
 | V159 | 2026-12-06 / P8.6 origin and authority starter on `46e512b` with test | Five authenticated origin/authority fixture repetitions, Go vet and full race using a fresh native SDK in Docker. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p86-authenticated-origin-and-authority-starter-v159). | PASS | 35 denials proved no credential reflection, CORS grant or database side effect. Five legitimate same-origin creations passed. Vet and race passed across eight packages. |
+| V160 | 2026-12-06 / P8.6 completion on `31bbcbc` with test extensions | Release grants, resource and redaction regressions, full Go vet/race, refreshed secure Compose TLS and persistence checks. [Commands and review coverage](docs/verification/NATIVE_CHECKPOINT.md#p86-release-security-verification-v160). | PASS | 74 anonymous and 165 insufficient-grant denials passed. Chunked 257-byte PUT was rejected with intact data and ETag. Ten focused tests and all eight Go race packages passed. Rebuilt Compose image passed isolation, credential redaction, TLS readiness and persistent volume reattachment. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1185,14 +1186,19 @@ These are deliberate boundaries, not completed features:
 - Pushed P8.5 as `46e512b`. Added authenticated database-creation coverage for forwarded authority and scheme, non-loopback cleartext authority, repeated or opaque origins and missing or repeated bearer headers. Denials had no CORS grant or credential reflection. A valid request with the same name proved the rejected requests did not create a database.
 - V159 passed five focused repetitions and the full Go vet/race checks. Updated the security guide to state the direct origin and authority checks. P8.6 remains IN_PROGRESS.
 
+### Session 112 — 2026-12-06 — Complete the release security verification
+
+- Reverified four V159 baseline checks, added the release route and grant matrix, and tested chunked upload limits at the wire boundary. The scoped and anonymous results matched the documented policy. Rejected input did not change the value or ETag and stayed out of the structured log.
+- V160 passed ten focused tests and the full Go vet/race suite. The rebuilt Compose service passed trusted TLS and hostname checks, non-root and mount isolation, credential/log redaction and persistence in both modes across restart and replacement. Updated the grants and deployment guidance in `docs/SECURITY.md`. P8.6 is DONE.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.6.
-- **Next action:** Audit `server/httpapi/server.go` route registration and `auth.go` grant checks, including handlers outside `databaseAccess` such as job status, restores, permissions and metrics. Build a least-privilege test matrix for remaining gaps using the existing authenticated fixtures. Then reverify request/job limits, redacted telemetry and the secure Compose entry points against AGENTS.md sections 17–18.
-- **Next commands:** Against a fresh native SDK, run `go test ./server/httpapi -run 'Test(OriginAndAuthorityBeforeAuthenticatedMutations|NamedAPIKeysRevocationAndDatabaseRoles|RequestMetricsAndRedactedLogs|LiveOpenAPIResponsesAndResourceLimits)$' -count=1`. Run vet and the full Go race suite after any new regressions or fixes.
-- **Last verified good checkpoint:** V159 authenticated origin/authority and full Go race, plus V158 analyzer and fuzz verification. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p86-authenticated-origin-and-authority-starter-v159) records commands and outcomes.
-- **Working-tree state:** V159 adds a Go regression and updates the security guide and ledger. Confirm with `git status --short --branch`.
+- **Next task ID:** P8.7.
+- **Next action:** Start with matched native sync and group-commit workloads using identical seeds, counts, thread counts, key/value sizes and storage settings. Save machine-readable results and record environment and durability assumptions. Then measure REST and document patch workloads.
+- **Next commands:** Rebuild `fastdb-bench` in GCC Release, run `ctest --test-dir <build> -R '^fastdb_benchmark$' -V --no-tests=error`, and use V085's Docker overlayfs environment for the release comparisons.
+- **Last verified good checkpoint:** V160 release route, limits and Compose verification. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p86-release-security-verification-v160) records commands and results.
+- **Working-tree state:** V160 adds defensive tests and security guidance. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

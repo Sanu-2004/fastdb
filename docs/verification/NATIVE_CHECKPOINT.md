@@ -4503,3 +4503,62 @@ denials and five successful same-origin creations). Formatting, vet
 and the full Go race suite passed across eight tested packages. No
 production server change was needed for this boundary. The broader
 route/grant, resource and deployment review remains in P8.6.
+
+### P8.6 release security verification (V160)
+
+Started from `31bbcbc`. The four recorded V159 origin, named-role,
+redaction and live OpenAPI/resource checks passed against a freshly
+built native SDK. Added the release tests before executing them against
+the unchanged server and Compose configuration.
+
+The Go test compares an independent minimum-grant policy against all 74
+protected OpenAPI operations, including HEAD. It verifies 74 anonymous
+denials and 165 insufficient-grant denials. The latter cover read-only
+and read-write limits, a client with admin access only to another
+database, and scoped admins attempting server-only operations. The test
+uses valid backup and maintenance job IDs, exercises actual authorized
+writes, queries and maintenance, and confirms a foreign database ID
+cannot redirect a permitted request on another registration.
+
+A wire-level chunked PUT of exactly 256 bytes succeeded. The 257-byte
+PUT returned `413 body_too_large`, preserved the complete value and
+ETag, and logged only the bounded route and method plus the response
+status and timing. The fixture found none of the value marker, bearer
+credential, raw key or database name in the request logs.
+
+| Review area | Verified coverage at this checkpoint |
+|---|---|
+| Authorization, scopes, and registration identity | Release route matrix, named grants/revocation, job reuse, origin/authority, and restore/transfer isolation in the full Go race suite |
+| Input and resource bounds | Live OpenAPI body, query and admission checks, wire-level chunked PUT boundary, bounded JSON, job queue and export limits, and fuzz regressions |
+| Path and schema isolation | Full Go race suite includes registry path/symlink checks, scoped namespaces, collection/index isolation and schema reference validation |
+| Telemetry | Existing structured/PROM redaction check, chunked rejection, and live Compose log checks |
+| Deployment | Current Compose runtime rebuilt and tested with Node 24.21.0, Docker 29.9.3 and Compose 5.7.0 |
+
+For the Go checks, install the fresh Release SDK as in V156, then run:
+
+```sh
+test -z "$(gofmt -l server/httpapi/security_matrix_test.go)"
+go test ./server/httpapi -run 'Test(DocumentedRouteGrantIsolation|ChunkedBodyLimitPreservesValueAndRedactsRejection|LiveOpenAPIResponsesAndResourceLimits|LiveOpenAPIRateAdmission|MaintenanceJobsLimitCancelAndDrain|MaintenanceJobAuthorizationAndRegistrationReuse|RequestMetricsAndRedactedLogs|RawExportByteLimitAndSnapshotRelease|BoundedStrictJSONRequests|OriginAndAuthorityBeforeAuthenticatedMutations)$' -count=1
+go vet ./...
+go test -race -count=1 ./...
+```
+
+Ten focused tests passed in 1.293 seconds. Go vet and Go 1.27.4 race
+tests passed across eight packages. The only source changes in V160 were
+tests and security documentation.
+
+```sh
+node --check tests/compose_smoke.mjs
+node tests/compose_smoke.mjs fastdb-compose-verify:p86 --build
+```
+
+The current image passed live loopback HTTPS, certificate trust and
+hostname rejection, anonymous and cross-origin refusal, secure Studio
+serving, and a CA-validating probe. Docker inspect and an in-container
+identity check confirmed non-root execution, no effective capabilities,
+no new privileges, a read-only root filesystem and secret mount, and
+one writable data volume. The bootstrap key and digest were absent
+from the container environment and logs, and the diagnostic query marker
+was absent from logs. Both persistent modes recovered exact binary data
+after a graceful restart and a replacement container with the same
+volume. The project and its synthetic volume were removed by the test.
