@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
     "test": "node --test tests/api.test.ts",
+    "lint": "eslint . --max-warnings 0",
     "test:browser": "playwright test",
     "build": "tsc --noEmit && vite build"
   },
@@ -18,6 +21,8 @@
     "@playwright/test": "1.65.2",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@typescript-eslint/parser": "8.50.1",
+    "eslint": "9.39.1",
     "typescript": "5.9.3",
     "vite": "8.4.1"
   }

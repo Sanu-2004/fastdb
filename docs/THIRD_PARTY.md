@@ -14,6 +14,7 @@ packages are installed for build, test, and runtime.
 | Vite 8.4.1 | Studio build | MIT, `node_modules/vite/LICENSE.md` |
 | TypeScript 5.9.3 | Studio type checking | Apache-2.0, `node_modules/typescript/LICENSE.txt` |
 | Playwright Test 1.65.2 | Studio browser tests | Apache-2.0, `node_modules/@playwright/test/LICENSE` |
+| ESLint 9.39.1 and typescript-eslint parser 8.50.1 | Studio source lint | MIT, `LICENSE` in each installed package |
 | LZ4 and Zstandard | Optional native compression | Debian package-specific notices for `liblz4` and `libzstd` |
 
 Use `go list -m -json all` to locate downloaded Go modules and look up
@@ -25,7 +26,7 @@ under `/usr/share/doc/<package>/copyright` in the build and runtime images
 where the packages are installed. The Debian LZ4 and Zstandard packages
 contain multiple licenses and identify the covered files in their notices.
 
-The inventory identifies sources for a release's notice bundle. Assemble
-the bundle from the versions actually packaged when producing release
-artifacts. FastDB's own license remains an owner decision, tracked as
-B002 in the [implementation ledger](../PROGRESS.md#6-architecture-decisions-and-blockers).
+The default codec-disabled [release candidates](RELEASE_WORKFLOW.md)
+bundle the notices for Go and included Studio runtime packages. FastDB's
+own license remains an owner decision, tracked as B002 in the
+[implementation ledger](../PROGRESS.md#6-architecture-decisions-and-blockers).

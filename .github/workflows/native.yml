@@ -3,35 +3,169 @@ name: Native
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 1'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         compiler: [gcc-13, clang-18]
+        build_type: [Debug, Release]
+        codecs: ['OFF', 'ON']
     env:
       CC: ${{ matrix.compiler }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - run: make test
-      - if: matrix.compiler == 'gcc-13'
-        run: make test-baseline
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 clang-18 liblz4-dev libzstd-dev pkg-config python3-jsonschema python3-yaml
+      - name: Verify workflow contract
+        if: matrix.compiler == 'gcc-13' && matrix.build_type == 'Release' && matrix.codecs == 'OFF'
+        run: /usr/bin/python3 tests/ci_contract.py
+      - run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DPython3_EXECUTABLE=/usr/bin/python3
+          -DFASTDB_ENABLE_LZ4=${{ matrix.codecs }} -DFASTDB_ENABLE_ZSTD=${{ matrix.codecs }}
+      - run: cmake --build build --parallel 4
+      - run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Exercise fault, recovery and benchmark suites
+        if: matrix.compiler == 'gcc-13' && matrix.build_type == 'Release' && matrix.codecs == 'OFF'
+        run: |
+          ctest --test-dir build -L recovery --output-on-failure --no-tests=error
+          ctest --test-dir build -L fault --output-on-failure --no-tests=error
+          ctest --test-dir build -R '^fastdb_benchmark$' --output-on-failure --no-tests=error
+          make test-baseline
 
   sanitizers:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         sanitizer: [address, thread]
     env:
-      CC: clang-18
+      CC: gcc-13
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1
     steps:
-      - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DFASTDB_SANITIZER=${{ matrix.sanitizer }}
-      - run: cmake --build build --parallel
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 python3-jsonschema
+      - run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DFASTDB_SANITIZER=${{ matrix.sanitizer }} -DPython3_EXECUTABLE=/usr/bin/python3
+      - run: cmake --build build --parallel 4
       - if: matrix.sanitizer == 'address'
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error
       - if: matrix.sanitizer == 'thread'
-        run: ctest --test-dir build -L concurrency --output-on-failure
+        run: setarch "$(uname -m)" -R ctest --test-dir build -L concurrency --output-on-failure --no-tests=error
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test Go, cgo, API examples, OpenAPI and Studio in Docker
+        run: docker build --progress plain --target studio-browser -t fastdb-studio:ci .
+      - name: Build the production image and test TLS and restart
+        run: node tests/compose_smoke.mjs fastdb-compose:ci --build
+
+  stress:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 4
+      - name: Run the seeded differential model and sustained LSM workloads
+        run: |
+          build/tests/fastdb_differential 0x4d595df4 400000
+          build/tests/fastdb_lsm_stress --release
+          build/tests/fastdb_read_view --large-merge
+
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run reproducible native format fuzz cases under sanitizers
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DFASTDB_SANITIZER=address
+          cmake --build build --parallel 4 --target fastdb_format_fuzz
+          build/tests/fastdb_format_fuzz 0xc2476a19 20000
+          build/tests/fastdb_format_fuzz 0x4d595df4 20000
+      - name: Fuzz the Go document and HTTP inputs
+        run: |
+          docker build --progress plain --target server-build -t fastdb-fuzz:ci .
+          docker run --rm --network none fastdb-fuzz:ci sh -ec '
+            status=0
+            go test ./server/documents -run "^$" -fuzz "^FuzzDocumentInputs$" -fuzztime=20000x -parallel=2 || status=1
+            go test ./server/httpapi -run "^$" -fuzz "^FuzzKVScanRequestJSON$" -fuzztime=20000x -parallel=2 || status=1
+            if [ "$status" -ne 0 ]; then
+              find server -type f -path "*/testdata/fuzz/*" -print -exec cat {} \;
+            fi
+            exit "$status"
+          '
+
+  package:
+    needs: [build, sanitizers, integration, stress, fuzz]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      needs.sanitizers.result == 'success' && needs.integration.result == 'success' &&
+      ((needs.stress.result == 'success' && needs.fuzz.result == 'success') ||
+       ((github.event_name == 'push' || github.event_name == 'pull_request') &&
+        needs.stress.result == 'skipped' && needs.fuzz.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build, stage and verify versioned SDK and server bundles
+        run: |
+          docker build --progress plain --target release-tools -t fastdb-release:ci .
+          revision=$(git rev-parse HEAD)
+          epoch=$(git show -s --format=%ct HEAD)
+          mkdir "$RUNNER_TEMP/fastdb-artifacts"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$PWD,target=/checkout,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/fastdb-artifacts,target=/artifacts" \
+            fastdb-release:ci sh -ec '
+              bash /checkout/scripts/package-release.sh /checkout /artifacts "$1" "$2"
+              python3 /checkout/tests/release_artifacts.py /checkout /artifacts "$1"
+            ' sh "$revision" "$epoch"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: >-
+          github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          vars.FASTDB_ARTIFACT_UPLOAD == 'enabled' && hashFiles('LICENSE') != ''
+        with:
+          name: fastdb-release-candidates-${{ github.sha }}
+          path: ${{ runner.temp }}/fastdb-artifacts/
+          if-no-files-found: error
+          retention-days: 7

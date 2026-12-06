@@ -89,7 +89,8 @@ COPY --from=studio-deps /usr/local/lib/node_modules/npm /usr/local/lib/node_modu
 COPY --from=studio-deps /studio/node_modules node_modules/
 COPY studio/ ./
 ENV FASTDB_CHROMIUM=/usr/bin/chromium
-RUN --network=none node /usr/local/lib/node_modules/npm/bin/npm-cli.js test \
+RUN --network=none node /usr/local/lib/node_modules/npm/bin/npm-cli.js run lint \
+    && node /usr/local/lib/node_modules/npm/bin/npm-cli.js test \
     && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build \
     && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run test:browser
 
@@ -97,6 +98,12 @@ FROM studio-deps AS studio-build
 COPY studio/index.html studio/tsconfig.json studio/vite.config.ts ./
 COPY studio/src/ src/
 RUN --network=none npm run build
+
+FROM server-build AS release-tools
+COPY --from=studio-build /studio/dist/ /release/studio/
+COPY --from=studio-deps /studio/node_modules/react/LICENSE /release/notices/react/LICENSE
+COPY --from=studio-deps /studio/node_modules/react-dom/LICENSE /release/notices/react-dom/LICENSE
+COPY --from=studio-deps /studio/node_modules/scheduler/LICENSE /release/notices/scheduler/LICENSE
 
 FROM ${DEBIAN_BASE} AS runtime-files
 ARG FASTDB_ENABLE_LZ4

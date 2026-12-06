@@ -185,7 +185,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | DONE | V159–V160 verify origin, a 74-operation grant matrix, wire-level limits and redacted diagnostics, plus current secure Compose behavior and persistence. |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | DONE | V085 and V161 cover native profiles and matched native sync/group commit. V162 records authenticated binary CAS and revision-guarded PATCH across both persistent modes, with raw samples and exact recovered values. |
 | P8.8 | Native install/package, CLI/server/Studio builds, integration examples, complete docs and migration/backup drills. | DONE | V163 verifies the relocated SDK, installed CLI and supported synthetic migration. V164 verifies backup and logical transfer across restart. V165 verifies packaged server and Studio builds, integration examples, trusted Compose and release documentation. B002 and B003 track owner decisions on licensing and real legacy data. |
-| P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | TODO | — |
+| P8.9 | CI workflows, scheduled stress/fuzz, versioned release artifacts and complete test matrix. | IN_PROGRESS | V166 adds and tests the workflow contract, extended workloads and release candidates locally. Hosted matrix and workflow dispatch verification remain. |
 | P8.10 | Engineering report, unresolved risk review, independent-review recommendations and final acceptance audit. | TODO | — |
 
 **P8 exit gate:** Every required task verified or explicitly reported unmet; no false production-ready claim. Owner decides whether to deploy.
@@ -388,6 +388,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V163 | 2026-12-06 / P8.8 package starter on `fe09390` | Test-first relocation and installed tools, GCC Release with codecs and Clang Debug with an absolute tools directory. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-relocated-sdk-and-installed-migration-starter-v163). | PASS | Both full suites passed 40/40 after separating library and tool CMake imports. Relocated static/shared clients passed. Installed CLI and legacy export/import verified exact reopened data and refusal paths. |
 | V164 | 2026-12-06 / P8.8 recovery drill on `7c0df8f` with new Go test | Authenticated physical backup/restore and raw streaming export/import with restart, continued writes, vet and race. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164). | PASS | Six LSM/persistent-memory drills passed. Physical restore matched the exact raw snapshot and preserved metadata. Incomplete streams applied nothing. Continued writes on both recovery targets survived the second restart. Vet and eight Go race packages passed. |
 | V165 | 2026-12-06 / P8.8 artifact checks on `907d392` | Default Docker release build, Go checks, installed integration examples, interactive API docs, production Studio, trusted Compose smoke, screenshots and documentation links. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p88-server-studio-and-documentation-artifacts-v165). | PASS | Native 40/40. Eight Go packages passed regular, five race repetitions and cgocheck2 tests. OpenAPI and all six example variants passed. Studio passed 25 client and 24 live Chromium tests. Compose restart retained both persistent modes. Two synthetic Studio screenshots inspected and 36 local links resolved. |
+| V166 | 2026-12-06 / P8.9 workflow and candidate staging on `f8be88e` with new CI and packaging tests | Test-first checks, actionlint, local candidate relocation and runtime, Compose, scheduled workloads in Docker. [Commands and results](docs/verification/NATIVE_CHECKPOINT.md#p89-ci-wiring-and-local-release-candidates-v166). | PASS | Corrected the verifier for Debian Python, then both archives passed checksum, relocation, dependency notice and live-server checks. The million-step model, 4,194,304 LSM batches, bounded merge, 21 recovery and 17 fault cases passed. Native fuzz ran 240,000 target checks, Go fuzz ran 40,034 executions, and ASan/UBSan/LSan passed 39/39. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1222,14 +1223,20 @@ These are deliberate boundaries, not completed features:
 - Captured the Studio overview and document editor from the real production bundle using synthetic data. Added the capture command and dependency license locations to the documentation and checked local links. The supported legacy migration was verified against a synthetic single-WAL directory in V163. B003 remains open for owner-supplied databases.
 - P8.8 is DONE. P8.9 still needs CI matrix, scheduled jobs and versioned release artifact verification, including packaged dependency notices. FastDB's own license remains B002.
 
+### Session 118 — 2026-12-06 — Implement and verify the CI and packaging contracts
+
+- Added the workflow and archive checks first. The old workflow failed the schedule assertion, and no candidate checksums existed. The previous hosted run at `f8be88e` passed all four of its jobs.
+- Added eight compiler/build/codec profiles, separate sanitizers, an integration and TLS Compose job, weekly and manually dispatched stress and fuzz jobs, and versioned codec-disabled Linux archives. The tested artifacts include the C SDK and the native-backed server with Studio and its runtime notices.
+- V166 verified the stress, fuzz, Compose, and archive contracts locally. Artifact upload is guarded by B002 and owner opt-in. Hosted workflow execution remains the next check.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
 - **Next task ID:** P8.9.
-- **Next action:** Audit `.github/workflows/native.yml` against the P8.9 matrix and G19 requirements. Add workflow and artifact contract checks first. Complete the required build and test jobs, scheduled stress and fuzz runs, and versioned artifact staging with matching dependency notices. The engineering report follows in P8.10.
-- **Next commands:** Use `git status --short --branch` to verify the checkout and read `.github/workflows/native.yml`. Reuse the V165 `studio-browser` build and trusted Compose smoke for fresh integration evidence when changing CI.
-- **Last verified good checkpoint:** V165 release artifact and documentation checks, V164 recovery drill, V163 relocated SDK and V162 benchmarks. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p88-server-studio-and-documentation-artifacts-v165) records commands and outcomes.
-- **Working-tree state:** V165 adds documentation, screenshots and their capture script. The tested engine, server and Studio source is at `907d392`.
+- **Next action:** Verify GitHub's native matrix, integration and package jobs and dispatch the extended stress/fuzz workflow. Record the hosted run IDs and conclusions before closing P8.9. Start the engineering report and risk review in P8.10.
+- **Next commands:** Use `gh run list --workflow native.yml --branch main` to inspect the pushed checkpoint. Use `gh workflow run native.yml --ref main` to exercise the scheduled jobs without waiting for their weekly trigger.
+- **Last verified good checkpoint:** V166 local CI wiring and archive checks, including extended stress/fuzz and Compose. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p89-ci-wiring-and-local-release-candidates-v166) records commands and outcomes.
+- **Working-tree state:** V166 adds changes to the workflows, package script, Docker test and staging stages, lint dependencies, contract checks and supporting docs.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

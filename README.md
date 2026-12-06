@@ -154,5 +154,7 @@ remaining work on persistent storage, the server and Studio.
 [Durability](docs/DURABILITY.md) describes current storage guarantees.
 [Third-party licenses](docs/THIRD_PARTY.md) lists the pinned dependency
 sources and where to find their notices.
+[CI and release candidates](docs/RELEASE_WORKFLOW.md) describes the workflow
+matrix and how to recreate the versioned Linux archives.
 `make test-baseline` uses disposable files to reproduce the
 [original prototype defects](docs/INITIAL_AUDIT.md).

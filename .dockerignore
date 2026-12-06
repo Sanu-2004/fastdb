@@ -69,6 +69,7 @@
 !examples/js/*.mjs
 !studio/
 !studio/index.html
+!studio/eslint.config.mjs
 !studio/package.json
 !studio/package-lock.json
 !studio/playwright.config.mjs
@@ -78,5 +79,6 @@
 !studio/src/*
 !studio/tests/
 !studio/tests/*.ts
+!studio/tests/*.mjs
 !studio/tests/e2e/
 !studio/tests/e2e/*.mjs

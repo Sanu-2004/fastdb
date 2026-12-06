@@ -4736,3 +4736,56 @@ docker run --rm --network none \
 The migration guide covers the verified synthetic single-WAL fixture
 and the limits on interpreting real legacy logs and SSTables. No
 owner-supplied legacy database was available for V163 or V165.
+
+### P8.9 CI wiring and local release candidates (V166)
+
+The pre-change hosted run `47636509713` at `f8be88e` passed two native
+and two sanitizer jobs. The test-first workflow check failed because the
+baseline had no schedule or manual dispatch. The archive test failed
+because no `SHA256SUMS` existed. Both checks passed after implementing
+the pipeline. Actionlint 1.7.7 accepted the workflow syntax.
+
+```sh
+python3 tests/ci_contract.py
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= .github/workflows/native.yml
+docker build --target release-tools -t fastdb-release-verify:p89 .
+node tests/compose_smoke.mjs fastdb-compose-verify:p89 --build
+```
+
+Use the [staging commands](../RELEASE_WORKFLOW.md#versioned-archives) to
+repeat package verification. The initial verifier used a tar extraction
+argument absent in the pinned Debian Python. It now validates the archive
+tree and extracts ordinary files before internal symlinks. Both version
+`0.1.0` Linux x86-64 archives passed the manifest check, and two staging
+runs with identical inputs gave identical SHA-256 manifests. The shared C
+client loaded its extracted library without the build's library search
+path. The separate extracted server passed readiness, OpenAPI and
+production Studio asset checks. Compose passed trusted HTTPS, readiness,
+authentication, restart and volume recovery.
+
+Executed the following scheduled-job workloads locally in the existing
+Debian toolchain container with GCC 12.2.0 and disposable tmpfs:
+
+```sh
+cmake -S . -B /tmp/stress -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/stress --parallel 4
+/tmp/stress/tests/fastdb_differential 0x4d595df4 400000
+/tmp/stress/tests/fastdb_lsm_stress --release
+/tmp/stress/tests/fastdb_read_view --large-merge
+ctest --test-dir /tmp/stress -L recovery --output-on-failure --no-tests=error
+ctest --test-dir /tmp/stress -L fault --output-on-failure --no-tests=error
+cmake -S . -B /tmp/fuzz -DCMAKE_BUILD_TYPE=Debug -DFASTDB_SANITIZER=address
+cmake --build /tmp/fuzz --parallel 4
+setarch x86_64 -R /tmp/fuzz/tests/fastdb_format_fuzz 0xc2476a19 20000
+setarch x86_64 -R /tmp/fuzz/tests/fastdb_format_fuzz 0x4d595df4 20000
+setarch x86_64 -R ctest --test-dir /tmp/fuzz --output-on-failure --no-tests=error
+```
+
+The model passed 400,000 steps per mode. LSM stress passed 4,194,304
+batches, with 347,844 sampled engine bytes, 1,736 KiB peak RSS and nine
+FDs. The merge consumed 12,667,372 input bytes with 1,036,752 sampled
+engine bytes, 2,080 KiB peak RSS and nine pinned FDs. Recovery passed
+21/21, fault passed 17/17, and ASan/UBSan/LSan passed 39/39. Both native
+seeds passed 20,000 rounds across six targets each. In the verified Go
+image, `-fuzztime=20000x -parallel=2` passed 20,021 executions on
+`FuzzDocumentInputs` and 20,013 on `FuzzKVScanRequestJSON`.
