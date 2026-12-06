@@ -1,9 +1,10 @@
 # FastDB engineering report
 
-This report starts the final acceptance review for the `77c37a8` code
-checkpoint. The test evidence supports an engineering candidate for Linux
-x86-64. Release approval and the final audit are pending in the
-[implementation ledger](../PROGRESS.md#4-release-verification-gates).
+The engineering acceptance review covers the `64f96b7` checkout on Linux
+x86-64. The implementation and verification gates are satisfied for
+that candidate. Production deployment and redistribution require the
+environment validation and owner decisions below.
+[Implementation ledger](../PROGRESS.md#4-release-verification-gates)
 
 ## Original defects
 
@@ -35,16 +36,50 @@ audit runs ten probes on the original source in disposable directories.
   document operations, queries, jobs and transfers. Studio serves from
   the same origin and shows real native state. [API reference](../server/httpapi/README.md) · [Studio](../studio/README.md)
 
+### Design decisions
+
+- Sequence numbers define record freshness. An atomic WAL frame carries
+  each batch, while manifest publication controls which durable files
+  recovery may use. The engine reports uncertain commits for the caller
+  to reconcile after reopening. [Manifest decision](adr/0002-atomic-manifest.md) · [Persistence decision](adr/0003-serial-native-persistence.md)
+- Serialized compaction bounds fan-in and coordinates publication with
+  reader pins. Snapshot copies and pinned table views use charged
+  resources and one snapshot slot per handle. [Compaction decision](adr/0004-serial-leveled-compaction.md) · [Scan and snapshot decision](adr/0008-lsm-snapshots-and-bounded-pages.md)
+- Stable registration and collection identities isolate incarnations.
+  Document replacements publish index entries and unique claims with the
+  document in one conditional batch. Physical backup restores into a
+  separate registration after validation. [Registry decision](adr/0013-registry-catalog.md) · [Index decision](adr/0017-managed-index-publication.md) · [Backup decision](adr/0019-physical-backup-publication.md)
+
 ## Verification evidence
 
-| Area | Executed evidence |
+The [fresh verification record](verification/NATIVE_CHECKPOINT.md#p810-final-unit-and-integration-verification-v169)
+contains the exact commands and run results. The gate review retains the
+prior release-scale measurements alongside the fresh full-suite results.
+The changes between the hosted `77c37a8` release checkpoint and the
+tested `64f96b7` checkout were documentation only.
+
+| Gate | What the evidence verifies |
 | --- | --- |
-| Native and hosted CI | Eight GCC 13 and Clang 18 profiles each passed 40 cases. Address, undefined-behavior and leak checks passed 39 cases. TSan passed nine concurrency cases. [Hosted matrix](verification/NATIVE_CHECKPOINT.md#p89-hosted-release-matrix-v167) |
-| Model and resource limits | Seed `0x4d595df4` passed 400,000 steps per mode. Concurrent LSM stress passed 4,194,304 batches and 32,768 scans. The two-input merge consumed 12,667,372 bytes under a 1,048,576-byte engine cap. [Model](verification/NATIVE_CHECKPOINT.md#p82-million-operation-differential-run-v151) · [Resource evidence](verification/NATIVE_CHECKPOINT.md#p83-sustained-stress-and-bounded-merge-v153) |
-| Durability and fault handling | Process-kill boundaries, torn WAL tails, returned EIO and ENOSPC, and retries were exercised in disposable databases. Release recovery and fault labels passed 21 and 17 cases. [Recovery matrix](verification/NATIVE_CHECKPOINT.md#p84-crash-recovery-and-filesystem-fault-matrix-v155) |
-| Authenticated operations | The security suite exercised route and grant isolation, size limits, redaction and TLS deployment behavior. The backup drill verified physical restore and logical import in both persistent modes, including continued writes after a second restart. [Security evidence](verification/NATIVE_CHECKPOINT.md#p86-release-security-verification-v160) · [Recovery drill](verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164) |
-| Integration and artifacts | The Go suites, API examples, interactive docs, 25 Studio client checks and 24 browser tests passed. Compose verified TLS, graceful restart and persistence. Versioned Linux SDK and server archives passed extraction, checksum, C-client relocation and live-server checks. [Artifact verification](verification/NATIVE_CHECKPOINT.md#p89-hosted-release-matrix-v167) |
-| Performance | The native durability experiment recorded matching logical checksums across paired runs. The authenticated REST and guarded PATCH experiment saved 12,288 timings across 24 matched runs and verified every reopen. Results apply to the documented hardware and workloads. [Benchmarks](BENCHMARKS.md) |
+| G01 | V167 ran eight GCC 13 and Clang 18 profiles across Debug, Release and both codec settings. V169 reran full GCC Release and Clang Debug builds and installed C SDK tests. [Hosted matrix](verification/NATIVE_CHECKPOINT.md#p89-hosted-release-matrix-v167) |
+| G02 | V169 reran volatile memory CRUD, binary and empty values, mode isolation and memory limit tests across the full native suite. [Native mode semantics](ARCHITECTURE.md) |
+| G03 | V169 reran checkpoint, WAL replay, revision and reopen tests for both persistent modes. V076 and V077 cover interval sync and group-commit boundaries. [Durability](DURABILITY.md) |
+| G04 | V079 and V081 cover flat and partitioned indexes, damaged filter handling, mixed-codec reopen and bounded decoder inputs. V169 reran the full dual-codec suite. [Codec verification](verification/NATIVE_CHECKPOINT.md#p45-zstd-and-mixed-codec-verification-v081) |
+| G05 | V072 and V083 show safe deletion reclamation for the covered cases, retained masks, pinned reads and multi-level compaction. V169 reran their native regressions. [Compaction decision](adr/0004-serial-leveled-compaction.md) |
+| G06 | V067 and V068 cover snapshot history, page bounds and allocation rollback. V153 exercises concurrent batch visibility and backpressure, and V169 reran the native concurrency suite under TSan. [Concurrency](CONCURRENCY.md) |
+| G07 | V155 verifies acknowledgment and atomic recovery after process kills, torn WAL tails, EIO and ENOSPC. V169 reran the native fault and recovery tests. [Recovery matrix](verification/NATIVE_CHECKPOINT.md#p84-crash-recovery-and-filesystem-fault-matrix-v155) |
+| G08 | Seed `0x4d595df4` passed 400,000 reference-model steps per mode in V151. The V167 hosted run repeated that 1.2-million-step workload. [Model run](verification/NATIVE_CHECKPOINT.md#p82-million-operation-differential-run-v151) |
+| G09 | V153 measured a 12,667,372-byte two-input merge under the 1,048,576-byte engine cap, with 1,037,232 sampled engine bytes and nine process FDs on overlayfs. V167 repeated the merge and passed 4,194,304 LSM batches with 32,768 scans. [Stress and merge results](verification/NATIVE_CHECKPOINT.md#p83-sustained-stress-and-bounded-merge-v153) |
+| G10 | V169 reran ASan, UBSan, LSan, TSan, Go race and cgo checks. V158 records zero Clang analyzer diagnostics across 29 translation units, and V167 repeated the native and Go fuzz campaigns. [Analyzer and fuzz results](verification/NATIVE_CHECKPOINT.md#p85-analyzer-triage-and-fuzz-verification-v158) |
+| G11 | V098–V100 cover persisted strict and warn schema rules, guarded nested updates and concurrent stock reservations with WAL reopen. V169 reran the complete Go document suite. [Document operations](../server/httpapi/README.md) |
+| G12 | V106 and V107 cover indexed and scan query parity, atomic unique claims and consistent indexes after reopen in both persistent modes. V169 reran the Go query and index suites. [Index regression evidence](verification/NATIVE_CHECKPOINT.md#p510-indexed-batch-and-schema-integration-v107) |
+| G13 | V127 verifies live API responses and native error propagation. V169 checked OpenAPI, interactive docs, installed C clients and runnable Go, Python, Java and JavaScript examples. [API reference](../server/httpapi/README.md) |
+| G14 | V160 tested 74 protected operations and 165 insufficient-grant denials, resource limits and redaction. V169 reran authorization, origin and limit regressions and the secure Compose smoke. [Security verification](verification/NATIVE_CHECKPOINT.md#p86-release-security-verification-v160) |
+| G15 | V164 verified physical restore and bounded logical import in both persistent modes, including metadata, rejected incomplete streams and continued writes through a second restart. V169 included the drill in the fresh Go run. [Recovery drill](verification/NATIVE_CHECKPOINT.md#p88-authenticated-recovery-drill-v164) |
+| G16 | V169 verified production Studio lint, strict TypeScript, the Vite build, 25 client tests and 24 Chromium tests against the real server. [Studio guide](../studio/README.md) |
+| G17 | V169 exercised trusted HTTPS, readiness, authentication, graceful shutdown and volume reattachment for LSM and persistent memory using Compose. [Deployment](DEPLOYMENT.md) |
+| G18 | V161 recorded matched native durability workloads. V162 saved 12,288 HTTP timings over 24 matched runs and verified every reopen. V169 reran the native benchmark smoke. Relative performance remains specific to the recorded environment and workload. [Benchmarks and raw results](BENCHMARKS.md) |
+| G19 | V167 verified the hosted push and manual matrix, versioned SDK and server packages, relocation and checksums. V169 confirms candidate CI, fresh integration, and the current report and documentation inside the archives. [Release workflow](RELEASE_WORKFLOW.md) |
+| G20 | V170 reconciles the gate evidence, known constraints, owner decisions and independent-review scope. The engineering checklist and deployment conditions are recorded below. [Final handoff](../PROGRESS.md#9-current-handoff) |
 
 ## Operations
 
@@ -63,23 +98,51 @@ node tests/compose_smoke.mjs fastdb-report-verify:local --build
 
 The [CI and archive guide](RELEASE_WORKFLOW.md) gives the scheduled jobs
 and package verification command. For a real deployment, provision TLS
-and scoped credentials, keep the data root private, and rehearse restore
-to a new database before relying on backups. Use the physical backup
-procedure when schemas, indexes and TTL deadlines must survive. Use
-logical raw export for bounded raw-key transfer. [Deployment and recovery](DEPLOYMENT.md)
+and scoped credentials and keep the data root private. Use physical
+backup to preserve schemas, indexes and TTL deadlines. Use logical raw
+export for bounded raw-key transfer. Rehearse restore into a new
+registration, verify representative data and revisions, then verify
+continued writes after another restart. [Deployment and recovery](DEPLOYMENT.md)
+
+Treat an uncertain write or registry change as requiring reconciliation.
+Recover the catalog before deciding whether to retry, then check the
+persisted revision, value or retry receipt where the operation supports
+one. Match the configured durability policy to the application's
+acknowledgment guarantee. [Durability and uncertain outcomes](DURABILITY.md)
+
+Use a trusted local filesystem and private parent paths. Volatile memory
+discards records at close or exit. Async and interval durability can lose
+acknowledged writes after a crash. Persistent TTL uses absolute UTC
+deadlines, so clock corrections can change a live expiration decision.
+[Durability](DURABILITY.md) · [Configuration](CONFIGURATION.md)
 
 ## Remaining risks
 
 | Risk or owner decision | Evidence still needed |
 | --- | --- |
 | Filesystem and power-loss behavior | Run power interruption and crash testing on the intended filesystem, mount options and storage hardware. Current process-kill and injected-fault tests exercise the documented recovery protocol. [Durability assumptions](DURABILITY.md) |
-| Independent review | Have a storage engineer review acknowledgment, publication and recovery ordering, then review lock lifetimes, cleanup, bounds and HTTP grant paths. Automated tests alone cannot establish production safety. [Concurrency](CONCURRENCY.md) · [Security](SECURITY.md) |
+| Independent review | Have a reviewer outside the implementation team sign off on the scope below. Automated tests can miss defects in storage, concurrency and authorization. [Concurrency](CONCURRENCY.md) · [Security](SECURITY.md) |
 | Workload and capacity | Benchmark representative keys, values, reads, writes and durability settings. Track engine charges, RSS, descriptors, disk headroom and tail latency independently. Current limits include one snapshot per native handle and serialized compaction. [Configuration](CONFIGURATION.md) · [Benchmarks](BENCHMARKS.md) |
 | Operators and platform scope | Rehearse backup, recovery and key rotation under the deployment's real access and retention rules. Verify additional target architectures before shipping their artifacts. [Deployment](DEPLOYMENT.md) |
-| FastDB licensing | The owner needs to choose the project license before redistribution. Candidate bundles carry the notices of their included runtime dependencies. [Third-party notices](THIRD_PARTY.md) |
-| Owner-supplied legacy files | The supported single-WAL layout was exercised using synthetic fixtures. Inspect any real legacy files independently and preserve their originals before conversion. [Migration limits](MIGRATION.md) |
+| B002 FastDB licensing | The owner needs to choose the project license before redistribution. Candidate bundles carry the notices of their included runtime dependencies. [Third-party notices](THIRD_PARTY.md) |
+| B003 Owner-supplied legacy files | The supported single-WAL layout was exercised using synthetic fixtures. Inspect any real legacy files independently and preserve their originals before conversion. [Migration limits](MIGRATION.md) |
 
-Independent review, target-filesystem power-loss validation, backup
-drills and representative workload testing are required before storing
-irreplaceable data. The next acceptance step is to trace every release
-gate to its current evidence and record any gaps explicitly.
+### Independent review scope
+
+1. Trace a synchronous acknowledgment through WAL append, sync, manifest
+   publication and recovery. Check uncertain outcomes and file retirement
+   at each I/O boundary. Include a power-interruption trial on the intended
+   filesystem and storage hardware.
+2. Review lock order, snapshot and file pins, memory accounting, FD
+   bounds, and close while work is in flight. Exercise disk pressure and
+   validate latency and backpressure on representative workloads.
+3. Review server trust boundaries for registration paths, scoped grants,
+   backup and restore, redacted logs and resource limits. Verify scoped
+   credentials, certificate and key rotation, and recovery procedures in
+   the target deployment.
+
+Use the engineering candidate for controlled evaluation. Before storing
+irreplaceable data, complete independent review, target-filesystem
+power-loss validation, a real backup and restore drill, and representative
+workload testing. Record those results and the owner's deployment decision
+in the ledger.

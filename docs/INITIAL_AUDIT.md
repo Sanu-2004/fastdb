@@ -68,3 +68,7 @@ identify documented legacy layout signatures before initializing new metadata.
 Any verified exporter must use a separately selected destination and report
 files whose contents cannot be recovered reliably. The old test binary and
 the probes run only in disposable directories.
+
+The final engineering audit reproduced all ten historical observations
+from `ca5a528` again using the script above. The replacement engine was
+tested separately at `64f96b7`. [Final verification record](verification/NATIVE_CHECKPOINT.md#p810-final-unit-and-integration-verification-v169)

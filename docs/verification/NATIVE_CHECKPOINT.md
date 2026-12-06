@@ -4833,3 +4833,122 @@ The locally retained copies for `f5272d3` are in
 `c303ddf7b915389e47b510895092394a68247670e3c7437c7a76b3532429e57f`.
 The server archive is 7,870,778 bytes with SHA-256
 `1f32d6d77f7eb874a35b5e61d32603c8a470dcf26842273d200ef3add20d693a`.
+
+### P8.10 final unit and integration verification (V169)
+
+The tested checkout was `64f96b7a0bc79c1978fa4467fc4f3a87ee134707`
+on `main`. `git diff --name-only 77c37a8..64f96b7` listed four
+documentation files. The prior release-scale stress, fuzz and benchmark
+results still apply to the same runtime sources. This run independently
+executed the complete native, Go and Studio test entry points.
+
+#### Native and sanitizers
+
+The local toolchain was Debian x86-64 with GCC 12.2.0, Clang 14.0.6
+and CMake 3.25.1. Both fresh codec-enabled profiles used a read-only
+checkout and disposable tmpfs in a network-disabled Docker container.
+
+```sh
+CC=gcc cmake -S /checkout -B /tmp/gcc-release -DCMAKE_BUILD_TYPE=Release \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON -DPython3_EXECUTABLE=/usr/bin/python3
+CC=clang cmake -S /checkout -B /tmp/clang-debug -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON -DPython3_EXECUTABLE=/usr/bin/python3
+for profile in gcc-release clang-debug; do
+  cmake --build "/tmp/$profile" --parallel 3
+  ctest --test-dir "/tmp/$profile" --output-on-failure --no-tests=error
+done
+ctest --test-dir /tmp/gcc-release -L unit --output-on-failure --no-tests=error
+ctest --test-dir /tmp/gcc-release -L integration --output-on-failure --no-tests=error
+```
+
+| Test scope | Result | CTest elapsed |
+| --- | --- | --- |
+| GCC Release, both codecs | 40/40 | 1.55 s |
+| Clang Debug, both codecs | 40/40 | 1.83 s |
+| GCC Release unit label | 4/4 | 0.13 s |
+| GCC Release integration label | 36/36 | 1.48 s |
+| GCC Debug ASan, UBSan and LSan, codecs disabled | 39/39 | 18.25 s |
+| GCC Debug TSan concurrency label, codecs disabled | 9/9 | 1.70 s |
+
+The sanitizer container used the V062 local workaround, separate builds
+and an isolated Docker invocation with `--security-opt seccomp=unconfined`
+and a read-only checkout. The shell ran:
+
+```sh
+export CC=gcc ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
+export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 TSAN_OPTIONS=halt_on_error=1
+cmake -S /checkout -B /tmp/asan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=address -DPython3_EXECUTABLE=/usr/bin/python3
+cmake --build /tmp/asan --parallel 3
+setarch x86_64 -R ctest --test-dir /tmp/asan --output-on-failure --no-tests=error
+cmake -S /checkout -B /tmp/tsan -DCMAKE_BUILD_TYPE=Debug \
+  -DFASTDB_SANITIZER=thread -DPython3_EXECUTABLE=/usr/bin/python3
+cmake --build /tmp/tsan --parallel 3
+setarch x86_64 -R ctest --test-dir /tmp/tsan -L concurrency --output-on-failure --no-tests=error
+```
+
+The historical probe runner initially lacked Git. After installing Git
+2.39.5 in a disposable container, `bash /checkout/scripts/audit-baseline.sh`
+passed and reproduced all ten historical observations from `ca5a528`.
+[Original observations](../INITIAL_AUDIT.md#verified-baseline-defects)
+
+#### Go, browser, Compose and packaged integration
+
+```sh
+docker build --no-cache --progress plain --target studio-browser -t fastdb-studio-verify:p810 .
+node tests/compose_smoke.mjs fastdb-compose-verify:p810 --build
+docker build --progress plain --target release-tools -t fastdb-release-verify:p810 .
+```
+
+The uncached browser target ran the default codec-disabled native CTest
+suite (40/40), then the full Go 1.27.4 suite. The Go stage executed
+`go vet ./...`, `go test -count=1 -v ./...`, `go test -race -count=5 ./...`,
+and `GOEXPERIMENT=cgocheck2 go test -count=1 ./...` after its format
+check. All eight test packages passed on all three test invocations.
+The verbose run contained 181 passing top-level Go tests and two fuzz
+seed suites. The authenticated backup and transfer drill passed with
+both LSM and persistent memory.
+
+OpenAPI verified 46 paths, 90 operations and 20 request examples. The
+static and shared C SDK examples and the Go, Python, Java and JavaScript
+REST examples passed. A separate Chromium check authenticated in the
+interactive docs, created a database, wrote and read binary data and
+verified credential clearing on reload. Studio passed ESLint, strict
+TypeScript checking, the Vite production build on Node 24.21.0, all
+25 client tests and all 24 live Chromium tests in 37.6 seconds.
+
+The Compose smoke passed trusted HTTPS, authenticated same-origin
+Studio, readiness, graceful shutdown and persistence from the
+reattached named volume. All data and credentials in the integration
+fixtures were disposable.
+
+The release packaging commands in the
+[archive guide](../RELEASE_WORKFLOW.md#versioned-archives) ran in
+`fastdb-release-verify:p810` with temporary output. The archive verifier
+ran both relocated C clients and the extracted server with Studio.
+`sha256sum -c SHA256SUMS` passed for both archives. A byte comparison
+between the report on disk and the member at
+`share/doc/fastdb/ENGINEERING_REPORT.md` within each archive root passed.
+
+The [hosted push run for 64f96b7](https://github.com/Sanu-2004/fastdb/actions/runs/47638959447)
+independently passed all 12 applicable jobs. The push event skipped its
+scheduled stress and fuzz jobs. The
+[V167 manual run](https://github.com/Sanu-2004/fastdb/actions/runs/47638321385)
+passed those jobs on the same runtime sources.
+
+### P8.10 final engineering acceptance audit (V170)
+
+Cross-checked all 81 milestone rows and every gate from G01 through G20
+against the ledger, executed evidence and final report. A Node check on the
+starter identified missing gate-by-gate entries. The completed map has
+exactly one row per gate. The audit also checked for duplicate task, gate
+and evidence IDs, validated the 24 report evidence IDs against
+the ledger, and resolved 91 local paths and Markdown anchors across 11
+release documents.
+
+The hosted matrix, artifact exercise and final report satisfy G19 for
+the Linux x86-64 engineering candidate. G20 verifies completion of the
+risk and limitation audit and documentation of independent review and
+deployment conditions. Production evaluation requires that external
+review and the target-environment work in the report. B002 and B003
+remain owner decisions. [Final report](../ENGINEERING_REPORT.md)
