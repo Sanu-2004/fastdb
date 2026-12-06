@@ -34,6 +34,7 @@
 !benchmarks/
 !benchmarks/*.c
 !benchmarks/*.h
+!benchmarks/durability.sh
 !include/
 !include/fastdb/
 !include/fastdb/*.h

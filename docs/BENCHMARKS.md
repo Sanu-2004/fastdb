@@ -117,3 +117,52 @@ filesystem cache. They are separate workloads with different guarantees,
 so use each as a baseline for its own configuration. Server and document
 patch benchmarks depend on those interfaces. Release-scale concurrent
 stress and physical I/O measurements remain open.
+
+## Matched native durability runs
+
+`benchmarks/durability.sh` runs synchronous and group-commit variants of
+the same write workload in persistent memory and LSM. Each variant gets
+a fresh database. The script alternates the durability order across
+repetitions and emits one JSON object per run. The seed, preload size,
+operation count, warmup count, key and value sizes, and worker count
+are fixed across each pair. Both policies acknowledge after the required
+WAL sync. The benchmark uses the engine's default group-commit settings.
+
+```sh
+CC=gcc cmake -S . -B /tmp/p87 -DCMAKE_BUILD_TYPE=Release \
+    -DFASTDB_ENABLE_LZ4=OFF -DFASTDB_ENABLE_ZSTD=OFF
+cmake --build /tmp/p87 --target fastdb-bench --parallel 2
+sh benchmarks/durability.sh /tmp/p87/fastdb-bench 3 2000 256 100 > native-durability-v161.jsonl
+```
+
+Each command measures writes only, with two workers, seed `73021`,
+eight-byte keys and 64-byte values. LSM uses 4 KiB blocks, ten Bloom
+bits per key, a 4 MiB block cache and leveled compaction. Compare rows
+within a storage mode. Preload, warmup, final maintenance and clean
+reopen have separate timing fields. The workload checksum and bytes
+confirm the pairs measure the same generated work.
+
+V161 ran on Docker Desktop Linux with an Intel Core i5-12450H, a
+two-CPU quota, an unset container memory limit, and overlayfs at
+`/tmp`. The kernel was Linux 6.18.58.1 under WSL2 on x86-64. GCC
+12.2.0 and CMake 3.25.1 built Release with `-O3 -DNDEBUG`, both codecs
+disabled and no sanitizer. The 12 runs took 60.79 seconds elapsed.
+
+| Mode | Durability | Ops/s, median (range) | Median of run P99s (ms) | Measured WAL syncs per run |
+|---|---|---:|---:|---:|
+| Persistent memory | Sync | 474.4 (462.3–480.3) | 3.720 | 2,000 |
+| Persistent memory | Group commit | 593.9 (593.2–594.8) | 4.807 | 1,000 |
+| LSM | Sync | 451.4 (445.1–459.6) | 4.151 | 2,000 |
+| LSM | Group commit | 592.8 (585.4–595.0) | 4.657 | 1,000 |
+
+All runs completed 2,000 measured writes with zero BUSY retries,
+workload checksum `14354512257775247118`, 144,000 logical write bytes
+and 264,000 WAL frame bytes. The raw rows include all latency
+percentiles, charged memory, peak RSS, disk sizes, amplification and
+reopen time. [V161 JSON Lines](verification/benchmarks/native-durability-v161.jsonl)
+
+At this worker count and filesystem, group commit improved throughput
+and increased median run P99 latency. These are local synchronous
+acknowledgment measurements with clean reopen. Results depend on the
+storage stack, commit settings and concurrency. REST and document
+patch benchmarks remain open under P8.7.

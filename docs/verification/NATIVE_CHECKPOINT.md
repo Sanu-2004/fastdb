@@ -4562,3 +4562,23 @@ from the container environment and logs, and the diagnostic query marker
 was absent from logs. Both persistent modes recovered exact binary data
 after a graceful restart and a replacement container with the same
 volume. The project and its synthetic volume were removed by the test.
+
+### P8.7 matched native durability starter (V161)
+
+At `f41d788`, the test-first `fastdb_benchmark` invocation failed with
+exit 8 because the new `benchmarks/durability.sh` driver did not exist.
+After adding the driver, the CTest smoke checked four rows with equal
+seeds, workloads and WAL byte counts across the two durability
+variants. It verifies durable reopen and positive sync counts without
+asserting latency or throughput. The GCC Release smoke passed in 0.20
+seconds and the full native suite passed 40/40 in 1.40 seconds on tmpfs.
+`docker build --target build -t fastdb-native:p87 .` copied the driver
+into the build image and passed its 40/40 native cases in 24.08 seconds.
+
+The release driver ran 12 independent databases on overlayfs under a
+two-CPU Docker quota. Every row passed the benchmark's checks and every
+pair had identical workload and WAL byte counts. Sync used 2,000
+measured WAL syncs per run and group commit used 1,000. See the
+[commands, measurements and limitations](../BENCHMARKS.md#matched-native-durability-runs)
+and [raw JSON Lines](benchmarks/native-durability-v161.jsonl). Server
+and document patch benchmarks remain for P8.7.

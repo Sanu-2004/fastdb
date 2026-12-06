@@ -64,6 +64,28 @@ test "$(field bloom_negatives "$root/negative")" -gt 0
 test "$(field writes "$root/persistent")" -eq 8
 test "$(field checkpoint_bytes "$root/persistent")" -gt 0
 test "$(field recovery_ns "$root/persistent")" -gt 0
+
+sh "$(dirname "$0")/../benchmarks/durability.sh" "$bench" 1 12 8 4 > "$root/durability"
+test "$(wc -l < "$root/durability")" -eq 4
+for mode in memory_persistent lsm; do
+    grep "\"mode\":\"$mode\"" "$root/durability" > "$root/paired"
+    test "$(wc -l < "$root/paired")" -eq 2
+    for policy in sync group_commit; do
+        grep "\"durability\":\"$policy\"" "$root/paired" > "$root/$policy"
+        test "$(wc -l < "$root/$policy")" -eq 1
+        test "$(field repeat "$root/$policy")" -eq 1
+        test "$(field writes "$root/$policy")" -eq 12
+        test "$(field reads "$root/$policy")" -eq 0
+        test "$(field threads "$root/$policy")" -eq 2
+        test "$(field seed "$root/$policy")" -eq 73021
+        test "$(field wal_syncs "$root/$policy")" -gt 0
+        test "$(field recovery_ns "$root/$policy")" -gt 0
+    done
+    test "$(field workload_checksum "$root/sync")" = "$(field workload_checksum "$root/group_commit")"
+    test "$(field logical_write_bytes "$root/sync")" = "$(field logical_write_bytes "$root/group_commit")"
+    test "$(field wal_frame_bytes "$root/sync")" = "$(field wal_frame_bytes "$root/group_commit")"
+done
+
 "$bench" --workload hot-key --operations 40 --records 12 --format csv > "$root/csv"
 test "$(wc -l < "$root/csv")" -eq 2
 grep -q '^mode,workload,durability,' "$root/csv"
