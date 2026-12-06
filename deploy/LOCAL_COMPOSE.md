@@ -42,10 +42,14 @@ the following command adds it to the current user's root certificate store.
 certutil -user -addstore Root fastdb-local-ca.pem
 ```
 
-Open [Studio](https://127.0.0.1:8443/studio/) and paste the key to connect.
-Create an LSM database, then use its KV Explorer or create a document
-collection and open its Query workspace. The [interactive API explorer](https://127.0.0.1:8443/docs)
-uses the same key and can run requests against the live server.
+In PowerShell, run `$key | Set-Clipboard` to copy the key. Open
+[Studio](https://127.0.0.1:8443/studio/), paste it into **Bearer key**, and
+choose **Connect**.
+Create an LSM database, then use **Browse keys** to work with raw data.
+For documents, the [interactive API explorer](https://127.0.0.1:8443/docs)
+uses the same key and can create a collection. Open that collection in
+Studio to enter documents and run queries. Follow the
+[first-collection walkthrough](../docs/USER_GUIDE.md#2-start-studio-and-create-your-first-collection).
 
 Curl can verify the local CA directly from the exported file. This example
 lists the database registrations through the REST API.

@@ -5309,3 +5309,29 @@ The native SDK and server tarballs passed the packaging verifier and
 `sha256sum --check --strict SHA256SUMS`. The verifier ran relocated SDK
 clients and served Studio from the extracted standalone server.
 [Local startup and API access](../../deploy/LOCAL_COMPOSE.md)
+
+### End-to-end user and operator documentation (V180)
+
+Verified the guides against `fastdb-server:0.1.0` on the `4b7ea42`
+checkout, using a separate Docker Compose project with fresh volumes
+and an ephemeral loopback HTTPS port. The Node harness copied the five
+`javascript` fences from the user guide, then appended the two operator
+examples in order. It retrieved the disposable CA and bearer without
+printing the bearer, and invoked the extracted script with `node`.
+
+The final run created `guide-doc-final` and confirmed document insert,
+GET, replacement, both PATCH forms, stale ETag rejection and deletion.
+It read all IDs over multiple pages, traversed filtered descending
+results with a one-row limit, and calculated `open` count `2` and sum
+`113` and `shipped` count `1` and sum `30`. It verified index explain
+and scan results, raw binary put/get/CAS/scan/delete, compatibility
+review and a strict schema rejection. Physical backup and restore
+produced a separate registration with the same indexed query results.
+
+The CLI example ran in a disposable network-isolated container. Its
+final scan returned `61 3 6e6577` after replacing `a` and deleting `b`.
+The documentation audit resolved 98 local links and heading anchors
+across the three guides, README and Compose quickstart. Both fenced
+JSON request bodies parsed. Studio controls were checked against the
+shipped UI and the API explorer's operation label and filter behavior.
+[User guide](../USER_GUIDE.md) · [Operator guide](../OPERATIONS_GUIDE.md) · [Engineering guide](../ENGINEERING_GUIDE.md)

@@ -7,6 +7,15 @@ range and prefix scans, and immutable snapshots.
 Native LSM callers can enable a background flush worker through the
 [configuration API](docs/CONFIGURATION.md).
 
+## Learn FastDB
+
+- [User guide](docs/USER_GUIDE.md) covers your first database and collection,
+  CRUD in Studio and REST, filters, sorting, pagination, aggregation and indexes.
+- [Operator guide](docs/OPERATIONS_GUIDE.md) covers modes, configuration,
+  schema changes, access, maintenance, recovery and troubleshooting.
+- [Engineering guide](docs/ENGINEERING_GUIDE.md) traces requests through
+  the native tree, WAL, snapshots, SSTables and crash recovery.
+
 ## Build and test
 
 On Linux, install a C17 compiler (GCC or Clang), CMake 3.20 or newer, GNU Make,
