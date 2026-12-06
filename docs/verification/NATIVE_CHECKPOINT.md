@@ -4142,3 +4142,65 @@ TSAN_OPTIONS=halt_on_error=1 setarch x86_64 -R ctest --test-dir /tmp/stress-tsan
 TSan passed five executions in 0.84 seconds with no race reports.
 G09 still requires the sustained concurrency and larger-than-budget
 merge measurement.
+
+### P8.3 sustained stress and bounded merge (V153)
+
+Rebuilt `cd409bb` in Docker. Both existing cases passed. The original
+read-view fixture merged 300,067 input bytes under a 262,144-byte cap.
+The first scaled merge attempt hit the expected table-layout assertion
+because flat metadata split the large run. The release fixture uses
+partitioned SSTables, keeps the last eight flushes in L1, and requires
+exactly two inputs (one L1 and one L2), each at least twice the engine
+cap. It asserts the combined input and output sizes both exceed ten
+times the cap. The small CTest workloads remain the defaults.
+
+Run in a clean `fastdb-native-toolchain:p81-clang` Linux container with
+the repository mounted read-only. The measured system used an Intel
+Core i5-12450H and Linux 6.18.58.1 under WSL2 on x86-64. The primary
+build used GCC 12.2.0, both codecs enabled, and `/tmp` on a 512 MiB
+tmpfs. The fixtures use synchronous WAL and uncompressed SSTables.
+
+```sh
+CC=gcc cmake -S . -B /tmp/p83 -DCMAKE_BUILD_TYPE=Release \
+    -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p83 --parallel 4
+ctest --test-dir /tmp/p83 --output-on-failure --no-tests=error
+/tmp/p83/tests/fastdb_lsm_stress --release
+/tmp/p83/tests/fastdb_read_view --large-merge
+```
+
+The full GCC Release suite passed 38/38 in 1.42 seconds. A fresh
+codec-disabled Clang 14.0.6 Debug build ran the same full CTest suite
+and passed 38/38 in 1.81 seconds. The release merge was also rebuilt and
+repeated on Docker overlayfs with the GCC flags above.
+
+| Release workload | Filesystem | Elapsed (s) | Peak process RSS (KiB) | Highest sampled engine bytes / limit | Highest sampled process FDs / baseline / engine limit |
+|---|---|---:|---:|---:|---:|
+| Concurrent LSM | tmpfs | 24.477 | 1,676 | 347,930 / 2,097,152 | 9 / 3 / 20 |
+| Two-input L1/L2 merge | tmpfs | 1.741 | 11,512 | 1,037,232 / 1,048,576 | 9 / 3 / 10 |
+| Two-input L1/L2 merge | overlayfs | 7.863 | 11,596 | 1,037,232 / 1,048,576 | 9 / 3 / 10 |
+
+- Stress uses 1,024 phases, four writers, a reader and a maintenance
+  thread. The deterministic phase schedule has 16 groups, 512 batches
+  per writer per half and 16 scans per half. It has no RNG seed.
+  All 4,194,304 batches (8,388,608 mutations) and 32,768 scans passed.
+  The engine published 1,025 flushes and 6,150 compactions. Reopen
+  matched all 128 live keys and revisions at global revision 8388736.
+- The merge loaded 1,536 seeded binary records and checked that catalog
+  bytes matched the statistics from the actual published job.
+  Compaction consumed 12,667,372 bytes and published 12,650,737 bytes
+  in both runs. The timed interval from launching the merge thread to
+  join, including gated foreground operations, was 0.103 seconds on
+  tmpfs and 0.259 seconds on overlayfs. Engine charge rose from 208,868
+  to 686,024 bytes after opening the merge workspace. With a pinned
+  snapshot and merge, 42 foreground batches of two 4 KiB values fit.
+  The next batch returned `LIMIT_EXCEEDED`, with both keys absent and
+  the revision and charged bytes unchanged. Concurrent maintenance
+  returned `BUSY`. Reopen verified the accepted WAL batches, rejected
+  keys, both deletions, surviving values and global revision 1657.
+
+The RSS numbers are Linux `getrusage` high-water marks for the test
+process. Engine charge and FDs are maximum observations from stress
+scan samples or the controlled merge gate. Both tests checked FD return
+to baseline after close. Engine charge, libc allocations and OS page
+cache use different accounting.
