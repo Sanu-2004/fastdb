@@ -4204,3 +4204,45 @@ process. Engine charge and FDs are maximum observations from stress
 scan samples or the controlled merge gate. Both tests checked FD return
 to baseline after close. Engine charge, libc allocations and OS page
 cache use different accounting.
+
+### P8.4 WAL rotation crash starter (V154)
+
+At `ce08888`, CTest returned a nonzero status after reporting the new
+`fastdb_rotation_crash` case absent. The registered test crosses five
+boundaries with a 410-byte WAL segment in LSM and persistent memory.
+The retained batch fills the old WAL enough that the next conditional
+batch requires rotation. That batch deletes a key from the old WAL
+and inserts a binary value in the new WAL. A pipe tells the parent when
+the child is paused at the selected boundary. The parent sends SIGKILL,
+checks the child's exit status, and opens the database again.
+
+| Boundary | Recovered conditional batch in both modes | Referenced WALs |
+|---|---|---:|
+| Before the new WAL header write | Absent, revision 2 | 1 |
+| Before replacing the rotation manifest | Absent, revision 2 | 1 |
+| After a short write of the new batch frame | Absent, revision 2 | 2 |
+| After the full frame write, before WAL sync | Complete, revision 4 | 2 |
+| After the synchronous API acknowledgment | Complete, revision 4 | 2 |
+
+The pre-sync case permits either complete atomic outcome. Linux retained
+the fully written frame in all observed runs. Every case verifies the
+older acknowledged data, the corresponding presence or absence of both
+batch effects, and the exact next revision after a successful write and
+second reopen. This exercises process termination on Linux while the
+kernel stays up. The pre-sync observation supplies no power-loss result.
+
+```sh
+CC=gcc cmake -S . -B /tmp/p84 -DCMAKE_BUILD_TYPE=Release \
+    -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p84 --parallel 4
+ctest --test-dir /tmp/p84 -R '^fastdb_rotation_crash$' -V \
+    --repeat until-fail:5 --no-tests=error
+ctest --test-dir /tmp/p84 --output-on-failure --no-tests=error
+```
+
+GCC 12.2.0 Release passed the focused case five times on tmpfs (0.05 s).
+A fresh codec-disabled GCC Release build passed five repetitions on
+overlayfs (2.38 s), for 100 focused process kills across both filesystems.
+GCC Release and codec-disabled Clang 14.0.6 Debug passed 39/39 in full
+tmpfs suites, taking 1.38 and 1.61 seconds respectively. The broader
+P8.4 crash and injected filesystem failure matrix remains open.
