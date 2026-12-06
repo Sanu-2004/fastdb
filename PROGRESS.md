@@ -5,9 +5,9 @@
 **Initial state:** Prepared from a source review of the original repository; no agent implementation or runtime verification has been performed by the author of this ledger. The current checkout may differ.  
 **Release status:** NOT VERIFIED — not approved for production use.  
 **Last updated:** 2026-12-06\
-**Last verified base commit / branch:** `ce08888` / `main`. V154 verifies the rotating-WAL process-kill starter.
+**Last verified base commit / branch:** `18ddd49` / `main`. V155 verifies the release crash and filesystem fault matrix.
 **Current milestone:** P8 — release hardening and integration evidence.\
-**Next task:** P8.4 — crash and filesystem fault matrices with durable-state checks.
+**Next task:** P8.5 — sanitizers, static analysis, Go race and fuzzing.
 
 ## 1. How to use this file
 
@@ -180,7 +180,7 @@ Dependencies are expressed by milestone ordering plus explicit IDs when critical
 | P8.1 | Complete regression/unit/integration suite on GCC and Clang. | DONE | V148 and V149 verify all 36 cases in the Release and Debug profiles of GCC and Clang with both codecs disabled and enabled. Includes installed static/shared consumers. |
 | P8.2 | Million-operation differential run, reproducible seed and result; snapshot/TTL/batch coverage. | DONE | V150 verifies the independent model and V151 passes 1,200,000 steps with seed `0x4d595df4` across all three modes. |
 | P8.3 | Concurrent stress and bounded-memory compaction larger than configured budget; record peak RSS, engine-accounted bytes and FD counts. | DONE | V153 verifies 4,194,304 concurrent batches and a two-input 12,667,372-byte merge under a 1 MiB engine cap. Resource measurements, atomic backpressure and exact reopen checks passed. |
-| P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | IN_PROGRESS | V154 covers five conditional-batch WAL rotation crash boundaries in both persistent modes. Expanded fault and crash coverage remains. |
+| P8.4 | Crash/recovery matrix and filesystem fault matrix with actual durable-state checks. | DONE | V155 reruns the publication, recovery and fault suites and adds synchronous/async WAL rotation cases in both persistent modes. EIO, ENOSPC, EINTR, fencing and exact recovery verified. Host power-loss validation remains open. |
 | P8.5 | ASan/UBSan/LSan where supported, TSan, static analysis, Go race/vet, fuzz corpus/runs and fixes. | TODO | — |
 | P8.6 | Security review, malicious inputs, auth isolation, limits, log redaction, secure deploy guidance. | TODO | — |
 | P8.7 | Reproducible benchmarks and result artifacts, limitations and fair durability comparisons. | TODO | — |
@@ -202,7 +202,7 @@ Gate status is independent of individual task status. PASS requires actual recor
 | G04 | SSTable block/index/filter correctness and corrupt input safety | PASS | V019–V021, V075, and V078–V081. V079 validates directory and leaves. V080 and V081 check both codecs, corrupt payloads and lengths, disabled/unknown codecs, and mixed compaction. |
 | G05 | Multi-level streaming compaction, latest sequence, safe tombstones/TTL, reopen | PASS | V026–V028, V069 and V071 cover streaming compaction, snapshot visibility, TTL/tombstone masking and reopen. V072 adds safe DELETE reclamation, non-resurrection, and WAL coverage checks. V083 verifies the size-tiered strategy. |
 | G06 | Atomic batches/CAS/snapshots/scans, concurrent read/write correctness | PASS | V067–V068 cover complete batches, CAS, memory and LSM snapshots, merged scans and concurrent snapshot/maintenance fixtures. V151 and V153 provide release differential and concurrent stress evidence. |
-| G07 | Fault injection and process-kill recovery; acknowledged durable state retained | PASS | V041 covers 28 process-kill scenarios across flush, checkpoint and compaction. V083 adds nine tiered compaction boundaries. V154 adds ten WAL rotation process-kill scenarios. |
+| G07 | Fault injection and process-kill recovery; acknowledged durable state retained | PASS | V155 verifies 21 recovery and 17 fault cases on overlayfs, including synchronous/async WAL rotation, returned EIO and ENOSPC, and reopen with the acknowledged durable state intact. |
 | G08 | 1M-operation differential run with seed and reference model | PASS | V151 passed 400,000 model steps per storage mode in 33.09 seconds. |
 | G09 | Concurrent stress, backpressure, measured large-dataset bounded-memory merge | PASS | V153 passed sustained concurrent LSM load and the two-input merge on tmpfs and overlayfs. |
 | G10 | ASan/UBSan/LSan (supported), TSan, static analysis and fuzz results | NOT RUN | V087 sanitizer and TSan concurrency passes. V043 static analysis covers an earlier checkpoint. Full gate remains open for fuzz verification and revalidation across the complete supported matrix. |
@@ -377,6 +377,7 @@ Record actual local and CI runs here. Add one row per meaningful verification; g
 | V152 | 2026-12-06 / P8.3 LSM stress starter on `5c12593` with new test | Four batch writers, reader and maintenance on Linux Docker overlayfs. GCC Release and Clang Debug suites plus GCC TSan repeats on tmpfs. [Commands and measurements](docs/verification/NATIVE_CHECKPOINT.md#p83-concurrent-lsm-stress-starter-v152). | PASS | Both full suites passed 38/38. Five focused executions passed under each compiler and five more under TSan. Per run, 1,024 batches and 128 scans passed, with nine flushes, 54 compactions and exact reopen at revision 2056. The highest uninstrumented RSS was 2,648 KiB. The highest sampled engine charge and process FD count were 347,922 bytes and 10 FDs. |
 | V153 | 2026-12-06 / P8.3 release workloads on `cd409bb` with scaled fixtures | GCC Release and Clang Debug full suites. Timed synchronous native stress and two-input merge on Docker Linux. [Commands and measurements](docs/verification/NATIVE_CHECKPOINT.md#p83-sustained-stress-and-bounded-merge-v153). | PASS | 38/38 in each suite. Stress passed 4,194,304 batches and 32,768 scans in 24.477 s. The merge consumed 12,667,372 bytes with a 1,048,576-byte engine cap. On overlayfs, peak RSS was 11,596 KiB, sampled engine charge reached 1,037,232 bytes and nine process FDs were open at the gate. Backpressure preserved atomicity and both workloads verified exact reopen. |
 | V154 | 2026-12-06 / P8.4 WAL rotation crash starter on `ce08888` with new test | Test-first registration, five focused GCC Release repetitions each on Linux Docker tmpfs and overlayfs, and full GCC Release and Clang Debug suites. [Commands and outcomes](docs/verification/NATIVE_CHECKPOINT.md#p84-wal-rotation-crash-starter-v154). | PASS | 100 focused SIGKILL boundary executions passed and both full suites passed 39/39. Acknowledged data and revision progression survived. Torn batches stayed absent and both acknowledged and observed fully written pre-sync batches recovered atomically. |
+| V155 | 2026-12-06 / P8.4 release matrix on `18ddd49` with extended fixture | GCC Release and Clang Debug full suites on tmpfs. Five WAL rotation repeats and recovery/fault labels on Linux overlayfs. [Commands and coverage map](docs/verification/NATIVE_CHECKPOINT.md#p84-crash-recovery-and-filesystem-fault-matrix-v155). | PASS | 39/39 per full suite, 21/21 recovery and 17/17 fault on overlayfs. Focused repeats passed 100 process kills and 80 returned-fault scenarios across both persistent modes, including modeled loss of an acknowledged async tail. |
 
 Suggested commands to establish or adapt in P0 (not executed here):
 
@@ -1159,14 +1160,19 @@ These are deliberate boundaries, not completed features:
 - Pushed P8.3 as `ce08888`. Added the WAL rotation process-kill test before CTest registration and verified the missing-case result.
 - V154 kills the writer before the new WAL header, before the rotation manifest rename, during a short frame write, before frame sync and after acknowledgment. Both persistent modes verify complete batch state, retained data and a durable next revision after a second reopen. Ten focused repetitions and both 39-case suites passed. P8.4 remains IN_PROGRESS.
 
+### Session 108 — 2026-12-06 — Complete the recovery and filesystem fault matrix
+
+- Reverified 21 recovery and 17 fault-labeled cases at `18ddd49`. Extended the WAL rotation fixture before running the engine. It now checks prepublication failures, ambiguous outcomes, ENOSPC after partial writes, EINTR retry, fencing, and exact resumed revisions. Added async acknowledgment checks with both observed retention and explicitly modeled loss of the final unsynced frame.
+- The first async loss run found an invalid persistent-memory manifest limit in the test fixture. Corrected the fixture and reran the full matrix. V155 passed 39/39 in GCC and Clang and all focused and labeled overlayfs runs. P8.4 is DONE. Host power-loss validation remains open.
+
 ## 9. Current handoff
 
 - **Current milestone:** P8 — release hardening and integration evidence.
-- **Next task ID:** P8.4.
-- **Next action:** Use the rotation case in `tests/native/rotation_crash.c` as a fixture for returned filesystem faults. Start with EIO after rotation manifest rename and on the new frame sync, and ENOSPC during the short frame write. Verify returned status, fencing and exact recovered whole-batch outcomes in both modes. Audit remaining crash points and weak-durability cases against AGENTS.md section 18 and the existing `public_crash.c` and `lsm_fault.c` coverage before closing P8.4.
-- **Next commands:** Rebuild and run `ctest --test-dir <build> -R '^fastdb_(rotation_crash|public_crash|lsm_fault)$' -V --no-tests=error`; then run the full native suite and repeat the fault and recovery labels on overlayfs.
-- **Last verified good checkpoint:** V154 rotating-WAL process-kill starter and 39/39 in both native profiles, plus the V153 release stress and bounded merge. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p84-wal-rotation-crash-starter-v154) records commands and outcomes.
-- **Working-tree state:** V154 adds a native test, its CMake registration and verification records. Confirm with `git status --short --branch`.
+- **Next task ID:** P8.5.
+- **Next action:** Rebuild the full native suite with ASan/UBSan/LSan and the concurrency suite with TSan. Then run current Go race and vet checks and start the decoder fuzz corpus.
+- **Next commands:** Configure separate GCC Debug builds with `-DFASTDB_SANITIZER=address` and `-DFASTDB_SANITIZER=thread`. Run the full address build and the thread build's `-L concurrency` subset. Follow V062 for Docker WSL2 TSan if the default memory layout fails.
+- **Last verified good checkpoint:** V155 release crash/fault matrix and both full native profiles. [Verification](docs/verification/NATIVE_CHECKPOINT.md#p84-crash-recovery-and-filesystem-fault-matrix-v155) records commands and outcomes.
+- **Working-tree state:** V155 extends the rotation test and verification records. Confirm with `git status --short --branch`.
 - **Unresolved blockers:** B002 license decision and B003 uncertainty about real legacy sources. B004's local runtime blocker is resolved by V062; broader platform coverage remains unverified.
 - **Critical limits:** One snapshot per handle. LSM scans make repeated seeks under the mutex. Compaction retains masks outside the verified bottom-level rule and the latest expired PUT per key. Memory eviction is opt-in and walks the live tree once per victim. Power-loss tests and release-scale verification remain open.
 

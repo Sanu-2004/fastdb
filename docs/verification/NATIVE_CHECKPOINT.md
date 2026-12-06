@@ -4246,3 +4246,71 @@ overlayfs (2.38 s), for 100 focused process kills across both filesystems.
 GCC Release and codec-disabled Clang 14.0.6 Debug passed 39/39 in full
 tmpfs suites, taking 1.38 and 1.61 seconds respectively. The broader
 P8.4 crash and injected filesystem failure matrix remains open.
+
+### P8.4 crash recovery and filesystem fault matrix (V155)
+
+Rebuilt `18ddd49` in the `fastdb-native-toolchain:p81-clang` Linux
+container. The checkpoint passed 21/21 recovery-labeled and 17/17
+fault-labeled tests on tmpfs. Extended the existing rotation regression
+first. Its synchronous pilot passed on the existing engine. The first
+async loss pilot passed in LSM and stopped on an invalid test-only
+manifest limit in persistent memory. Corrected the fixture to use a
+valid manifest inspection limit and reran all profiles. No production
+code change was required.
+
+Each execution of `fastdb_rotation_crash` uses a fresh database per
+scenario and runs 20 process-kill scenarios (including two modeled
+async losses) and 16 returned filesystem fault scenarios. Both
+persistent modes execute each row. The fixture verifies the old
+acknowledged record, both conditional batch effects, the WAL count,
+the global revision, and a new durable write across two reopens.
+
+| Returned fault | API result | Recovered conditional batch |
+|---|---|---|
+| EIO syncing old WAL before sealing | `COMMIT_UNCERTAIN` | Absent |
+| ENOSPC writing the new WAL header | `IO_ERROR` | Absent |
+| EIO syncing the new WAL header | `IO_ERROR` | Absent |
+| EIO replacing the rotation manifest | `IO_ERROR` | Absent |
+| EIO syncing the directory after manifest replacement | `COMMIT_UNCERTAIN` | Absent |
+| ENOSPC after a short write of the new frame | `COMMIT_UNCERTAIN` | Absent |
+| EIO syncing the fully written frame | `COMMIT_UNCERTAIN` | Complete in observed runs |
+| EINTR after a short write of the new frame | `OK` | Complete |
+
+For `IO_ERROR` rows, the still-open handle retains the prior values.
+For `COMMIT_UNCERTAIN` rows, the test asserts rejection of subsequent
+reads, writes and mode-appropriate maintenance, and an uncertain close.
+An async child acknowledges the batch with zero frame syncs. A normal
+process-kill test recovers the whole batch. The loss variant truncates
+only the final WAL frame in the disposable fixture to model a permitted
+loss, then verifies that neither mutation survives and all earlier
+acknowledged data remains. The test does not emulate a host power cut.
+
+| Matrix area | Verified native coverage |
+|---|---|
+| WAL creation, sealing, manifest replacement, directory sync, append, sync and acknowledgment | `fastdb_rotation_crash`, `fastdb_wal_set`, `fastdb_crash`; both persistent modes in the public rotation case |
+| Memtable freeze, WAL rotation and newer writes during output build | `fastdb_background_flush`; SIGKILL with arena off/on, plus injected worker failures |
+| Output write, output sync/rename, manifest edit and obsolete cleanup | `fastdb_public_crash` (36 scenarios across flush, checkpoint, leveled and tiered compaction); `fastdb_lsm_fault` verifies authoritative state after injected failures |
+| Short reads/writes, EINTR, ENOSPC, EIO and allocation failures | `fastdb_filesystem`, `fastdb_rotation_crash`, `fastdb_wal`, `fastdb_alloc_failure`, `fastdb_lsm_fault` |
+| Missing files, invalid lengths, truncated tails and bad checksums | `fastdb_wal`, `fastdb_wal_set`, `fastdb_manifest`, `fastdb_sstable_reader`, `fastdb_sstable_codec`, `fastdb_flush`, `fastdb_lsm`, `fastdb_persistent_memory` |
+
+The following commands used the GCC 12.2 Release configuration with
+both codecs enabled on kernel Linux 6.18.58.1 under WSL2 x86-64. The
+focused repeats and labeled suites used overlayfs. The full suite
+used a separate container with tmpfs. A fresh codec-disabled Clang 14
+Debug build also ran the full tmpfs suite.
+
+```sh
+CC=gcc cmake -S . -B /tmp/p84 -DCMAKE_BUILD_TYPE=Release \
+    -DFASTDB_ENABLE_LZ4=ON -DFASTDB_ENABLE_ZSTD=ON
+cmake --build /tmp/p84 --parallel 4
+ctest --test-dir /tmp/p84 -R '^fastdb_rotation_crash$' -V \
+    --repeat until-fail:5 --no-tests=error
+ctest --test-dir /tmp/p84 -L recovery --output-on-failure --no-tests=error
+ctest --test-dir /tmp/p84 -L fault --output-on-failure --no-tests=error
+ctest --test-dir /tmp/p84 --output-on-failure --no-tests=error
+```
+
+Overlayfs passed five focused repeats in 7.54 seconds (100 process kills
+and 80 returned-fault scenarios), then 21/21 recovery tests in 21.72
+seconds and 17/17 fault tests in 5.24 seconds. The full tmpfs suites
+passed 39/39 each. GCC took 1.67 seconds and Clang took 2.43 seconds.
